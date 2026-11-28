@@ -283,10 +283,37 @@ unset MESA_DISK_CACHE_READ_ONLY_FOZ_DBS
 #   game too (Steam's virtual gamepad, 28de:11ff), or it would take the first controller slot.
 # Steam's own per-game "Disable Steam Input" (localconfig.vdf, UseSteamControllerConfig) was tried
 # first and did not change what Steam passed to Ys IX.
-if [ -n "${SDL_GAMECONTROLLER_IGNORE_DEVICES:-}" ] || [ -n "${SteamVirtualGamepadInfo:-}" ]; then
-    export SDL_GAMECONTROLLER_IGNORE_DEVICES=0x28de/0x11ff
-    unset SteamVirtualGamepadInfo
-    echo "  Steam Input: the real controllers are passed to the game, Steam's virtual one hidden" >> "$LOG"
+# Stage 6.1: since utdeck-steamfocus.py (game-run.sh) tells Steam the game is in front, the virtual
+# controller carries the game's layout, and the ignore list alone did not hide it: Steam also sets
+# SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=1, and SDL decides a Steam virtual gamepad on that
+# variable alone, before it reads the ignore list (SDL_ShouldIgnoreGamepad). Stray then had two XInput
+# controllers, the real pad's copy and Steam's. So that variable is set to 0 as well.
+# That was not enough either (the virtual controller came through Wine's evdev path), and the
+# maintainer chose Proton's way instead (2026-11-28): while Steam Input serves the game, the game gets
+# Steam's virtual controller (the game's layout, the user's remapping) and not the real controllers
+# Steam handles. Proton's winebus does it from Steam's own variables; our base does since Wine patch
+# 0029. So, for a runtime that has it, Steam's variables are passed on as they are; for an older one
+# (its BUILD-INFO does not list 0029), the real controllers and Steam's virtual one hidden, as before.
+# UTDECK_STEAM_INPUT=0 (utdeck-env) keeps that older way for one game on our base; Proton's winebus
+# always takes Steam's virtual controller, so there it would bring the pad twice and is not applied.
+if [ -n "${SDL_GAMECONTROLLER_IGNORE_DEVICES:-}" ] || [ -n "${SteamVirtualGamepadInfo:-}${SteamVirtualGamepadInfo_Proton:-}" ]; then
+    unset SteamVirtualGamepadInfo SteamVirtualGamepadInfo_Proton   # Proton's winebus drops it too
+    if [ "$UTDECK_RUNTIME" = proton ]; then
+        follow=1
+        [ "${UTDECK_STEAM_INPUT:-1}" = 0 ] && echo "  UTDECK_STEAM_INPUT=0 not applied: Proton's base always takes Steam's virtual controller" >> "$LOG"
+    elif [ "${UTDECK_STEAM_INPUT:-1}" = 0 ]; then
+        follow=0
+    elif grep -q "winebus-follow-Steam-Input" "$W/runtime/BUILD-INFO" 2>/dev/null; then
+        follow=1
+    else
+        follow=0
+    fi
+    if [ "$follow" = 1 ]; then
+        echo "  Steam Input: Steam's virtual controller is the game's, the real controllers Steam handles are left out" >> "$LOG"
+    else
+        export SDL_GAMECONTROLLER_IGNORE_DEVICES=0x28de/0x11ff SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=0
+        echo "  Steam Input: the real controllers are passed to the game, Steam's virtual one hidden" >> "$LOG"
+    fi
 fi
 
 case "$VERB" in

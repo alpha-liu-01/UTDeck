@@ -1,0 +1,20 @@
+REGEDIT4
+
+; UTDeck stage 4.4: how Wine's winebus takes controllers, for a runtime whose winebus lacks Wine patch
+; 0028 (ours) or 0025 (Proton's base). game-run.sh imports it into the game's prefix instead of
+; controllers.reg when the game's runtime does not list that patch in its BUILD-INFO, and for a game
+; whose settings ask for the Xbox pad only (UTDECK_PAD_NATIVE=0, with a runtime that has the patch: the
+; raw pad is then left out). Imported again whenever the choice or the file changes.
+;
+; Wine takes PlayStation pads (Sony, 054c) and Nintendo's Pro Controller and Joy-Cons (057e) only
+; through their raw HID node (/dev/hidraw*) and ignores them on its SDL and evdev paths
+; (dlls/winebus.sys/main.c, is_hidraw_enabled). On stone and the Nothing Phone (1) the raw nodes belong
+; to root and an Android group, so phablet cannot open them, and such a pad reached no Windows program
+; at all. Hidraw = 0 sends them through SDL instead: XInput, DirectInput and HID (with patch 0028 shown
+; as an Xbox 360 controller; without it with the vendor's IDs, which games with native support misread).
+
+[HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\WineBus\Devices\054c]
+"Hidraw"=dword:00000000
+
+[HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\WineBus\Devices\057e]
+"Hidraw"=dword:00000000

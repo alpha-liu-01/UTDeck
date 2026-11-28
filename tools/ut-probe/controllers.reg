@@ -1,20 +1,18 @@
 REGEDIT4
 
-; UTDeck stage 4.4: how Wine's winebus takes controllers, imported into every game's prefix by
-; game-run.sh (again whenever this file changes; its checksum is kept in the prefix).
+; UTDeck stage 6.1: how Wine's winebus takes controllers, for a runtime with Wine patch 0028 (ours) or
+; 0025 (Proton's base), imported into every game's prefix by game-run.sh (again whenever the file or the
+; choice changes; its checksum is kept in the prefix).
 ;
-; Wine takes PlayStation pads (Sony, 054c) and Nintendo's Pro Controller and Joy-Cons (057e) only
-; through their raw HID node (/dev/hidraw*) and ignores them on its SDL and evdev paths
-; (dlls/winebus.sys/main.c, is_hidraw_enabled). On the phones the raw nodes belong to root and an
-; Android group (stone: /etc/udev/rules.d/70-sunstone.rules, group 1018), so phablet cannot open
-; them, and such a pad reached no Windows program at all ("ignoring non-hidraw device 054c:0ce6",
-; then "Permission denied" on /dev/hidraw0). Hidraw = 0 sends them through SDL instead: XInput,
-; DirectInput and HID, with SDL's layout. Checked on stone with the DualSense, a DualShock 4 clone and
-; the BETOP T6 in its Switch mode. What only the raw node carries (the DualSense's touchpad, gyro and
-; light bar for games with their own support) waits for raw-node access, if the phones ever give it.
+; With that patch a PlayStation (Sony, 054c) or Nintendo (057e) pad reaches games twice over, as Windows
+; with Steam Input offers it: as an Xbox 360 controller through SDL (XInput), always, and as the raw pad
+; with its own IDs and reports where phablet can open its hidraw node (the OnePlus Ace 5's port gives
+; the seat's user game controllers' nodes), for games with DualShock 4, DualSense or Switch support.
+; So the Hidraw = 0 values of stage 4.4 (controllers-hidraw-off.reg, still used with older runtimes)
+; are removed from the prefix: Wine's default, the raw pad where it can be opened, applies again.
 
 [HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\WineBus\Devices\054c]
-"Hidraw"=dword:00000000
+"Hidraw"=-
 
 [HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\WineBus\Devices\057e]
-"Hidraw"=dword:00000000
+"Hidraw"=-

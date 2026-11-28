@@ -1,0 +1,127 @@
+From: UTDeck
+Subject: [PATCH] winebus: follow Steam Input: Steam's virtual controller instead of the real ones
+
+While Steam Input serves a game, Steam handles the real controllers itself and gives the game a
+virtual Xbox 360 controller (28de:11ff, made through uinput), with the game's layout and the user's
+remapping. It tells the game which real controllers to leave out in SDL_GAMECONTROLLER_IGNORE_DEVICES.
+Proton's winebus follows that on every path; upstream's did not: SDL left them out, but their hidraw
+nodes still came through. Stray on the OnePlus Ace 5 (stage 6.1, with UTDeck telling hidden Steam
+which game is in front) had two XInput controllers, both delivering every press.
+
+Now, as in Proton, a device in Steam's ignore list (or not in SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT)
+is left out on SDL, hidraw and evdev alike, and other evdev devices are left to SDL when SDL is
+enabled, since SDL reads the same controllers. Unlike Proton, Steam's virtual controller comes
+through SDL, not evdev: this winebus never enumerated an evdev node on that phone (strace: only SDL
+opened them), while SDL sees the virtual controller even when Steam makes it after the game started.
+SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=0 leaves it out (Steam sets 1): UTDeck's way back to
+the real controllers for one game. Without Steam's variables nothing changes but the evdev rule.
+---
+diff --git a/dlls/winebus.sys/bus_sdl.c b/dlls/winebus.sys/bus_sdl.c
+index 8e343b9e..9d229f35 100644
+--- a/dlls/winebus.sys/bus_sdl.c
++++ b/dlls/winebus.sys/bus_sdl.c
+@@ -28,6 +28,8 @@
+ #include <fcntl.h>
+ #include <stdarg.h>
+ #include <stdlib.h>
++#include <string.h>
++#include <strings.h>
+ #include <stdio.h>
+ #include <unistd.h>
+ #include <sys/types.h>
+@@ -57,6 +59,41 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(hid);
+ 
++static BOOL id_in_list(const char *list, const char *needle)
++{
++    size_t len = strlen(needle);
++    for (; list && *list; list++)
++        if (!strncasecmp(list, needle, len)) return TRUE;
++    return FALSE;
++}
++
++/* UTDeck: Steam's virtual controller, unless the caller turned it off (utdeck-compat sets
++ * SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=0 for a game that keeps the real controllers). */
++static BOOL is_steam_virtual_gamepad_allowed(void)
++{
++    const char *allow = getenv("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD");
++    return !allow || strcmp(allow, "0");
++}
++
++/* UTDeck, after Proton: the controllers Steam handles itself while Steam Input serves the game
++ * (SDL2's SDL_ShouldIgnoreGameController logic). Steam lists them in SDL_GAMECONTROLLER_IGNORE_DEVICES
++ * and gives the game its own virtual controller (28de:11ff) instead. Proton takes that one through
++ * evdev; here it comes through SDL, which also sees it when Steam makes it after the game started
++ * (this winebus never enumerated an evdev node on the OnePlus Ace 5: opened by SDL only, in strace). */
++BOOL is_sdl_ignored_device(WORD vid, WORD pid)
++{
++    const char *whitelist = getenv("SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT");
++    const char *blacklist = getenv("SDL_GAMECONTROLLER_IGNORE_DEVICES");
++    char needle[16];
++
++    if (vid == 0x28de && pid == 0x11ff) return !is_steam_virtual_gamepad_allowed();
++
++    snprintf(needle, sizeof(needle), "0x%04x/0x%04x", vid, pid);
++    if (whitelist) return !id_in_list(whitelist, needle);
++    if (blacklist) return id_in_list(blacklist, needle);
++    return FALSE;
++}
++
+ #ifdef SONAME_LIBSDL2
+ 
+ static pthread_mutex_t sdl_cs = PTHREAD_MUTEX_INITIALIZER;
+@@ -974,6 +1011,14 @@ static void sdl_add_device(unsigned int index)
+         desc.version = 0;
+     }
+ 
++    if (is_sdl_ignored_device(desc.vid, desc.pid))
++    {
++        TRACE("ignoring %s\n", debugstr_device_desc(&desc));
++        if (controller) pSDL_GameControllerClose(controller);
++        pSDL_JoystickClose(joystick);
++        return;
++    }
++
+     if (pSDL_JoystickGetSerial && (sdl_serial = pSDL_JoystickGetSerial(joystick)))
+         ntdll_umbstowcs(sdl_serial, strlen(sdl_serial) + 1, desc.serialnumber, ARRAY_SIZE(desc.serialnumber));
+ 
+diff --git a/dlls/winebus.sys/bus_udev.c b/dlls/winebus.sys/bus_udev.c
+index 35c3721d..9f0c1799 100644
+--- a/dlls/winebus.sys/bus_udev.c
++++ b/dlls/winebus.sys/bus_udev.c
+@@ -1392,6 +1392,23 @@ static void udev_add_device(struct udev_device *dev, int fd)
+         return;
+     }
+ 
++    /* UTDeck, after Proton: while Steam Input serves the game, Steam's virtual controller is the
++     * game's controller (through SDL, bus_sdl.c), and the real controllers Steam handles are left
++     * out on every path, hidraw too (SDL leaves them out itself). Other evdev devices are left to SDL,
++     * which reads the same controllers, so a pad does not come twice. */
++    if (is_sdl_ignored_device(desc.vid, desc.pid))
++    {
++        TRACE("%s %s: ignoring %s, in SDL's ignore list\n", subsystem, debugstr_a(devnode), debugstr_device_desc(&desc));
++        close(fd);
++        return;
++    }
++    else if (!strcmp(subsystem, "input") && !options->disable_sdl)
++    {
++        TRACE("evdev %s: left to SDL, %s\n", debugstr_a(devnode), debugstr_device_desc(&desc));
++        close(fd);
++        return;
++    }
++
+     if ((desc.is_hidraw = !strcmp(subsystem, "hidraw")) && !hidraw_device_create(dev, fd, devnode, desc)) return;
+     if (!strcmp(subsystem, "input") && !lnxev_device_create(dev, fd, devnode, desc)) return;
+     close(fd);
+diff --git a/dlls/winebus.sys/unix_private.h b/dlls/winebus.sys/unix_private.h
+index c39c8787..ededade6 100644
+--- a/dlls/winebus.sys/unix_private.h
++++ b/dlls/winebus.sys/unix_private.h
+@@ -269,4 +269,6 @@ extern void hid_device_drop_report(struct unix_device *iface);
+ 
+ extern void hid_device_set_effect_state(struct unix_device *iface, BYTE index, BYTE flags);
+ 
++extern BOOL is_sdl_ignored_device(WORD vid, WORD pid);
++
+ #endif /* __WINEBUS_UNIX_PRIVATE_H */

@@ -1727,3 +1727,77 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   (fixed with patch 0027). Lesson: for an input that does not arrive, read three layers (the kernel's
   evdev events, the compositor's Wayland events, the program's messages); the first layer where it is
   missing is where the fix goes.
+- **Sensor names and units that changed with the kernel (stage 6.1, 2026-11-28).** UTDeck's sampler
+  found no temperature at all on the OnePlus Ace 5: it matched `cpu-*-usr` and `msm-skin-therm-usr`,
+  the names of the 5.4 kernels it was written on, while this 6.1 kernel says `cpu-1-2-0` and
+  `skin-msm-therm`. The battery current read 0: this phone's driver reports mA where the kernel's
+  unit is µA. Lesson: match a sensor by its kind, not by one kernel's spelling of it; and take odd
+  units from what the port declares (here the udev property its UPower already reads), never from a
+  list of phones.
+- **A game's processes are not its launcher's children (stage 6.1, 2026-11-28).** `threads.py` first
+  looked for the game below `game-run.sh` and found only `steam.exe`: Wine detaches the processes a game
+  starts, and Steam's `reaper` (a subreaper, which adopts orphaned descendants) became their parent.
+  Lesson: find a game's processes by what they share (here the `WINEPREFIX` in their environment), not
+  by the process tree.
+- **A pad's IDs must match its reports (stage 6.1, 2026-11-28).** Tales of Arise reacted to the
+  DualShock 4 clone only at "press any key". UTDeck sends Sony pads through SDL (no hidraw access), and
+  Wine's `winebus` then kept Sony's vendor and product IDs on its own generic gamepad reports; the game's
+  native DualShock 4 code found the pad by those IDs through `hid.dll` and read the reports as Sony's.
+  Fixed with Wine patch 0028 (such a pad shown with an Xbox 360 controller's IDs). Lesson: a stand-in
+  path for a device must not wear the original device's identity, or software written for the original
+  will use it; "it responds to one screen only" points at two input paths, not a dead device.
+- **A hard freeze that leaves no trace (stage 6.1, 2026-11-28, still open).** The OnePlus Ace 5 locked
+  up during the Tales of Arise controller tests (15:44, the game in front, the maintainer trying its
+  menus) and needed a forced reboot. The previous boot's journal ends mid-stream (Lomiri still logging
+  every 100 ms), with no kernel message after 15:40 and nothing in `/sys/fs/pstore` (the kernel's
+  crash log that survives a reboot; this port keeps none). UTDeck's own sampler, which wrote every 2 s
+  up to the end, showed nothing unusual: skin 49 °C, CPU 65 °C, 4.2 GB free, no swap. Lesson: on a
+  phone without pstore, the sampler's last lines are the only record of the moment, so keep it running
+  in every test; note the time and what was on screen; a second freeze with the same signs is a port
+  item (kernel crash logs), not a guess at UTDeck's side.
+- **Steam Input serves only the game Steam believes is in front (stage 6.1, 2026-11-28).** After the
+  port made pads' hidraw nodes readable, Tales of Arise still ignored the DualShock 4 clone in its
+  menus, even with Wine offering only a working Xbox 360 pad (every button checked through XInput in
+  the game's own Wine session). The game's controls are Steam Input action sets, XInput only its
+  fallback; the Steam client now read the pad itself, so Steam Input told the game "a PS4 pad is
+  connected", and then sent its input to Steam's desktop layout (app 413080 in
+  `logs/controller.txt`): hidden Steam learns the game in front from the focused window on its own
+  Xvfb display, where no game window ever is. A focused 1x1 window there naming one of the game's
+  processes (`_NET_WM_PID`) switched Steam to the game's layout at once, PlayStation icons included
+  (`utdeck-steamfocus.py`). Lesson: when a device works at every layer below and the game still
+  ignores it, ask which API the game actually reads (its binary's strings told: `SteamInput001`,
+  `FInputExtSteamControllerAPI`, no Sony IDs) and what that API's provider believes; Steam's own
+  controller log says which app it serves.
+- **`systemd-run --user` fails silently from an adb shell (stage 6.1, 2026-11-28).** Three of the
+  Steam Input tests above were started with `systemd-run --user ... > /dev/null 2>&1`; from adb's
+  shell it cannot reach the user's service manager ("Failed to connect to bus", no
+  `DBUS_SESSION_BUS_ADDRESS`), so they never ran, and their "no change" was read as a result (that
+  only the game's .exe pid works) until a status check showed the error. Lesson: never discard a
+  launcher's errors in a test; check that the tested program actually ran (its log line, its pid)
+  before reading a result from it.
+- **A fix that wakes a silent part can expose what was hidden behind it (stage 6.1, 2026-11-28).**
+  Once `utdeck-steamfocus.py` told Steam the game was in front, Steam's virtual controller (28de:11ff),
+  silent until then, carried Stray's layout, and Stray's Wine session had two XInput controllers: the
+  real pad's copy and Steam's. `utdeck-compat` had always put 28de:11ff on SDL's ignore list, but SDL
+  decides a Steam virtual gamepad on `SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD` alone, before it
+  reads that list, and Steam sets it to 1; the hiding had never been tested with a working virtual
+  controller. Fixed by setting that variable to 0 (checked in a throwaway prefix: two XInput
+  controllers with 1, one with 0). Lesson: after fixing one layer, re-check what the layers around it
+  now do; a safeguard verified only while its target was inert is not verified.
+- **Test a fix in the order things really happen (stage 6.1, 2026-11-28).** The 0.3.63 fix (Steam's
+  virtual controller hidden through `SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=0`) passed its
+  test in a throwaway prefix, where the virtual controller already existed when Wine started, and SDL
+  saw it. In a real start, Steam makes it about a second after the game starts (once it is told the
+  game is in front), Wine's evdev path takes the new device, and the SDL setting never applies: Stray
+  still had two XInput controllers, both delivering every press. Lesson: reproduce the real sequence
+  (here, a device that appears after start) before calling a fix verified, and check the result in
+  the real run as well.
+- **Check that a path works on this device before building on it (stage 6.1, 2026-11-28).** Patch
+  0029's first version took Steam's virtual controller through winebus's evdev path, as Proton does,
+  and left SDL out of it. On the OnePlus Ace 5 Stray then had no controller at all: strace showed
+  that only SDL ever opened an evdev node (`O_CLOEXEC`), winebus's own udev code opened `hidraw0` and
+  nothing else, although libudev listed the event nodes and nothing turned the path off. Why it is
+  dead is still open; SDL sees the virtual controller, even when Steam makes it after the start, so
+  the second version takes it through SDL. Lesson: copying another project's design copies its
+  assumptions about which paths work; check each one on the device (here a throwaway prefix with
+  strace) before relying on it.

@@ -1,0 +1,72 @@
+From: UTDeck
+Subject: [PATCH] winebus: PlayStation and Nintendo pads as their raw pad and an Xbox 360 controller
+
+winebus prefers hidraw for Sony (054c) and Nintendo (057e) pads, and drops the same pad's SDL or evdev
+copy. A raw PlayStation pad has no XInput device (as on Windows, where Steam Input adds one), so games
+that only read XInput lost it. Where hidraw cannot be opened, UTDeck turned the vendor's Hidraw option
+off (controllers.reg, stage 4.4), and the pad came through SDL with its vendor's IDs but this driver's
+own gamepad reports: games with native DualShock 4 or Switch support found it by its IDs through
+hid.dll and decoded those reports as the vendor's. Tales of Arise (hid.dll, xinput1_3.dll) took a
+DualShock 4 clone only for "press any key" (the OnePlus Ace 5, stage 6.1).
+
+Now a PlayStation or Nintendo gamepad's SDL or evdev copy is always kept, and created as an Xbox 360
+controller (045e:028e), which games leave to XInput. Where the user can open the pad's hidraw node, the
+raw pad comes too, with its own IDs and reports and no XInput device, for games that read it natively:
+both, as Windows with Steam Input offers them. Where the node cannot be opened only the Xbox 360 pad
+exists, and a Hidraw value of 0 for the vendor (registry) also leaves only it: the way out for a game
+that would read both. Other devices, and other vendors' hidraw preferences, are unchanged.
+---
+diff --git a/dlls/winebus.sys/main.c b/dlls/winebus.sys/main.c
+--- a/dlls/winebus.sys/main.c
++++ b/dlls/winebus.sys/main.c
+@@ -529,6 +529,15 @@
+     return default_value;
+ }
+ 
++/* UTDeck: a PlayStation or Nintendo gamepad (or joystick) arriving through SDL or evdev, not hidraw.
++ * Such a pad sends this driver's own gamepad reports, not its vendor's. */
++static BOOL is_console_pad_copy(const struct device_desc *desc, const USAGE_AND_PAGE *usages)
++{
++    if (desc->is_hidraw || (desc->vid != 0x054c && desc->vid != 0x057e)) return FALSE;
++    if (usages->UsagePage != HID_USAGE_PAGE_GENERIC) return FALSE;
++    return usages->Usage == HID_USAGE_GENERIC_GAMEPAD || usages->Usage == HID_USAGE_GENERIC_JOYSTICK;
++}
++
+ static BOOL is_hidraw_enabled(WORD vid, WORD pid, const USAGE_AND_PAGE *usages, UINT buttons)
+ {
+     char buffer[FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data[1024])];
+@@ -990,7 +999,10 @@
+             UINT buttons;
+ 
+             usages = get_device_usages(event->device, &buttons);
+-            if (!desc.is_hidraw != !is_hidraw_enabled(desc.vid, desc.pid, &usages, buttons))
++            /* UTDeck: the SDL or evdev copy of a PlayStation or Nintendo pad is kept even when its
++             * hidraw node is preferred (see below), so it is not dropped here. */
++            if (!is_console_pad_copy(&desc, &usages) &&
++                !desc.is_hidraw != !is_hidraw_enabled(desc.vid, desc.pid, &usages, buttons))
+             {
+                 struct device_remove_params params = {.device = event->device};
+                 WARN("ignoring %shidraw device %04x:%04x with usages %04x:%04x\n", desc.is_hidraw ? "" : "non-",
+@@ -1002,6 +1014,22 @@
+             TRACE("creating %shidraw device %04x:%04x with usages %04x:%04x\n", desc.is_hidraw ? "" : "non-",
+                   desc.vid, desc.pid, usages.UsagePage, usages.Usage);
+ 
++            /* UTDeck: games get a PlayStation or Nintendo pad twice over, as Windows with Steam Input
++             * offers them: the raw pad with its own IDs and reports, from hidraw where the user can
++             * open its node (games with DualShock 4, DualSense or Switch support read it natively),
++             * and this copy as an Xbox 360 controller (045e:028e) for XInput, for every other game.
++             * The copy keeps neither the vendor's IDs nor its reports: with them, games with native
++             * support took it for the real pad and decoded this driver's reports as the vendor's
++             * (Tales of Arise reacted only to "press any key"). Where the node cannot be opened only
++             * the copy exists; a Hidraw value of 0 for the vendor leaves only the copy too. */
++            if (is_console_pad_copy(&desc, &usages))
++            {
++                WARN("showing non-hidraw device %04x:%04x as an Xbox 360 controller (045e:028e)\n",
++                     desc.vid, desc.pid);
++                event->device_created.desc.vid = 0x045e;
++                event->device_created.desc.pid = 0x028e;
++            }
++
+             device = bus_create_hid_device(&event->device_created.desc, event->device);
+             if (device) IoInvalidateDeviceRelations(bus_pdo, BusRelations);
+             else

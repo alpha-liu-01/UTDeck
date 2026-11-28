@@ -1,0 +1,68 @@
+From: UTDeck
+Subject: [PATCH] winebus: PlayStation and Nintendo pads as their raw pad and an Xbox 360 controller
+
+winebus prefers hidraw for Sony (054c) and Nintendo (057e) pads, and drops the same pad's SDL or evdev
+copy. A raw PlayStation pad has no XInput device (as on Windows, where Steam Input adds one), so games
+that only read XInput lost it. Where hidraw cannot be opened, UTDeck turned the vendor's Hidraw option
+off (controllers.reg, stage 4.4), and the pad came through SDL with its vendor's IDs but this driver's
+own gamepad reports: games with native DualShock 4 or Switch support found it by its IDs through
+hid.dll and decoded those reports as the vendor's. Tales of Arise (hid.dll, xinput1_3.dll) took a
+DualShock 4 clone only for "press any key" (the OnePlus Ace 5, stage 6.1).
+
+Our patch 0028 ported to Proton's base, whose winebus also replaces a pad's SDL copy when its
+hidraw device arrives (bus_find_device_from_vid_pid); a copy with the Xbox 360 IDs is not replaced.
+
+Now a PlayStation or Nintendo gamepad's SDL or evdev copy is always kept, and created as an Xbox 360
+controller (045e:028e), which games leave to XInput. Where the user can open the pad's hidraw node, the
+raw pad comes too, with its own IDs and reports and no XInput device, for games that read it natively:
+both, as Windows with Steam Input offers them. Where the node cannot be opened only the Xbox 360 pad
+exists, and a Hidraw value of 0 for the vendor (registry) also leaves only it: the way out for a game
+that would read both. Other devices, and other vendors' hidraw preferences, are unchanged.
+---
+diff --git a/dlls/winebus.sys/main.c b/dlls/winebus.sys/main.c
+--- a/dlls/winebus.sys/main.c
++++ b/dlls/winebus.sys/main.c
+@@ -548,6 +548,15 @@
+     return NULL;
+ }
+ 
++/* UTDeck: a PlayStation or Nintendo gamepad (or joystick) arriving through SDL or evdev, not hidraw.
++ * Such a pad sends this driver's own gamepad reports, not its vendor's. */
++static BOOL is_console_pad_copy(const struct device_desc *desc, const USAGE_AND_PAGE *usages)
++{
++    if (desc->is_hidraw || (desc->vid != 0x054c && desc->vid != 0x057e)) return FALSE;
++    if (usages->UsagePage != HID_USAGE_PAGE_GENERIC) return FALSE;
++    return usages->Usage == HID_USAGE_GENERIC_GAMEPAD || usages->Usage == HID_USAGE_GENERIC_JOYSTICK;
++}
++
+ static BOOL is_hidraw_enabled(WORD vid, WORD pid, const USAGE_AND_PAGE *usages, UINT buttons)
+ {
+     char buffer[FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data[1024])];
+@@ -1038,7 +1047,26 @@
+ 
+             usages = get_device_usages(event->device, &buttons);
+             hidraw_enabled = is_hidraw_enabled(desc.vid, desc.pid, &usages, buttons);
+-            if (desc.is_hidraw && !hidraw_enabled)
++            /* UTDeck: games get a PlayStation or Nintendo pad twice over, as Windows with Steam Input
++             * offers them: the raw pad with its own IDs and reports, from hidraw where the user can
++             * open its node (games with DualShock 4, DualSense or Switch support read it natively),
++             * and its SDL or evdev copy as an Xbox 360 controller (045e:028e) for XInput, for every
++             * other game. The copy keeps neither the vendor's IDs nor its reports: with them, games
++             * with native support took it for the real pad and decoded this driver's reports as the
++             * vendor's. So the copy is always created, never replaced by the raw pad below (with
++             * other IDs it is not the raw pad's twin); a Hidraw value of 0 for the vendor leaves only
++             * the copy. */
++            if (is_console_pad_copy(&desc, &usages))
++            {
++                WARN("showing non-hidraw device %04x:%04x as an Xbox 360 controller (045e:028e)\n",
++                     desc.vid, desc.pid);
++                event->device_created.desc.vid = 0x045e;
++                event->device_created.desc.pid = 0x028e;
++                RtlEnterCriticalSection(&device_list_cs);
++                device = bus_create_hid_device(&event->device_created.desc, event->device);
++                RtlLeaveCriticalSection(&device_list_cs);
++            }
++            else if (desc.is_hidraw && !hidraw_enabled)
+             {
+                 struct device_remove_params params = {.device = event->device};
+                 WARN("ignoring %shidraw device %04x:%04x with usages %04x:%04x\n", desc.is_hidraw ? "" : "non-",

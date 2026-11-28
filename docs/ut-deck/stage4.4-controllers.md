@@ -445,3 +445,128 @@ rumble.
   have): it stands in for a Switch Pro controller. Gyro reaches Windows games only through a path that
   keeps the Switch pad's own reports (hidraw, or SDL's sensor support); in XInput there is none.
 - Still open: whether the T6 has a wired X-input mode, and how it is switched.
+
+## Later: a PlayStation pad through SDL keeps Sony's IDs (2026-11-28, the OnePlus Ace 5)
+
+Tales of Arise (Steam, our base) took the DualShock 4 clone (Bluetooth) only for "press any key" and
+ignored it in its menus; touch worked. The game loads `hid.dll`, `xinput1_3.dll` and `steam_api64.dll`.
+In its prefix the pad was `HID\VID_054C&PID_05C4&IG_00` plus its XInput device (`XI_00`): `controllers.reg`
+(`Hidraw` = 0 for `054c`, fix 1 above) sends it through SDL, where `winebus` keeps the pad's own IDs but
+sends its own gamepad reports. A game with native DualShock 4 support finds the pad by Sony's vendor ID
+through `hid.dll` and decodes those reports as Sony's: it sees that something changed (enough for "press
+any key"), nothing it can use. This phone's `/dev/hidraw0` is `root:root 0600`, so hidraw (fix 2) is not
+open here either (the port's item P8).
+
+The port then opened game controllers' raw nodes to the seat's user (giuliac-ut's item P8,
+`70-giuliac-gamepad-hidraw.rules`: systemd's `uaccess` tag on `/dev/hidraw*` of pads bound to `sony`,
+`playstation`, `nintendo` or `steam`; keyboards, mice and security keys stay closed). With Wine's default
+(`Hidraw` on), a test prefix got the raw pad (`054c:05c4`, "Wireless Controller" in DirectInput and HID)
+and Wine dropped its SDL copy, so XInput had no controller: a raw PlayStation pad has no XInput device,
+as on Windows, where Steam Input adds one (Proton's winebus does the same and relies on Steam Input;
+UTDeck hides Steam's virtual pad, stage 4).
+
+The design (the maintainer, 2026-11-28): games with DualShock 4, DualSense or Switch support get the
+real pad natively, and every other game an Xbox 360 pad. Wine patch 0028 (ours) and 0025 (Proton's base):
+a Sony or Nintendo gamepad or joystick arriving through SDL or evdev is always kept and created as an
+Xbox 360 controller (`045e:028e`, XInput); where the user can open its hidraw node the raw pad comes too,
+with its own IDs and reports and no XInput device. Decided per device by whether its node opens, not by
+phone: on stone and the Nothing Phone (1) only the Xbox 360 pad. `controllers.reg` now removes stage
+4.4's `Hidraw` = 0 values (`"Hidraw"=-`); `game-run.sh` imports it when the game's runtime lists the patch
+in its `BUILD-INFO`, and `controllers-hidraw-off.reg` (the old values) for an older runtime or for a game
+set to the Xbox pad only (`UTDECK_PAD_NATIVE=0`, for a game that would read both). Runtimes
+`11.16-20261128.3` and `proton11.0-20261128`; app 0.3.61. To test: Tales of Arise (native, PlayStation
+icons), an XInput-only game (no double input), the BETOP T6 in Switch mode (`057e:2009`).
+
+Installed on the OnePlus Ace 5 (2026-11-28, the maintainer's OK): runtime `11.16-20261128.3`
+(`3e3903d8...`, through `get-runtime.sh default FILE`; its overlay and Turnip the same files as
+`11.16-20261128`'s), Proton's base `proton11.0-20261128` (`06942d7d...`, the phone's first Proton runtime),
+app 0.3.61. Not published yet (a release and `runtimes.list` after the tests).
+
+### The tests, and Steam Input's game in front (2026-11-28)
+
+Tales of Arise still ignored the pad in its menus with both copies, and then with the Xbox 360 copy
+only (`UTDECK_PAD_NATIVE=0` in its `utdeck-env`). Every layer below the game was checked in its own
+Wine session: winebus created what it should (its warnings: the raw pad ignored, the SDL copy shown as
+an Xbox 360 controller), and `gptest.exe` read every button and stick through XInput, as the kernel's
+evdev node did. (A listing a few minutes into one run still showed the raw pad, which a later listing
+of the same session did not; not seen again.)
+
+The game itself was the answer. Its binary has no Sony IDs and no `hid.dll` code; its controls are
+Steam Input action sets (`SteamInput001`, `FInputExtSteamControllerAPI`, "Not Find Action Set"), XInput
+only its fallback. With hidraw readable (the port's P8) the Steam client opens the pad itself
+(`logs/controller.txt`: "Controller using HIDAPI driver, vid=0x054c, pid=0x05c4", the game's
+`configset_controller_ps4.vdf`), so Steam Input reports it to the game; but Steam serves a controller
+only to the game it believes is in front, and kept its desktop layout ("Queueing activation for
+controller: 0 app: 413080") for the whole game. Hidden Steam learns the game in front from the
+focused X11 window on its own Xvfb display, where no game window ever is (the same cause as the silent
+virtual controller on the Nothing Phone (1)).
+
+The fix, `utdeck-steamfocus.py`, started by `game-run.sh` for a Steam game (Steam set `DISPLAY` and
+the app id; not for an install script; `UTDECK_STEAM_FOCUS=0` turns it off): a 1x1 window on Steam's
+display with `STEAM_GAME` and `_NET_WM_PID` set, focused until the game ends, the focus taken back
+every 2 s if Steam's own windows took it. Steam accepts the window when its pid is one of the game's
+processes: `game-run.sh`, Proton's `steam.exe` and the game's `.exe` each switched it to "app: 740130",
+pid 1 did not; with the window gone Steam went back to 413080 at once. Tested by hand on the running
+game: the pad works in the menus, with PlayStation icons. App 0.3.62.
+
+Still to do: an XInput-only game and the BETOP T6 in Switch mode with both copies (the port's tests
+2 and 3); and, now that Steam serves the game in front, whether Steam's virtual controller
+(28de:11ff, hidden by `utdeck-compat` since stage 4.9) should replace the real pads for games that
+use it, as under Proton (one thing at a time: unchanged for now).
+
+Installed on the OnePlus Ace 5 (2026-11-28, the maintainer's OK): app 0.3.62; the test files (Tales of
+Arise's `utdeck-env`, the hand-started helper and its log) removed.
+
+Then Stray, with a DualSense: the helper worked ("app 1332010 is in front"), and Steam's virtual
+controller, silent until then, now carried Stray's layout, and reached the game next to the real
+pad's Xbox 360 copy (two XInput controllers in Stray's session). `utdeck-compat`'s ignore list for it
+did not apply: SDL decides a Steam virtual gamepad on `SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD`
+(Steam sets 1) before it reads the list. `utdeck-compat` now sets it to 0 too (checked in a throwaway
+prefix with Stray's virtual controller present: one XInput controller). App 0.3.63, installed on the
+OnePlus Ace 5 (2026-11-28, the maintainer's OK).
+
+That was not the whole story. In Stray's next real start (0.3.63 installed) its session still had
+two XInput controllers, and a reader showed both delivering every press (slot 0 the DualSense's
+copy, slot 1 Steam's virtual controller); Stray, at 13 fps on a hot phone (CPU 96 °C, skin 61 °C,
+the vendor's limits holding the clocks down), stopped reacting. Steam makes its virtual controller
+about a second after the game starts, and our base's winebus took it through evdev (no serial number
+in its ID), where the SDL setting does not apply; the throwaway test had the controller present from
+the start, which SDL saw.
+
+The maintainer's choice (2026-11-28): Proton's way. While Steam Input serves a game, the game gets
+Steam's virtual controller (the game's layout, the user's remapping, Steam's button icons) and not
+the real controllers Steam handles. Proton's winebus does this from Steam's own variables: the virtual
+controller through evdev only, every device in `SDL_GAMECONTROLLER_IGNORE_DEVICES` left out on SDL,
+hidraw and evdev, other evdev devices left to SDL. Wine patch 0029 brings the same to our base (with
+`SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=0` as a way back), and `utdeck-compat` passes Steam's
+variables on unchanged for a runtime that has it (Proton's base, or ours with 0029 in its
+BUILD-INFO); for an older runtime, or `UTDECK_STEAM_INPUT=0` on our base, the real controllers and
+Steam's virtual one hidden, as before. To check: a game Steam Input does not serve (native PlayStation
+support) still gets the real pad, so Steam does not list it there.
+
+Installed on the OnePlus Ace 5 (2026-11-28, the maintainer's OK): runtime `11.16-20261128.4`
+(`5a9f1d33...`, the Wine part rebuilt with patch 0029, the rest as `.3`; `.3` kept for going back)
+and app 0.3.64. Not published yet.
+
+The first 0029 (runtime `11.16-20261128.4`) took Steam's virtual controller through evdev, as Proton,
+and Stray got no controller at all: on this phone our winebus never enumerates an evdev node (strace:
+only SDL opened them; why is still open). The second 0029 (runtime `11.16-20261128.5`) takes it
+through SDL, which drops it only for `SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=0`. Checked in a
+throwaway prefix with Steam's variables copied from Stray's `steam.exe`: one XInput controller, Steam's
+(the DualSense's hidraw node "in SDL's ignore list", SDL's own copy left out); with the escape hatch's
+variables, the DualSense's Xbox 360 copy and its raw pad, and no Steam controller. Also still open:
+in Stray's real session on `.4` the DualSense was not left out, though the same variables in a
+throwaway prefix left it out; to be checked in the next real run.
+
+Installed on the OnePlus Ace 5 (2026-11-28, the maintainer's OK): runtime `11.16-20261128.5`
+(`10b58cf4...`; `.3` and `.4` kept). Not published yet.
+
+Stray on `.5` with the DualSense (2026-11-28): works for the maintainer; its session has one XInput
+controller, Steam's virtual one (28de:11ff), and the DualSense is left out (neither its raw pad nor
+its copy), so the `.4` difference did not come back. Still to test: Tales of Arise on `.5`; a game
+with native PlayStation support (does Steam leave the DualSense to it?); an XInput-only game; the
+BETOP T6 in Switch mode.
+
+Tales of Arise on `.5` (2026-11-28): works for the maintainer, through Steam Input's API alone:
+Steam serves the game ("app: 740130"), makes no virtual controller for it (an API game), and Wine
+offers it no controller at all (the DualSense left out, as Steam asks).

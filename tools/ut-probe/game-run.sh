@@ -94,6 +94,7 @@ fi
 # DXVK and VKD3D-Proton as native DLLs (not a choice: our runtime's Direct3D), then the defaults'
 # DLL choices (UTDECK_DLL_DEFAULTS: Gecko and winemenubuilder off), then the game's own.
 export WINEDLLOVERRIDES="d3d11,dxgi,d3d10core,d3d9,d3d8=n;d3d12,d3d12core=n${UTDECK_DLL_DEFAULTS:+;$UTDECK_DLL_DEFAULTS}${GAME_OVERRIDES:+;$GAME_OVERRIDES}"
+STEAM_X=${DISPLAY:-}   # hidden Steam's Xvfb display, for utdeck-steamfocus.py below
 unset DISPLAY   # Lomiri gives legacy apps Xwayland; Wine must use its Wayland driver
 mkdir -p $W/games
 B=$W/games/$LABEL-$(date +%H%M%S)
@@ -188,17 +189,25 @@ if [ "$overlay" != off ] || [ "$limit" != off ]; then
         echo "overlay ($overlay) and frame rate limit ($limit) asked, but this runtime has no MangoHud (lib/gpu/layers)" >> $B.log
     fi
 fi
-# Controllers (stage 4.4). controllers.reg: Wine takes PlayStation and Nintendo pads through SDL, not
-# only through their raw nodes, which phablet cannot open (without it such a pad reaches no game);
-# imported into this prefix again whenever the file changes. padlayout.py: for a pad whose kernel
-# driver SDL's own layout does not fit (stone's hid-nintendo: the D-pad and every button after
-# Capture), a layout by position, given to SDL (Wine's winebus) in SDL_GAMECONTROLLERCONFIG. Only
-# pads connected now get it; one connected later keeps SDL's layout.
-if [ -f $W/controllers.reg ]; then
-    sum=$(sha256sum $W/controllers.reg | cut -c1-16)
+# Controllers (stage 4.4, 6.1). With Wine patch 0028 (Proton's base: 0025) a PlayStation or Nintendo
+# pad reaches games as an Xbox 360 controller through SDL, and also as its raw self where phablet can
+# open its hidraw node: controllers.reg leaves Wine's raw-node preference on. A runtime without the
+# patch (its BUILD-INFO does not list it) gets controllers-hidraw-off.reg, stage 4.4's settings (the
+# pads through SDL only; without them such a pad reaches no game where its node is closed), and so does
+# a game whose settings ask for the Xbox pad only (UTDECK_PAD_NATIVE=0: a game that would read both).
+# Imported into this prefix again whenever the chosen file or its content changes. padlayout.py: for a
+# pad whose kernel driver SDL's own layout does not fit (stone's hid-nintendo: the D-pad and every
+# button after Capture), a layout by position, given to SDL (Wine's winebus) in
+# SDL_GAMECONTROLLERCONFIG. Only pads connected now get it; one connected later keeps SDL's layout.
+CR=$W/controllers.reg
+grep -q "winebus-PlayStation-and-Nintendo-pads" "$(dirname "$(command -v wine)")/../BUILD-INFO" 2>/dev/null \
+    || CR=$W/controllers-hidraw-off.reg
+[ "${UTDECK_PAD_NATIVE:-1}" = 0 ] && CR=$W/controllers-hidraw-off.reg
+if [ -f "$CR" ]; then
+    sum=$(sha256sum "$CR" | cut -c1-16)
     if [ "$(cat "$WINEPREFIX/utdeck-controllers-reg" 2>/dev/null)" != "$sum" ]; then
-        wine regedit /S "$(winepath -w $W/controllers.reg 2>/dev/null)" > /dev/null 2>&1 && wineserver -w &&
-            echo "$sum" > "$WINEPREFIX/utdeck-controllers-reg" && echo "controllers: registry settings imported" >> $B.log
+        wine regedit /S "$(winepath -w "$CR" 2>/dev/null)" > /dev/null 2>&1 && wineserver -w &&
+            echo "$sum" > "$WINEPREFIX/utdeck-controllers-reg" && echo "controllers: registry settings imported (${CR##*/})" >> $B.log
     fi
 fi
 L=$(python3 $W/padlayout.py 2>> $B.log)
@@ -218,7 +227,8 @@ K=/sys/class/kgsl/kgsl-3d0
 # The sensor sampler (stage 3.2, made phone-independent in stage 5.1): one line every 2 s into
 # $B.sensors. Nothing in it is written for one phone: the CPU clusters are the cpufreq policy* folders
 # (stone: policy0 and policy6; the Nothing Phone (1): policy0, policy4 and policy7), the thermal zones
-# are found by name once (their numbers are not fixed). Every reading has a fallback: a file that is
+# are found by name once (their numbers are not fixed; older Qualcomm kernels end the names in "-usr",
+# 6.1 ones do not: cpu-1-2-0, gpuss-0, skin-msm-therm on the OnePlus Ace 5, stage 6.1). Every reading has a fallback: a file that is
 # missing or not readable (the Nothing Phone (1)'s policy0/scaling_max_freq) gives "?" for that one
 # figure, where the old shell loop's arithmetic on the empty value ended the whole sampler (all 19 of
 # that phone's files were empty). One awk process does it all, so a sample starts 3 small processes
@@ -226,22 +236,28 @@ K=/sys/class/kgsl/kgsl-3d0
 # A line: time; CPU load overall, then per cluster (cpus, load, clock/allowed maximum in MHz: the
 # vendor's thermal service lowers the maximum when it steps in); GPU load and clock/maximum (KGSL);
 # temperatures in °C: the hottest CPU zone, the hottest GPU zone, the skin, the board sensor the
-# Nothing Phone (1)'s thermal profiles watch (quiet-therm) where there is one, the battery; the
-# battery's current in mA as the kernel reports it; free memory, the game's resident memory (all
+# Nothing Phone (1)'s thermal profiles watch (quiet-therm) where there is one, OnePlus's estimate of
+# the surface (shell_*, from its horae service) where there is one, the battery; the battery's
+# current in mA (the kernel's unit is µA, but a driver may report mA: the phone's port then says so
+# with the udev property UPOWER_BATTERY_CURRENT_NOW_SCALE, which its UPower reads too, 1000 on the
+# OnePlus Ace 5); free memory, the game's resident memory (all
 # its .exe processes but Wine's own), swap in use; the charging state.
 CF=/sys/devices/system/cpu/cpufreq BAT=/sys/class/power_supply/battery
-CL= ZC= ZG= ZS= ZQ=
+CL= ZC= ZG= ZS= ZQ= ZH=
 for p in $CF/policy*; do [ -d "$p" ] && CL="$CL${p##*/}:$(cat $p/related_cpus 2>/dev/null);"; done
 for z in /sys/class/thermal/thermal_zone*; do
     case "$(cat $z/type 2>/dev/null)" in
-    cpu-*-usr|cpuss-*-usr) ZC="$ZC $z/temp" ;;
-    gpuss-*-usr) ZG="$ZG $z/temp" ;;
-    sdm-skin-therm-usr|msm-skin-therm-usr|skin-therm-usr) [ -z "$ZS" ] && ZS=$z/temp ;;
-    quiet-therm-usr) ZQ=$z/temp ;;
+    cpu-[0-9]*|cpuss-[0-9]*) ZC="$ZC $z/temp" ;;
+    gpuss-[0-9]*) ZG="$ZG $z/temp" ;;
+    *skin*therm*) [ -z "$ZS" ] && ZS=$z/temp ;;
+    quiet-therm*) ZQ=$z/temp ;;
+    shell_*) ZH="$ZH $z/temp" ;;
     esac
 done
-echo "# sampler: clusters ${CL:-none}, $(echo $ZC | wc -w) CPU zones, $(echo $ZG | wc -w) GPU zones, skin ${ZS:-none}, board ${ZQ:-none}" > $B.sensors
-awk -v CL="$CL" -v ZC="$ZC" -v ZG="$ZG" -v ZS="$ZS" -v ZQ="$ZQ" -v K=$K -v CF=$CF -v BAT=$BAT '
+BS=$(udevadm info -q property -p /sys/class/power_supply/battery 2>/dev/null | sed -n 's/^UPOWER_BATTERY_CURRENT_NOW_SCALE=//p')
+case "$BS" in ''|*[!0-9]*) BS=1 ;; esac
+echo "# sampler: clusters ${CL:-none}, $(echo $ZC | wc -w) CPU zones, $(echo $ZG | wc -w) GPU zones, skin ${ZS:-none}, board ${ZQ:-none}, $(echo $ZH | wc -w) surface zones, battery current scale $BS" > $B.sensors
+awk -v CL="$CL" -v ZC="$ZC" -v ZG="$ZG" -v ZS="$ZS" -v ZQ="$ZQ" -v ZH="$ZH" -v BS="$BS" -v K=$K -v CF=$CF -v BAT=$BAT '
 function rd(f,   l, r) { if (f == "") return ""; r = (getline l < f); close(f); return r > 0 ? l : "" }
 function num(f,   v) { v = rd(f); gsub(/[^0-9-]/, "", v); return v }
 function scaled(f, d,   v) { v = num(f); return v == "" ? "?" : int(v / d) }
@@ -305,8 +321,9 @@ BEGIN {
             line = line " " LBL[i] " " load(KEYS[i]) " " scaled(PATH[i] "/scaling_cur_freq", 1000) "/" scaled(PATH[i] "/scaling_max_freq", 1000) "MHz"
         b = num(K "/gpu_busy_percentage")
         line = line " gpu " (b == "" ? "?" : b "%") " " scaled(K "/gpuclk", 1000000) "/" scaled(K "/max_gpuclk", 1000000) "MHz"
-        line = line " cpu=" temp(ZC) " gpu=" temp(ZG) " skin=" temp(ZS) (ZQ == "" ? "" : " board=" temp(ZQ))
-        bt = num(BAT "/temp"); line = line " bat=" (bt == "" ? "?" : int(bt / 10)) " bat_mA=" scaled(BAT "/current_now", 1000)
+        line = line " cpu=" temp(ZC) " gpu=" temp(ZG) " skin=" temp(ZS) (ZQ == "" ? "" : " board=" temp(ZQ)) (ZH == "" ? "" : " surface=" temp(ZH))
+        bc = num(BAT "/current_now")
+        bt = num(BAT "/temp"); line = line " bat=" (bt == "" ? "?" : int(bt / 10)) " bat_mA=" (bc == "" ? "?" : int(bc * BS / 1000))
         meminfo()
         line = line " mem_avail=" MA "MB game_rss=" rss() "MB swap_used=" (ST == "" || SF == "" ? "?" : int((ST - SF) / 1024)) "MB"
         st = rd(BAT "/status"); gsub(/ /, "_", st); line = line " " (st == "" ? "?" : tolower(st))
@@ -344,6 +361,14 @@ esac
 # with a controller, nobody touches the screen, and its timeout turned it off mid-game); not for an
 # install script. Released when the game ends, or as soon as this helper ends for any reason.
 [ "${UTDECK_KEEP_AWAKE:-0}" = 1 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] && { python3 -I "$W/utdeck-awake.py" game $$ "$B.log" & AP=$!; }
+# Steam Input (stage 6.1): hidden Steam sends a controller to the game it believes is in front, and
+# learns that from the focused window on its own X display, where no game window ever is; it kept its
+# desktop layout, and Tales of Arise (built on Steam Input) got no controller input. The helper keeps
+# a focused window there that names the game's process, until the game ends. A Steam game only (Steam
+# set DISPLAY and the app id), not an install script; UTDECK_STEAM_FOCUS=0 turns it off for a game.
+STEAM_APP=${SteamAppId:-${SteamGameId:-0}}
+[ -n "$STEAM_X" ] && [ "$STEAM_APP" != 0 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] && [ "${UTDECK_STEAM_FOCUS:-1}" != 0 ] \
+    && { python3 -I "$W/utdeck-steamfocus.py" "$STEAM_APP" $$ "$STEAM_X" "$B.log" & FP=$!; }
 # Steam's memory during a game (stage 5.3): UTDECK_STEAM_RECLAIM=1 (defaults.env; Settings turns it
 # off) pushes hidden Steam's own processes, its client and its web helper (the Chromium behind its
 # interface, which nobody sees here), out of RAM once the game is up: through /proc/<pid>/reclaim (a
@@ -441,6 +466,7 @@ done
 read -r _ pid _ < "$STATE/game" 2>/dev/null && [ "$pid" = $$ ] && rm -f "$STATE/game"
 [ -n "${AP:-}" ] && kill $AP 2>/dev/null   # the screen's own timeout applies again
 [ -n "${RP:-}" ] && kill $RP 2>/dev/null   # Steam's memory helper, if it still waits
+[ -n "${FP:-}" ] && kill $FP 2>/dev/null   # Steam back to its desktop layout (the helper logs it)
 [ -n "${BP:-}" ] && wait $BP   # its summary line, within 2 s of the game's end
 [ -n "${PP:-}" ] && wait $PP
 echo "exit $rc" >> $B.log
