@@ -587,6 +587,11 @@ side: [stage6-new-phone.md](stage6-new-phone.md).
 Exit: on the new phone, UTDeck's runtime and app installed as on the others, and a Direct3D 11 game
 measured with the overlay; the display's refresh rate switched with the frame cap.
 
+Status 2026-11-28: the port (giuliac-ut) runs UTDeck, with the display timing and boost services in
+UTDeck's namespace; this exit is met there. Stage 6 goes on with UTDeck's own optimizations for the
+phone: [stage6-roadmap.md](stage6-roadmap.md); the port's share in
+[stage6-port-items-for-giuliac-ut.md](stage6-port-items-for-giuliac-ut.md).
+
 ### Stage 7. Touch controls and the in-game menu
 
 Goal: games are playable with touch only, and the menu works during a game.
