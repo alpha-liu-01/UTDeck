@@ -30,8 +30,9 @@ Port item 12: Lomiri's render thread, USC (`Mir/Comp`), the vendor's composer HA
 of all interrupts sit partly on cpu 0-1; the Android side's `top-app` and `foreground` cpusets are
 empty. Which cores each of them should use (the A520s for audio and interrupts, the A720s for the
 compositor and composer, so a frame's path is never on a 379-capacity core) is the port's, judged by
-item 17's swap-to-commit latency on a cool phone. UTDeck's stage 6.3 places the game and UTDeck's own
-helpers.
+item 17's swap-to-commit latency on a cool phone. UTDeck's stage 6.6 places the game and UTDeck's own
+helpers. P1 is best in place before UTDeck's 6.6, since lifted caps and unparked cores change what
+that tuning measures.
 
 ## P3. The GPU governor
 

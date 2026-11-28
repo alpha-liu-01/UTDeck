@@ -87,26 +87,41 @@ the cap.
 | Substage | Goal | Exit |
 | --- | --- | --- |
 | **6.1 Measuring on this phone** | F1 and F11: thermal zones found by what they are on any Qualcomm kernel (with or without `-usr`, `cpu-*`, `cpuss-*`, `gpuss-*`, `*skin*`, `shell_*`), in the sampler and the overlay. A per-thread view for a run (which thread on which cluster, how busy: the port's item 12 did it by hand) as a tool. The baseline: Stray, Tales of Arise, Ys IX, Need for Speed, Celeste at the port's state, cool phone, overlay Full | The `.sensors` file and the overlay show CPU, GPU and skin temperatures on this phone and on stone; one table of the five games with frame rate, clusters' clocks and loads, temperatures |
-| **6.2 The game in its own cgroup** | `game-run.sh` (or `utdeck-compat`) starts the game in a systemd user scope of its own, so it no longer shares Steam's cgroup. Then: (a) the boost as a group floor, `cpu.uclamp.min` on the game's scope (every thread, new ones too, no polling, no root; the `cpu` controller switched on for the scope); (b) Steam's memory pushed out with `memory.reclaim` on Steam's own unit, which phablet may write (stage 5.3's way (b), ruled out on stone because the game was inside Steam's group). Kept on other phones as fallbacks: the per-thread boost with Boost1, `/proc/<pid>/reclaim` | On this phone: the boost from the scope at least as fast as Boost1's (Stray), Steam's memory given back and its cloud save at the exit as before; stone and the Nothing Phone (1) unchanged |
-| **6.3 Placement and the size of the boost** | F3 and F7, by `cpu_capacity`, never by phone name: the game off the smallest cores (affinity for its processes and its wineserver); UTDeck's helpers (sampler, boost, pause, keep-awake) and hidden Steam onto them while a game runs; the floor sized to the clusters (the A720s' size for the game's threads, the biggest core for its busiest one or two), since 1024 for all keeps the X4 for every thread and heats the phone sooner. Each measured with the port's commit latency (cool phone) and with the frame rate over 10 minutes (throttling on) | Before and after on Stray and one CPU-bound game (Need for Speed): frame rate, its spread, temperatures over 10 minutes; kept only what measures better |
+| **6.2 The game in its own cgroup** | `game-run.sh` (or `utdeck-compat`) starts the game in a systemd user scope of its own, so it no longer shares Steam's cgroup. Then: (a) the boost as a group floor, `cpu.uclamp.min` on the game's scope (every thread, new ones too, no polling, no root; the `cpu` controller switched on for the scope); (b) Steam's memory pushed out with `memory.reclaim` on Steam's own unit, which phablet may write (stage 5.3's way (b), ruled out on stone because the game was inside Steam's group). On every phone (the maintainer); where a kernel lacks a piece, the old way stays as its fallback: the per-thread boost (with Boost1 where the kernel needs it), `/proc/<pid>/reclaim` (stone's and the Nothing Phone (1)'s 5.4 kernels have no `memory.reclaim`). Behaviour as today (the same floor for every thread), so it does not move 6.1's baseline | On this phone: the boost from the scope at least as fast as Boost1's (Stray), Steam's memory given back and its cloud save at the exit as before; on stone and the Nothing Phone (1) every game starts, plays and quits as before (no crash), the boost as before |
+| **6.3 Per-GPU driver choices** | F5 and F6, through a device profile (the GPU family read at start): DXVK 3.2 the default on Adreno 7xx (the maintainer), with 2.7.1 an optional download there (a per-game fallback, through `get-runtime.sh`'s checked downloads); Adreno 6xx keeps 2.7.1 (no 16-bit storage for DXVK 3); a newer Mesa base (Turnip's changes on Mesa's main branch since 26.2.5) measured against 26.2.5 on the a7xx; patch 0002 limited to the GPUs that need it; F12, zink's frame callback wait, a patch (stage 1.4's finding) | Stray, Tales of Arise and a Direct3D 12 game before and after each change; stone's games still run (its profile unchanged) |
 | **6.4 Synchronization** | F4: fsync on Proton's base when `futex_waitv` works (`WINEFSYNC=1`, with its `/dev/shm` files cleaned at the end); both runtimes built with `linux/ntsync.h`, so they use `/dev/ntsync` by themselves when the port's module exists; `syncbench` and `wineserver-cost.sh` on two games per base; which base is the default on this phone decided from the numbers | Round-trip and wineserver numbers with and without fsync; a game measured on both bases; NTSync ready (a runtime that finds `/dev/ntsync`) |
-| **6.5 Per-GPU driver choices** | F5 and F6, through a device profile (the GPU family read at start): DXVK 3.2 for Adreno 7xx while 6xx keeps 2.7.1 (the runtime carries both); a newer Mesa base (Turnip's changes on Mesa's main branch since 26.2.5) measured against 26.2.5 on the a7xx; patch 0002 limited to the GPUs that need it; F12, zink's frame callback wait, a patch (stage 1.4's finding) | Stray, Tales of Arise and a Direct3D 12 game before and after each change; stone's games still run (its profile unchanged) |
-| **6.6 The translators** | F8: Box64 against FEX for 32-bit code on this CPU (Need for Speed, Goat Simulator, Celeste), and FEX's and Box64's newest releases; the default per CPU features, not per phone | A table per game and translator; the default chosen |
+| **6.5 The translators** | F8: Box64 against FEX for 32-bit code on this CPU (Need for Speed, Goat Simulator, Celeste), and FEX's and Box64's newest releases; the default per CPU features, not per phone | A table per game and translator; the default chosen |
+| **6.6 Placement and the size of the boost** | F3 and F7, by `cpu_capacity`, never by phone name, in three steps from the smallest change to the largest, each measured on its own: (1) UTDeck's helpers (sampler, boost, pause, keep-awake) and hidden Steam onto the smallest cores while a game runs (the maintainer: Steam's downloads and cloud save slower then is fine); (2) the game and its wineserver off them (affinity), only where the cores left are enough (stone keeps all: its two big cores alone are too few); (3) the floor sized to the clusters (the A720s' size for the game's threads, the biggest core for its busiest one or two), since 1024 for all keeps the X4 for every thread and heats the phone sooner. Each measured with the port's commit latency (cool phone) and with the frame rate over 10 minutes (throttling on) | Before and after on Stray and one CPU-bound game (Need for Speed): frame rate, its spread, temperatures over 10 minutes; kept only what measures better |
 | **6.7 The display choices in the app** | F9 and F10: the frame cap list from `DisplayTiming1` when a phone offers it (its modes and the even caps, 90 and 120 included; uneven ones marked), the old list elsewhere; the resolution list from the panel's own size and shape | The app on this phone offers the service's even caps and this panel's resolutions; on stone the lists as before |
 | **6.8 What was parked, on this phone** | 4.10's game round (each game's numbers with the overlay), stage 5's 5.4 (other losses: the sampler's own cost first, a shell loop starting processes every 2 s on the cores the game needs), the rest of 5.5 (more than one finger, touch messages), stage 5's and stage 4's exit runs | As in [stage4.10-game-round.md](stage4.10-game-round.md) and [stage5-roadmap.md](stage5-roadmap.md), on this phone |
 
 Later, once the port has its parts: the port's `Performance1` interface (its list, item P1) called by
 `game-run.sh` when a game is in front, as the cap is now; and the NPU upscaler's game side (OptiScaler,
-an upscaler on the GPU first; the port's item 22) after 6.5.
+an upscaler on the GPU first; the port's item 22) after 6.3.
 
 ## Order and why
 
-6.1 first: every other substage is judged by numbers, and this phone's temperatures are invisible to
-UTDeck today. 6.2 next because it is one change that fixes two features at once (the boost without
-root and polling, Steam's memory) and it is where 6.3's placement is set. 6.3 after it, since the size
-of the boost and the cores a game may use are judged together. 6.4 and 6.5 are independent of each
-other and of the first three, and need only 6.1's baseline. 6.6 after 6.5 (a game's driver changes move
-its CPU share). 6.7 is app work that can go in any time; 6.8 last.
+Changed 2026-11-28 (the maintainer's question): the substages that change *what* runs come before the
+one that tunes *how* it runs, because the placement and the size of the boost are judged against the
+threads and clocks a game finally has. DXVK 3 and a newer Mesa change which threads are busy (in
+Stray, DXVK's command thread was the one on an A520); fsync takes load off wineserver; the translator
+sets how heavy a 32-bit game's threads are; and the port's P1 (the vendor's caps lifted, the fast
+cores no longer parked) changes every clock. Placement tuned first would have to be done again after
+each of them.
+
+1. **6.1** first: every other substage is judged by numbers, and this phone's temperatures are
+   invisible to UTDeck today.
+2. **6.2** early: it changes the mechanism (a group floor instead of per-thread calls, Steam in its own
+   group), not the behaviour (the same floor for every thread), so the baseline holds; it is also what
+   6.6 builds on.
+3. **6.3, 6.4, 6.5**, one at a time, each against the state before it: the GPU driver, then
+   synchronization, then the translator (6.3 first because it moves the most CPU work between threads).
+4. **The port's P1** before 6.6 if it comes in time; if not, 6.6 is done with the caps as they are and
+   checked again once P1 lands.
+5. **6.6** last of the CPU work, its three steps in order from the smallest change to the largest (the
+   helpers move, the game moves, the floor changes), each with a cool-phone run (the port's swap-to-commit
+   latency) and a 10-minute run with throttling on (the floor changes the heat most).
+6. **6.7** any time (app choices only, nothing changes in a running game); **6.8** last.
 
 ## Rules for this stage
 
@@ -120,15 +135,16 @@ its CPU share). 6.7 is app work that can go in any time; 6.8 last.
   port's, with the maintainer's OK.
 - Steam's rules from stage 3 apply to everything measured in Steam's processes.
 
-## Questions for the maintainer
+## Answers from the maintainer (2026-11-28)
 
-1. 6.2: starting the game in its own scope changes where every game runs (Steam keeps it as its child;
-   only the cgroup changes). Try it first on this phone only (recommended), or everywhere at once?
-2. 6.3: Steam and UTDeck's helpers on the A520s during a game: Steam's downloads and its cloud save at
-   the exit would then run slower. Acceptable?
-3. 6.5: DXVK 3.2 as the default on Adreno 7xx once measured, with 2.7.1 kept per game as a fallback?
+1. 6.2: on every phone, as long as nothing crashes.
+2. 6.6: Steam and UTDeck's helpers on the smallest cores during a game: yes.
+3. 6.3: on an Adreno 7xx phone DXVK 3.2 is the default and 2.7.1 an optional download (the fallback).
+4. The order changed so that the placement comes after everything that changes what a game runs (above).
 
 ## Status
 
 - 2026-11-28: planned (this file), from the port's stage 3 notes, UTDeck's code and the phone
   (read-only). The port's items in [stage6-port-items-for-giuliac-ut.md](stage6-port-items-for-giuliac-ut.md).
+- 2026-11-28: the maintainer's answers (above); substages reordered: the driver, synchronization and
+  translator before the placement, which is now 6.6.
