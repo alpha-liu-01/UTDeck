@@ -46,7 +46,17 @@ struct Sdl
   void (*PumpEvents)() = nullptr;
   void (*FlushEvents)(uint32_t, uint32_t) = nullptr;
   const char* (*GetError)() = nullptr;
+  int (*SetHint)(const char*, const char*) = nullptr;
 };
+
+// This app reads controllers through the kernel's input devices (/dev/input/eventN), never through
+// SDL's own drivers on the raw HID node (HIDAPI). Where a port lets the user open /dev/hidraw* (the
+// OnePlus Ace 5, for games with native PlayStation support), SDL's PlayStation driver asks the pad
+// for feature reports when it finds it; a DualShock 4 clone over Bluetooth never answers one, and
+// each request blocked this app's interface for 3.6 s, three times per connect (SDL's detection,
+// padlayout.py, the restart). The app only needs buttons and sticks, which the kernel gives at once,
+// and its list (bus, kernel driver) is read from the input device. Games keep SDL's default.
+const char kNoHidapi[] = "SDL_JOYSTICK_HIDAPI";
 
 Sdl g_sdl;
 const uint32_t kSdlInit = 0x00000200u | 0x00002000u;  // SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER
@@ -174,13 +184,15 @@ bool Controllers::loadSdl()
                   Load(g_sdl.GameControllerAddMapping, "SDL_GameControllerAddMapping") &&
                   Load(g_sdl.GameControllerUpdate, "SDL_GameControllerUpdate") &&
                   Load(g_sdl.PumpEvents, "SDL_PumpEvents") && Load(g_sdl.FlushEvents, "SDL_FlushEvents") &&
-                  Load(g_sdl.GetError, "SDL_GetError");
+                  Load(g_sdl.GetError, "SDL_GetError") && Load(g_sdl.SetHint, "SDL_SetHint");
   if (!ok)
   {
     dlclose(lib);
     g_sdl = Sdl();
+    return false;
   }
-  return ok;
+  g_sdl.SetHint(kNoHidapi, "0");  // read by SDL_Init, so set before the first one
+  return true;
 }
 
 void Controllers::start()
@@ -249,6 +261,10 @@ void Controllers::runPadLayout()
   // layouts (stdout) are given to this app's SDL too, its decisions (stderr) name which.
   m_padlayout.kill();
   m_padlayout.waitForFinished(1000);
+  // The same SDL path as this app's (kNoHidapi), so that its decisions name the same controllers.
+  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+  env.insert(QString::fromLatin1(kNoHidapi), QStringLiteral("0"));
+  m_padlayout.setProcessEnvironment(env);
   m_padlayout.start(QStringLiteral("python3"), {Wine() + QStringLiteral("/padlayout.py")});
 }
 

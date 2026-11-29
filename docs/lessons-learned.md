@@ -1801,3 +1801,66 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   the second version takes it through SDL. Lesson: copying another project's design copies its
   assumptions about which paths work; check each one on the device (here a throwaway prefix with
   strace) before relying on it.
+- **The PS button opens hidden Steam's Big Picture (stage 6.1, 2026-11-28, open).** With no game in
+  front, the PlayStation button of a controller Steam handles goes to Steam itself ("Guide button sent
+  to JS" in `controller_ui.txt`), and Steam opened Big Picture at 19:36:16 on its hidden screen (Xvfb
+  :50). Nothing of it shows on the phone, but its sounds play and it takes the controller (layout 769,
+  Steam's own menus), so it seems to run "in the background" with no way to close it. Closed with
+  Steam's own `steam://close/bigpicture` (sent as `steam-game.sh` sends its URLs); Steam then shows its
+  desktop main window again, which was closed like `CloseLargeXWindows` does (it draws in software
+  and costs CPU). Still open: keep hidden Steam from opening Big Picture at all (Steam's controller
+  setting for the guide button, or UTDeck closing it when it appears). Lesson: a program kept
+  hidden still answers its own shortcuts; list what it reacts to (buttons, URLs, hotplug) and decide
+  for each what the user sees.
+- **UTDeck's window vanished from the app switcher after a game (stage 6.1, 2026-11-28, open).** At
+  17:23, seconds after Tales of Arise closed, Lomiri force-closed a surface under UTDeck's app id
+  ("onCloseTimedOut() ... has no session"; the games run in UTDeck's app unit, so their windows carry
+  its id). The UTDeck process lived on, sleeping, but had no entry in the app switcher. Tapping UTDeck
+  in the app drawer brought its window back (no new process); to close it the maintainer had to open
+  another app first and swipe UTDeck away from that app's switcher. Which surface was force-closed
+  (the game's or UTDeck's own) is not known yet: to watch for at the next game exits. Lesson: a game
+  window that shares the launcher's app id can take the launcher's place in the shell's bookkeeping.
+- **Need for Speed Most Wanted's sound broke up: the microphone it keeps open (stage 6.1, 2026-11-28,
+  solved in the port).** The game records from the microphone the whole time it runs (11025 Hz mono, most likely its
+  voice chat), so the phone's audio input runs next to its output. With the input running, the game's
+  playback buffer in PulseAudio ran dry about once a second (10 of 40 samples under 2 ms, lowest
+  0.2 ms); with the input suspended by hand, never (lowest 9.2 ms), and the maintainer heard the
+  sound clean. The CPU was not the cause: Wine's
+  DirectSound mixer used 0.6 % of a core and no game thread waited for one. The fix was the port's (the maintainer: UTDeck does not
+  hide the mic from games; handed over as item P10 in `docs/ut-deck/stage6-port-items-for-giuliac-ut.md`).
+  The cause, found there (giuliac-ut's `docs/stage4-hardware.md`, item 17): PulseAudio's droid source
+  read the HAL back to back in its IO thread and answered messages only between two reads, so each
+  record-latency query (Wine asks for both of its streams every 10 ms) held the whole server for up to
+  20 ms; the patched module reads in a thread of its own. Checked here on the new image, the game
+  running with its mic open: playback buffer mean 29.7 ms, lowest 13.0 ms, none of 40 under 2 ms; the
+  recording keeps its full rate (100.0-100.3 % at 11025, 44100 and 48000 Hz); the maintainer hears it
+  clean. Lesson: when sound breaks up, list every stream the program opens, recording ones too,
+  before blaming the CPU or the buffer size.
+- **The app answered a controller 15-30 s after it connected (stage 4.4, 2026-11-28, fixed in app
+  0.3.65).** Seen with a DualShock 4 clone and a DualSense over Bluetooth, since the
+  port opened game controllers' raw HID nodes (`/dev/hidraw*`) to the user for Tales of Arise
+  (giuliac-ut's `70-giuliac-gamepad-hidraw.rules`, UTDeck's P8). With the node readable, the phone's
+  SDL 2.30 reads a PlayStation pad through its own driver on that node (HIDAPI) instead of the
+  kernel's input device, and that driver first asks the pad for a feature report (a report the
+  program requests from the device). The clone never answers: `HIDIOCGFEATURE` waited 3.59 s, then
+  `EIO`, so `SDL_Init` took 3.56 s against 0.06 s with `SDL_JOYSTICK_HIDAPI=0`. On a connect the app
+  pays that three times on its interface thread (SDL's detection in the poll, `padlayout.py`'s own
+  SDL, the app's SDL restarted), about 11 s, with the hidden Steam asking the same pad at the same
+  time. The app's controller list also assumed the input device (its bus and kernel driver read
+  from it: through HIDAPI the clone showed as USB). Fix: the app's own SDL and its `padlayout.py`
+  run with `SDL_JOYSTICK_HIDAPI=0`, the path from before the rule; games keep SDL's default, since a
+  game with native PlayStation support needs the raw pad. With 0.3.65 installed both pads answer at once after
+  connecting (the maintainer). Games paid the same wait at their start,
+  twice (`game-run.sh`'s `padlayout.py`, and Wine's winebus, which waits for its SDL bus to start):
+  Wine patch 0030 (Proton's base: 0026) sets the same hint inside winebus only (an environment
+  variable would reach Windows programs that bring their own SDL, and take their native PlayStation
+  support away), at SDL's default priority so the environment still decides, and `game-run.sh`
+  runs `padlayout.py` the same way when the runtime has the patch. Runtimes `11.16-20261128.6` and
+  `proton11.0-20261128.2`. The Controllers page's Wine check with the clone: 15.7-16.4 s with
+  `SDL_JOYSTICK_HIDAPI=1` (the old path), 10.1-10.3 s now, and 10.1-10.3 s with the clone hidden
+  from Wine altogether, so the pad costs a start nothing; the same controllers either way (the
+  Xbox 360 copy and the raw pad). A second lesson on the way: `runtime-push.sh proton` took the last
+  file by name, and "proton11.0-20261128.2" sorts before "proton11.0-20261128", so it would have
+  pushed the old runtime; it now takes the newest by date. Lesson: a
+  permission opened for one program changes the path of every program on the same library; time
+  the start of each one that uses it.

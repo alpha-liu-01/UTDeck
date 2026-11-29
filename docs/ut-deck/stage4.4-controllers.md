@@ -570,3 +570,39 @@ BETOP T6 in Switch mode.
 Tales of Arise on `.5` (2026-11-28): works for the maintainer, through Steam Input's API alone:
 Steam serves the game ("app: 740130"), makes no virtual controller for it (an API game), and Wine
 offers it no controller at all (the DualSense left out, as Steam asks).
+
+### The app's own controller path (2026-11-28, app 0.3.65)
+
+After the port's hidraw rule the app answered a pad 15-30 s after it connected (the DualShock 4 clone
+and the DualSense over Bluetooth). The phone's SDL 2.30 now took the pad through HIDAPI, whose
+PlayStation driver asks for a feature report the clone never answers (`HIDIOCGFEATURE`: 3.59 s, then
+`EIO`; `SDL_Init` 3.56 s, against 0.06 s on the input device), three times per connect on the app's
+interface thread. The app now sets `SDL_JOYSTICK_HIDAPI` to 0 for its own SDL (`SDL_SetHint` before
+`SDL_Init`) and for the `padlayout.py` it runs, so that both see the same controllers, read from
+`/dev/input/eventN` as before the rule. Games are unchanged. Installed on the OnePlus Ace 5 (2026-11-28, the maintainer's
+OK): both pads answer at once after connecting (the maintainer). Then the same wait at a game's start, about 3.6 s each with the clone: `game-run.sh`'s `padlayout.py`,
+then Wine's winebus, whose start waits for its SDL bus. Wine patch 0030 (Proton's base: 0026) sets
+`SDL_JOYSTICK_HIDAPI` to 0 inside winebus, with `SDL_SetHintWithPriority` at SDL's default priority:
+in that process only, since the variable in the environment would reach Windows programs with their
+own SDL (and take a game's native PlayStation support away), and below the environment, so
+`SDL_JOYSTICK_HIDAPI=1` there brings the old path back. winebus takes the raw pad itself (hidraw), so
+SDL's HIDAPI drivers only duplicated it; rumble on the input devices is the kernel's (hid-sony,
+hid-playstation and hid-nintendo, all with force feedback on this kernel). Steam sets only
+`SDL_JOYSTICK_HIDAPI_STEAMXBOX=0` for games (31 starts in the logs), never the variable itself.
+`game-run.sh` runs `padlayout.py` the same way when the runtime's BUILD-INFO lists the patch, so its
+layouts name the controllers by the IDs Wine's SDL gives them.
+
+Installed on the OnePlus Ace 5 (2026-11-28, the maintainer's OK): runtimes `11.16-20261128.6` and
+`proton11.0-20261128.2` (older versions kept), with `game-run.sh`. The Controllers page's Wine check
+(`game-run.sh` with `gptest.exe`, no reading time), each case twice:
+
+| Pad connected | `SDL_JOYSTICK_HIDAPI=1` (old path) | Now |
+| --- | --- | --- |
+| DualSense | 7.0-7.3 s | 7.0-7.1 s |
+| DualShock 4 clone | 15.7-16.4 s | 10.1-10.3 s |
+| the clone, hidden from Wine (`SDL_GAMECONTROLLER_IGNORE_DEVICES`) | | 10.1-10.3 s |
+
+So the clone no longer costs a start anything (the DualSense's runs were on a different phone state).
+Either way Wine offers the same controllers: the Xbox 360 copy (XInput) and the raw pad (054c:05c4 or
+054c:0ce6, for games with native support). `padlayout.py` alone: 0.14 s, against 3.9 s. Not published
+yet (a release and `runtimes.list` after the remaining controller tests).

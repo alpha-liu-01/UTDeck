@@ -24,6 +24,15 @@ hints (the perf HAL's hint IDs for a game, as Android does) rather than writing 
 values stay the vendor's. Lifting the cap is a vendor value: the maintainer's OK first (port item 12's
 open question). UTDeck calls it from `game-run.sh` when the service exists.
 
+The profiles (added 2026-11-28, UTDeck's stage 6.9): five thermal balance levels, one chosen per game in
+UTDeck. 1 CPU max (today's rules: the GPU and the A720s give way first, the X4 last); 2 CPU (the X4 and
+the A720s held at a middle step, the GPU first); 3 balanced (every device steps together); 4 GPU (the
+A520s and A720s first, the X4 held at a middle step); 5 GPU max (the GPU last, the X4 first). The steps
+and set points are the port's, checked against the vendor's values; the skin set point and the vendor's
+own limits stay the same at every level (a level only changes which device gives way first). Why: in
+UTDeck's baseline Stray ends held by the GPU, Tales of Arise by the X4 alone, Ys IX by the GPU and the
+A720s at 499 MHz, so one order cannot suit all three.
+
 ## P2. The system's own work off the cores a game needs
 
 Port item 12: Lomiri's render thread, USC (`Mir/Comp`), the vendor's composer HAL, PulseAudio and 59 %
@@ -78,6 +87,62 @@ SDL read `hidraw`).
 - A root path for `process_madvise(MADV_PAGEOUT)` (the replacement for `/proc/<pid>/reclaim`, which this
   kernel lacks): only if UTDeck's stage 6.2 (Steam in a cgroup of its own, `memory.reclaim`) does not
   work out.
+
+## P10. Playback breaks up while something records
+
+Found 2026-11-28 in UTDeck's stage 6.1 (Need for Speed Most Wanted, `docs/ut-deck/stage6.1-measuring.md`
+and `docs/lessons-learned.md` in UTDeck). Any program that records from the built-in mic while it plays
+sound gets broken-up sound; UTDeck will not hide the mic from games, so the fix is the port's.
+
+What was seen:
+- The game plays one stream (Wine, `float32le 2ch 48000Hz`, to `sink.primary_output`) and records one
+  the whole time (`s16le 1ch 11025Hz` from `source.primary_input`, its voice chat). The source then
+  runs at `s16le 2ch 44100Hz`, while the sink runs at `s16le 2ch 48000Hz`, 21 ms latency.
+- The game's playback buffer (`pactl list sink-inputs`, Buffer Latency, sampled 4 times a second for
+  10 s): with the source running, mean 18.9 ms, lowest 0.2 ms, 10 of 40 samples under 2 ms (it runs
+  dry about once a second); with `pactl suspend-source source.primary_input 1` while the game ran,
+  mean 24.4 ms, lowest 9.2 ms, none under 2 ms. The maintainer heard the sound break up with the source
+  running and play clean with it suspended.
+- Not the CPU: Wine's DirectSound mixer used 0.6 % of a core and no game thread waited more than
+  0.09 ms for one. PulseAudio's own main threads did wait as long for a core as they ran (8-14 %), on
+  an A520 at 364 MHz during the game, and `droid-source-primary` used about 20 % of a core while
+  recording (P2's placement may help; it did not cause this, since suspending the source alone fixed
+  it).
+
+Setup read from the phone: PulseAudio 16.1, `module-droid-card-30` (`pulseaudio-modules-droid-30`
+14.2.109) with `voice_virtual_stream=true output_deep_buffer=false usb_devices=true`, loaded by
+`module-droid-discover` from `%t/giuliac-touch.pa`; HAL `android.hardware.audio@7.1`,
+`audio.primary.pineapple.so`; the vendor's `primary input` mixPort offers 8000 to 48000 Hz,
+16-bit, mono or stereo.
+
+To find out (in this order, each checked by the buffer test below):
+1. The rates: the input opens at 44.1 kHz while the output is at 48 kHz. Whether opening the input at
+   48 kHz (a droid card or PulseAudio rate setting, so the input resamples to what a program asks for
+   in PulseAudio instead of in the HAL) keeps the output steady. 44.1 and 48 kHz are different clock
+   families, and a codec that has to serve both at once may reconfigure or resample.
+2. The HAL's input and output paths: what the HAL does when the input starts (its log, `logcat` over
+   the HAL's own log if it has one, the mixer controls it changes, the use case it picks), and whether
+   the output's period or buffer changes at that moment.
+3. The droid module: how `module-droid-card` schedules the sink while its source runs (both are driven
+   by the same HAL; a shared lock or a blocking read on the source would delay the sink's writes).
+
+A test without a game (no account, no game needed):
+- play: `paplay` of a 48 kHz stereo file, or `pacat` from `/dev/urandom` at a low volume through
+  `--volume`;
+- record at the same time: `parec --rate=11025 --channels=1 > /dev/null`;
+- read the playing stream's Buffer Latency 40 times, 4 a second, with and without the `parec`, and
+  with `pactl suspend-source source.primary_input 1`; the fix is right when the buffer stays above a
+  few ms with the recording running, as it does with the source suspended.
+
+Hardware safety: the fix is in timing and rates only. Volumes, gains, mixer paths and the speaker's
+protection stay the vendor's; the test plays at a low volume.
+
+Done in the port (2026-11-28, giuliac-ut commit `4f49be0`, its `docs/stage4-hardware.md` item 17): not
+the rates or the HAL but the droid source, whose IO thread waited in the HAL's reads, so each record
+latency query held PulseAudio's main thread for up to 20 ms. The patched `libdroid-source-30.so` reads
+in a thread of its own (`droid-source-rd`). Checked from UTDeck on that image with NFSMW running: the
+buffer test above gave mean 29.7 ms, lowest 13.0 ms, none under 2 ms, and the recording kept its full
+rate.
 
 ## A correction to the port's notes
 

@@ -30,6 +30,10 @@ the phone itself (read-only over adb, 2026-11-28).
 - *fsync* = Wine waiting on Windows objects through the kernel's `futex_waitv` instead of asking
   wineserver; *NTSync* = the kernel driver that does the same with Windows' own semantics.
 - *device profile* = a small table of what one phone or GPU needs (stage 10's item 1, brought forward).
+- *hitch* = one frame that takes much longer than those around it (here: more than twice the mean of
+  its second); a few per minute are what a player feels as microstutters, even at a good average.
+- *thermal balance* = which parts (GPU, A720s, A520s, X4) keep their clock longest once the phone is hot
+  and which give way first; the heat budget stays the same, only its share changes.
 
 ## Where it stands (2026-11-28)
 
@@ -77,6 +81,8 @@ X4 often idle; the port's item 12):
 | F10 | Resolution choices in the app | 1200x540 to 2000x900, for 2400x1080; this panel is 2780x1264 | `GameSettingsPage.qml` |
 | F11 | The overlay's temperatures | to check: MangoHud's sensor lookup was taught KGSL and the battery (patches 0001 and 0002), not this phone's zones | |
 | F12 | OpenGL games with vsync on | zink waits for Lomiri's frame callback before it sends a frame (stage 1.4): 74 fps where the vendor driver gives 117 | port item 10 |
+| F13 | Thermal balance per game | **one order for every game** (the port's rules: the GPU and the A720s give way at 55 °C, the X4 last), while the baseline's games want three: Stray ends held by the GPU, Tales of Arise by the X4 alone, Ys IX by the GPU and its work spread over the A720s at 499 MHz | [stage6.1-measuring.md](stage6.1-measuring.md) |
+| F14 | Hitches | **not counted**: the frame log keeps each second's mean and longest frame only, and nothing reports how often a frame is late; a rough count from it (2026-11-28): Tales of Arise 17 % of seconds with a frame over twice the mean (3-10 a minute after the first, 90-130 ms), Ys IX 7 % (0-6 a minute), most in the first minute, no clear rise once the A720s are cut | the `.frames` files |
 
 Not UTDeck's, although the port's notes name it: `steam-in-container.sh` is ARMDeck's (the OnePlus 8),
 not UTDeck's; Steam games here start through `utdeck-compat` and `game-run.sh`, which already asks for
@@ -86,7 +92,7 @@ the cap.
 
 | Substage | Goal | Exit |
 | --- | --- | --- |
-| **6.1 Measuring on this phone** | F1 and F11: thermal zones found by what they are on any Qualcomm kernel (with or without `-usr`, `cpu-*`, `cpuss-*`, `gpuss-*`, `*skin*`, `shell_*`), in the sampler and the overlay. A per-thread view for a run (which thread on which cluster, how busy: the port's item 12 did it by hand) as a tool. The baseline: Stray, Tales of Arise, Ys IX, Need for Speed, Celeste at the port's state, cool phone, overlay Full | The `.sensors` file and the overlay show CPU, GPU and skin temperatures on this phone and on stone; one table of the five games with frame rate, clusters' clocks and loads, temperatures |
+| **6.1 Measuring on this phone** | F1 and F11: thermal zones found by what they are on any Qualcomm kernel (with or without `-usr`, `cpu-*`, `cpuss-*`, `gpuss-*`, `*skin*`, `shell_*`), in the sampler and the overlay. A per-thread view for a run (which thread on which cluster, how busy: the port's item 12 did it by hand) as a tool. The baseline: Stray, Tales of Arise, Ys IX, Need for Speed, Celeste at the port's state, cool phone, overlay Full. F14: hitches counted for every run, first roughly from the `.frames` file (seconds whose longest frame is over twice their mean, per minute), then the frame logger keeping every frame's time for the run (the 1 % longest frames, the hitches per minute) so later stages are judged on stutters and not only on the average | The `.sensors` file and the overlay show CPU, GPU and skin temperatures on this phone and on stone; one table of the five games with frame rate, hitches, clusters' clocks and loads, temperatures |
 | **6.2 The game in its own cgroup** | `game-run.sh` (or `utdeck-compat`) starts the game in a systemd user scope of its own, so it no longer shares Steam's cgroup. Then: (a) the boost as a group floor, `cpu.uclamp.min` on the game's scope (every thread, new ones too, no polling, no root; the `cpu` controller switched on for the scope); (b) Steam's memory pushed out with `memory.reclaim` on Steam's own unit, which phablet may write (stage 5.3's way (b), ruled out on stone because the game was inside Steam's group). On every phone (the maintainer); where a kernel lacks a piece, the old way stays as its fallback: the per-thread boost (with Boost1 where the kernel needs it), `/proc/<pid>/reclaim` (stone's and the Nothing Phone (1)'s 5.4 kernels have no `memory.reclaim`). Behaviour as today (the same floor for every thread), so it does not move 6.1's baseline | On this phone: the boost from the scope at least as fast as Boost1's (Stray), Steam's memory given back and its cloud save at the exit as before; on stone and the Nothing Phone (1) every game starts, plays and quits as before (no crash), the boost as before |
 | **6.3 Per-GPU driver choices** | F5 and F6, through a device profile (the GPU family read at start): DXVK 3.2 the default on Adreno 7xx (the maintainer), with 2.7.1 an optional download there (a per-game fallback, through `get-runtime.sh`'s checked downloads); Adreno 6xx keeps 2.7.1 (no 16-bit storage for DXVK 3); a newer Mesa base (Turnip's changes on Mesa's main branch since 26.2.5) measured against 26.2.5 on the a7xx; patch 0002 limited to the GPUs that need it; F12, zink's frame callback wait, a patch (stage 1.4's finding) | Stray, Tales of Arise and a Direct3D 12 game before and after each change; stone's games still run (its profile unchanged) |
 | **6.4 Synchronization** | F4: fsync on Proton's base when `futex_waitv` works (`WINEFSYNC=1`, with its `/dev/shm` files cleaned at the end); both runtimes built with `linux/ntsync.h`, so they use `/dev/ntsync` by themselves when the port's module exists; `syncbench` and `wineserver-cost.sh` on two games per base; which base is the default on this phone decided from the numbers | Round-trip and wineserver numbers with and without fsync; a game measured on both bases; NTSync ready (a runtime that finds `/dev/ntsync`) |
@@ -94,6 +100,7 @@ the cap.
 | **6.6 Placement and the size of the boost** | F3 and F7, by `cpu_capacity`, never by phone name, in three steps from the smallest change to the largest, each measured on its own: (1) UTDeck's helpers (sampler, boost, pause, keep-awake) and hidden Steam onto the smallest cores while a game runs (the maintainer: Steam's downloads and cloud save slower then is fine); (2) the game and its wineserver off them (affinity), only where the cores left are enough (stone keeps all: its two big cores alone are too few); (3) the floor sized to the clusters (the A720s' size for the game's threads, the biggest core for its busiest one or two), since 1024 for all keeps the X4 for every thread and heats the phone sooner. Each measured with the port's commit latency (cool phone) and with the frame rate over 10 minutes (throttling on) | Before and after on Stray and one CPU-bound game (Need for Speed): frame rate, its spread, temperatures over 10 minutes; kept only what measures better |
 | **6.7 The display choices in the app** | F9 and F10: the frame cap list from `DisplayTiming1` when a phone offers it (its modes and the even caps, 90 and 120 included; uneven ones marked), the old list elsewhere; the resolution list from the panel's own size and shape | The app on this phone offers the service's even caps and this panel's resolutions; on stone the lists as before |
 | **6.8 What was parked, on this phone** | 4.10's game round (each game's numbers with the overlay), stage 5's 5.4 (other losses: the sampler's own cost first, a shell loop starting processes every 2 s on the cores the game needs), the rest of 5.5 (more than one finger, touch messages), stage 5's and stage 4's exit runs | As in [stage4.10-game-round.md](stage4.10-game-round.md) and [stage5-roadmap.md](stage5-roadmap.md), on this phone |
+| **6.9 Thermal balance per game** | F13, the maintainer's idea (2026-11-28): a "CPU / GPU balance" setting with 5 levels in the game's settings page, as the frame cap is, and a default per game from its measured limit. The levels are the port's (its P1 profiles: the thermal engine's rules need root, and each level is checked there against the vendor's values); UTDeck only stores the level and asks for it while the game is in front. A first shape, to be measured: 1 CPU max (today's rules: the GPU and the A720s first, the X4 last); 2 CPU (the X4 and the A720s at a middle step, the GPU first); 3 balanced (all step together); 4 GPU (the A520s and A720s first, the X4 held at a middle step); 5 GPU max (the GPU last, the X4 first). Each level sets the boost's size too (6.6's step 3), since a floor of 1024 on every thread keeps the X4 for all of them whatever the level. The skin set point and the vendor's own limits are the same at every level: a level shares the heat out, it never adds to it. With it, the frame cap shown as the other half of the same choice (a steady 40 fps may hold for a whole session where 60 falls to 34) | Stray, Tales of Arise and Ys IX over 10 minutes at each level: frame rate after throttling, hitches (F14), temperatures; each game's default the level that measures best; no level above the vendor's values (checked on the port's side) |
 
 Later, once the port has its parts: the port's `Performance1` interface (its list, item P1) called by
 `game-run.sh` when a game is in front, as the cap is now; and the NPU upscaler's game side (OptiScaler,
@@ -121,7 +128,10 @@ each of them.
 5. **6.6** last of the CPU work, its three steps in order from the smallest change to the largest (the
    helpers move, the game moves, the floor changes), each with a cool-phone run (the port's swap-to-commit
    latency) and a 10-minute run with throttling on (the floor changes the heat most).
-6. **6.7** any time (app choices only, nothing changes in a running game); **6.8** last.
+6. **6.9** after 6.6 and the port's P1: its levels are the P1 profiles, and each one sets the boost's
+   size that 6.6 measures; fsync (6.4) before it, because wineserver on a throttled core is one of the
+   likely causes of hitches, and the levels should be judged without it.
+7. **6.7** any time (app choices only, nothing changes in a running game); **6.8** last.
 
 ## Rules for this stage
 
@@ -141,6 +151,11 @@ each of them.
 2. 6.6: Steam and UTDeck's helpers on the smallest cores during a game: yes.
 3. 6.3: on an Adreno 7xx phone DXVK 3.2 is the default and 2.7.1 an optional download (the fallback).
 4. The order changed so that the placement comes after everything that changes what a game runs (above).
+5. A thermal balance setting with 5 levels, per game (6.9); the X4 was kept last because of
+   microstutters, so hitches are counted from 6.1 on (F14), and every level is judged on them as well
+   as on the frame rate. The baseline's rough count does not show fewer hitches while the X4 holds its
+   top clock than before throttling, so whether lowering the X4 brings them back is measured, not
+   assumed.
 
 ## Status
 
@@ -148,3 +163,5 @@ each of them.
   (read-only). The port's items in [stage6-port-items-for-giuliac-ut.md](stage6-port-items-for-giuliac-ut.md).
 - 2026-11-28: the maintainer's answers (above); substages reordered: the driver, synchronization and
   translator before the placement, which is now 6.6.
+- 2026-11-28: F13 and F14 from 6.1's first three games; 6.9 (a thermal balance setting per game) added,
+  after 6.6 and the port's P1; hitches counted from 6.1 on.

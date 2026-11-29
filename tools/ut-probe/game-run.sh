@@ -210,7 +210,14 @@ if [ -f "$CR" ]; then
             echo "$sum" > "$WINEPREFIX/utdeck-controllers-reg" && echo "controllers: registry settings imported (${CR##*/})" >> $B.log
     fi
 fi
-L=$(python3 $W/padlayout.py 2>> $B.log)
+# With Wine patch 0030 (Proton's base: 0026) Wine's SDL reads controllers through the kernel's input
+# devices, not its own drivers on their raw nodes (HIDAPI), so padlayout.py looks at them the same way:
+# its layouts name the controllers by the IDs Wine's SDL gives them, and it does not wait 3.6 s for a
+# feature report a DualShock 4 clone never answers (stage 4.4, 2026-11-28).
+NOHIDAPI=
+grep -q "winebus-SDL-reads-controllers-through-the-kernel" "$(dirname "$(command -v wine)")/../BUILD-INFO" 2>/dev/null \
+    && NOHIDAPI=1
+L=$(${NOHIDAPI:+env SDL_JOYSTICK_HIDAPI=${SDL_JOYSTICK_HIDAPI:-0}} python3 $W/padlayout.py 2>> $B.log)
 if [ -n "$L" ]; then
     export SDL_GAMECONTROLLERCONFIG="${SDL_GAMECONTROLLERCONFIG:+$SDL_GAMECONTROLLERCONFIG
 }$L"

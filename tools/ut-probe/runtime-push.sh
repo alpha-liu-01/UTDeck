@@ -23,7 +23,8 @@ adb push -q "$REPO_DIR/tools/ut-probe/get-runtime.sh" "$REPO_DIR/tools/ut-probe/
 adb shell "chmod +x $W/prefix-dlls.sh $W/get-runtime.sh $W/game-run.sh $W/own-run.sh"
 
 if [ "${1:-}" = proton ]; then
-    TAR=$(ls "$REPO_DIR"/build/runtime-proton/utdeck-runtime-proton*.tar.xz | tail -1)
+    # The newest build, by date: by name, "proton11.0-20261128.2" sorts before "proton11.0-20261128".
+    TAR=$(ls -t "$REPO_DIR"/build/runtime-proton/utdeck-runtime-proton*.tar.xz | head -1)
     sha256sum "$TAR" | sed 's|  .*||' > "$TAR.sha256"
     adb push -q "$TAR" "$W/utdeck-runtime-proton.tar.xz" > /dev/null
     adb push -q "$TAR.sha256" "$W/utdeck-runtime-proton.tar.xz.sha256" > /dev/null
@@ -35,7 +36,8 @@ if [ "${1:-}" = proton ]; then
     exit 0
 fi
 
-TAR=$(ls "$REPO_DIR"/build/runtime/utdeck-runtime-*.tar.xz | tail -1)
+# The newest build, by date (as for Proton's base above).
+TAR=$(ls -t "$REPO_DIR"/build/runtime/utdeck-runtime-*.tar.xz | head -1)
 VER=$(basename "$TAR" .tar.xz | sed 's/^utdeck-runtime-//')
 adb push -q "$TAR" "$W/utdeck-runtime.tar.xz" > /dev/null
 # This phone's adb shell always exits 0: the result is read from the output.

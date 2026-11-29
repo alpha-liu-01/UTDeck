@@ -1,0 +1,45 @@
+From: UTDeck
+Subject: [PATCH] winebus: SDL reads controllers through the kernel's input devices, not HIDAPI
+
+Where the user can open game controllers' raw HID nodes (the OnePlus Ace 5's port, for games with
+native PlayStation support), the phone's SDL 2.30 took a PlayStation pad through its own driver on
+that node (HIDAPI), and that driver first asks the pad for a feature report. A DualShock 4 clone over
+Bluetooth never answers one: HIDIOCGFEATURE waited 3.59 s, then failed, so SDL_Init took 3.56 s
+(0.06 s without HIDAPI), and winebus waits for its SDL bus to start before it goes on. Every game
+start with such a pad connected paid it.
+
+This driver already takes a pad's raw node itself (hidraw, with the UTDeck patch that keeps an Xbox
+360 copy through SDL), so SDL's HIDAPI drivers only duplicated it. SDL is now told, in this process,
+to leave them out: the pads come from the kernel's input devices as they did where the nodes are
+closed, with the kernel's rumble (hid-sony, hid-playstation, hid-nintendo). The hint is set in the
+process, not as an environment variable, which Wine would pass on to Windows programs that bring
+their own SDL; and at SDL's default priority, so SDL_JOYSTICK_HIDAPI in the environment still decides.
+---
+diff --git a/dlls/winebus.sys/bus_sdl.c b/dlls/winebus.sys/bus_sdl.c
+--- a/dlls/winebus.sys/bus_sdl.c
++++ b/dlls/winebus.sys/bus_sdl.c
+@@ -107,6 +107,7 @@
+ #define MAKE_FUNCPTR(f) static typeof(f) * p##f = NULL
+ MAKE_FUNCPTR(SDL_GetError);
+ MAKE_FUNCPTR(SDL_Init);
++MAKE_FUNCPTR(SDL_SetHintWithPriority);
+ MAKE_FUNCPTR(SDL_JoystickClose);
+ MAKE_FUNCPTR(SDL_JoystickEventState);
+ MAKE_FUNCPTR(SDL_JoystickGetGUID);
+@@ -1192,6 +1193,16 @@
+     pSDL_JoystickGetVendor = dlsym(sdl_handle, "SDL_JoystickGetVendor");
+     pSDL_JoystickGetType = dlsym(sdl_handle, "SDL_JoystickGetType");
+     pSDL_JoystickGetSerial = dlsym(sdl_handle, "SDL_JoystickGetSerial");
++    pSDL_SetHintWithPriority = dlsym(sdl_handle, "SDL_SetHintWithPriority");
++
++    /* UTDeck: SDL reads controllers through the kernel's input devices, not through its own drivers
++     * on their raw HID nodes (HIDAPI). This driver takes a pad's raw node itself (hidraw, bus_udev.c),
++     * and SDL's PlayStation driver first asks the pad for a feature report, which a DualShock 4 clone
++     * over Bluetooth never answers: SDL_Init waited 3.6 s for it, and the bus with it (the OnePlus
++     * Ace 5, where the user can open game controllers' raw nodes). Set here, in this process only:
++     * the same variable in the environment would reach Windows programs with their own SDL too. As a
++     * default, so SDL_JOYSTICK_HIDAPI in the environment still decides. */
++    if (pSDL_SetHintWithPriority) pSDL_SetHintWithPriority("SDL_JOYSTICK_HIDAPI", "0", SDL_HINT_DEFAULT);
+ 
+     if (pSDL_Init(SDL_INIT_GAMECONTROLLER | SDL_INIT_HAPTIC) < 0)
+     {
