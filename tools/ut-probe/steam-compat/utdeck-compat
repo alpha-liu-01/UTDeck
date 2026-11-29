@@ -38,8 +38,31 @@ DATA=${STEAM_COMPAT_DATA_PATH:-}
 mkdir -p "$DATA"
 LOG=$DATA/utdeck-compat.log
 APPID=${STEAM_COMPAT_APP_ID:-${SteamAppId:-0}}
+# Stage 6.2: a game's run in a systemd user scope of its own (app.slice/utdeck-game-<appid>-<pid>.scope)
+# instead of Steam's unit (utdeck-steam.service), which Steam starts its games in. The whole run moves,
+# the prefix's preparation too: the wineserver it starts can stay up and serve the game, and inside
+# Steam's group its memory would count as Steam's (game-run.sh gives Steam's memory back during a game
+# through that group's memory.reclaim). The process tree stays the same (systemd-run --scope runs the
+# command itself, with the same pid), so Steam's reaper still follows the game and gets its exit code.
+# No CPU weight is set: the cpu controller stays off in app.slice and the CPU is shared as before.
+# Where the user manager cannot be reached (a scope that runs "true" is tried first), the run goes
+# on as before. UTDECK_GAME_SCOPE=0 in the game's utdeck-env turns it off for that game.
+case "$VERB" in
+run|waitforexitandrun)
+    if [ -z "${UTDECK_IN_SCOPE:-}" ] && command -v systemd-run > /dev/null 2>&1 \
+        && ! grep -qx 'UTDECK_GAME_SCOPE=0' "$DATA/utdeck-env" 2>/dev/null; then
+        export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+        if systemd-run --user --scope --quiet --collect true > /dev/null 2>&1; then
+            echo "== $(date '+%F %T') verb=$VERB appid=$APPID: into its own scope, utdeck-game-$APPID-$$" >> "$LOG"
+            export UTDECK_IN_SCOPE=utdeck-game-$APPID-$$
+            exec systemd-run --user --scope --quiet --collect \
+                --unit="utdeck-game-$APPID-$$" -- "$0" "$VERB" "$@"
+        fi
+        echo "== $(date '+%F %T') verb=$VERB appid=$APPID: no scope of its own (the user manager did not answer)" >> "$LOG"
+    fi ;;
+esac
 {
-    echo "== $(date '+%F %T') verb=$VERB appid=$APPID"
+    echo "== $(date '+%F %T') verb=$VERB appid=$APPID${UTDECK_IN_SCOPE:+, in scope $UTDECK_IN_SCOPE}"
     # printf, not echo: this sh's echo reads backslashes as escapes, and Windows paths have them
     for a in "$@"; do printf '  arg: %s\n' "$a"; done
     env | grep -E '^(STEAM_COMPAT_[A-Z_]+|SteamAppId|SteamGameId|SteamOverlayGameId|STEAM_RUNTIME[A-Z_]*|LD_PRELOAD|LD_LIBRARY_PATH|ENABLE_VK_[A-Za-z_0-9]+|DISABLE_VK_[A-Za-z_0-9]+|VK_[A-Z_]+|DISPLAY|WAYLAND_DISPLAY|SDL_[A-Z_]+|PWD)=' \

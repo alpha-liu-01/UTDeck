@@ -1864,3 +1864,29 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   pushed the old runtime; it now takes the newest by date. Lesson: a
   permission opened for one program changes the path of every program on the same library; time
   the start of each one that uses it.
+- **Stone's sensors after 6.1's sampler change (stage 6.1, 2026-11-29).** Three findings on stone
+  (kernel 5.4), checked by running the sampler's code from a temporary file, nothing installed:
+  - The sampler counted 22 CPU zones where stage 5.1 had 12: 6.1's wider pattern for the OnePlus
+    Ace 5's names (`cpu-[0-9]*`, made for `cpu-1-2-0`) also took stone's `cpu-0-0-step` zones, a
+    cooling step's copy of the same sensor. They read the same values, so no figure was wrong, but a
+    pattern widened for one phone has to be checked on the others. Fixed: `*-step` zones are skipped
+    (12 again).
+  - The overlay would show the GPU at 0 °C: KGSL's own `temp` file reads 0 on stone (33.5 °C on the
+    OnePlus), while its `gpuss-*-usr` zones read 29-30. MangoHud patch 0005 takes the hottest GPU zone
+    when KGSL reads nothing (runtime `11.16-20261128.8`, the overlay part only); with PvZ Replanted the
+    overlay showed 49 °C, the sampler 49-50.
+  - The battery current: stone's `battery/current_now` is in mA (-392 where the charger's `sm5602_bat`
+    reads -392000 µA), and negative while charging, so the sampler printed `bat_mA=0` (stage 5.1 had
+    seen 0 and taken it for "no reading"). The fix is the port's, as on the OnePlus: the udev property
+    `UPOWER_BATTERY_CURRENT_NOW_SCALE=1000` on its battery, which the sampler and UPower already read.
+  Lesson: a reading of 0 is a value to check against another source, not "no sensor".
+- **A cgroup's CPU floor is capped by every group above it (stage 6.2, 2026-11-29, open on the port's
+  side).** The game's own systemd scope takes `cpu.uclamp.min` from phablet (only once the `cpu`
+  controller is on for it: systemd 255 turns it on for a CPU weight, not for `CPUAccounting=yes`), but
+  the scheduler kept applying 0: `user.slice`, `user-32011.slice` and `user@32011.service` have a floor
+  of 0 and belong to root, and a group's floor never goes above its parent's. Handed over as P11
+  (`max` there); until then the per-thread boost stays. Also found: `systemd-run --user` does work from
+  adb once `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` name the user's bus (an older note said it
+  does not), and a scope with a CPU weight turns the `cpu` controller on for all of `app.slice` while it
+  exists (systemd turned it off again after the test). Lesson: read the effective value the kernel
+  applies (`/proc/<pid>/sched`), not the file that was written.

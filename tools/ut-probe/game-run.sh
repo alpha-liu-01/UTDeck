@@ -8,6 +8,8 @@
 # Started from a Lomiri desktop file (landscape) or from a shell. Writes into wine/games/:
 #   LABEL-<time>.log      Wine's errors and the game's output
 #   LABEL-<time>.frames   one line per second from win32u (patch 0007): fps, frame times, size
+#   LABEL-<time>.frametimes.<pid>  every frame's time, one file per process that draws (patch 0031,
+#                         Proton's base 0027); frametimes.py reads them, and its summary ends the .log
 #   LABEL-<time>.sensors  every 2 s: CPU load (overall and per cluster), clocks and their allowed
 #                         maximums, GPU load and clock, temperatures, the battery, free memory, the
 #                         game's resident memory (the sampler below)
@@ -99,6 +101,7 @@ unset DISPLAY   # Lomiri gives legacy apps Xwayland; Wine must use its Wayland d
 mkdir -p $W/games
 B=$W/games/$LABEL-$(date +%H%M%S)
 export UTDECK_FRAMESTATS=$B.frames
+export UTDECK_FRAMETIMES=$B.frametimes
 # Wine (patch 0015) writes the window's keyboard focus here, 1 or 0: "in front or not" for the
 # pause helper (stage 3.6).
 export UTDECK_FOCUS_FILE=$B.focus
@@ -254,6 +257,7 @@ CL= ZC= ZG= ZS= ZQ= ZH=
 for p in $CF/policy*; do [ -d "$p" ] && CL="$CL${p##*/}:$(cat $p/related_cpus 2>/dev/null);"; done
 for z in /sys/class/thermal/thermal_zone*; do
     case "$(cat $z/type 2>/dev/null)" in
+    *-step) ;;   # a cooling step's copy of a sensor (stone: cpu-0-0-step next to cpu-0-0-usr), not a sensor
     cpu-[0-9]*|cpuss-[0-9]*) ZC="$ZC $z/temp" ;;
     gpuss-[0-9]*) ZG="$ZG $z/temp" ;;
     *skin*therm*) [ -z "$ZS" ] && ZS=$z/temp ;;
@@ -357,9 +361,36 @@ STATE=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/utdeck
 trap 'read -r _ pid _ < "$STATE/game" 2>/dev/null && [ "$pid" = $$ ] && rm -f "$STATE/game"; exit 143' HUP INT TERM
 # CPU boost (stage 3.5): UTDECK_BOOST=N (0-1024) sets uclamp_min on the game's threads, so the
 # frequency governor picks higher clocks from the CPU's own table; off unless set.
+# Stage 6.2: as one floor on the game's own scope (utdeck-compat's) where the kernel applies it: every
+# process and thread in the scope from its start, Wine's services too, with one write and no polling or
+# root service. A cgroup's floor is capped by every group above it, so each must allow one: the groups
+# above the user's own systemd are root's (the OnePlus Ace 5's port sets them to max, its P11), app.slice
+# is the user's and is set here (max there boosts nothing by itself: a group's own floor starts at 0). The
+# scope gets a CPU weight (the default, 100) at runtime, without which systemd leaves it no cpu controller
+# and no floor; while the game runs, the services in app.slice (Steam, the app's helpers) then share the
+# CPU as groups. The floor is used only when a process started after it is seen to get it (its
+# effective uclamp.min); otherwise utdeck-boost.py, per thread, as before. UTDECK_BOOST_FLOOR=0 (a game's
+# utdeck-env) keeps the per-thread way.
+boost_floor() {
+    [ "${UTDECK_BOOST_FLOOR:-1}" != 0 ] && [ -n "${UTDECK_IN_SCOPE:-}" ] || return 1
+    cg=$(cut -d: -f3 /proc/$$/cgroup 2>/dev/null)
+    case "$cg" in */"$UTDECK_IN_SCOPE".scope) ;; *) return 1 ;; esac
+    sl=${cg%/*} g=${cg%/*}; g=${g%/*}
+    while [ -n "$g" ]; do
+        [ "$(cat "/sys/fs/cgroup$g/cpu.uclamp.min" 2>/dev/null)" = max ] || return 1
+        g=${g%/*}
+    done
+    echo max > "/sys/fs/cgroup$sl/cpu.uclamp.min" 2>/dev/null || return 1
+    systemctl --user set-property --runtime "$UTDECK_IN_SCOPE.scope" CPUWeight=100 2>/dev/null || return 1
+    f=$(awk -v u="$1" 'BEGIN { if (u >= 1024) print "max"; else printf "%.2f\n", u * 100 / 1024 }')
+    echo "$f" > "/sys/fs/cgroup$cg/cpu.uclamp.min" 2>/dev/null || return 1
+    e=$(sh -c 'awk "/^effective uclamp.min/ {print \$4}" /proc/self/sched')
+    [ "${e:-0}" -ge $(( $1 * 99 / 100 )) ] || return 1
+    echo "boost: uclamp.min $f on the game's scope $UTDECK_IN_SCOPE (effective $e on a new process), no per-thread pass" >> $B.log
+}
 case "${UTDECK_BOOST:-0}" in
 0|'') ;;
-*) python3 "$W/utdeck-boost.py" "$G" "$UTDECK_BOOST" "$B.log" & BP=$! ;;
+*) boost_floor "$UTDECK_BOOST" || { python3 "$W/utdeck-boost.py" "$G" "$UTDECK_BOOST" "$B.log" & BP=$!; } ;;
 esac
 # Pause (stage 3.6): UTDECK_PAUSE=1 freezes the game's Windows processes while Lomiri's lock screen
 # is up, the screen is off or another app is in front, and wakes them on return; off unless set.
@@ -382,10 +413,13 @@ STEAM_APP=${SteamAppId:-${SteamGameId:-0}}
 # Qualcomm/Android kernel's per-process reclaim), their pages go to zram (compressed swap in RAM) and
 # their file pages are dropped. Measured in Ys IX's town on the Nothing Phone (1): about 360 MB more for
 # the game, Steam took back only about 50 MB in 3 minutes on its own, and the game's cloud save at its
-# end still uploaded. Not the game, not Wine: they share Steam's cgroup (Steam starts its games), which
-# is why the group's own memory limit is not used. It waits until the game's window is in front, and
-# 20 s more, so Steam's work at a game's start (its launch, the cloud download) is over; a game that
-# ends first ends it. Also for the user's own games while Steam runs in the background.
+# end still uploaded. Not the game, not Wine. Stage 6.2: where the game runs outside Steam's cgroup
+# (utdeck-compat starts it in a scope of its own) and that group has memory.reclaim (Linux 5.19 and
+# later; the OnePlus Ace 5, whose kernel has no /proc/<pid>/reclaim), the whole group is asked to give
+# its memory back instead, its file cache too; otherwise the per-process way, as before. It waits until
+# the game's window is in front, and 20 s more, so Steam's work at a game's start (its launch, the
+# cloud download) is over; a game that ends first ends it. Also for the user's own games while Steam
+# runs in the background.
 if [ "${UTDECK_STEAM_RECLAIM:-0}" = 1 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ]; then
     (
         steam_pids() { pgrep -u "$(id -u)" -f "^$HOME/.local/share/Steam/steamrtarm64/steamwebhelper"; pgrep -u "$(id -u)" -x steam; }
@@ -406,6 +440,18 @@ if [ "${UTDECK_STEAM_RECLAIM:-0}" = 1 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ]; th
         sleep 20
         kill -0 $G 2>/dev/null || exit 0
         [ -n "$(steam_pids)" ] || exit 0   # Steam not running (an own game, Steam off)
+        # Steam's cgroup, when the game is not in it and it can be asked to give memory back.
+        sp=$(pgrep -u "$(id -u)" -x steam | head -1)
+        sg=/sys/fs/cgroup$(cut -d: -f3 "/proc/$sp/cgroup" 2>/dev/null)
+        mg=/sys/fs/cgroup$(cut -d: -f3 /proc/$$/cgroup 2>/dev/null)
+        if [ -n "$sp" ] && [ "$sg" != "$mg" ] && [ -w "$sg/memory.reclaim" ] && [ -r "$sg/memory.current" ]; then
+            mb() { echo $(( $(cat "$1" 2>/dev/null || echo 0) / 1048576 )); }
+            before=$(mb "$sg/memory.current") swap0=$(mb "$sg/memory.swap.current") t0=$(date +%s)
+            # As much as the group holds: what the kernel cannot reclaim stays (the write then fails).
+            echo "$(cat "$sg/memory.current")" > "$sg/memory.reclaim" 2>/dev/null
+            echo "steam memory: Steam's group (${sg##*/}) $before MB -> $(mb "$sg/memory.current") MB in RAM, swap $swap0 -> $(mb "$sg/memory.swap.current") MB, in $(( $(date +%s) - t0 )) s" >> $B.log
+            exit 0
+        fi
         before=$(steam_mb) n=0
         for p in $(steam_pids); do
             echo all > /proc/$p/reclaim 2>/dev/null && n=$((n + 1))
@@ -476,6 +522,8 @@ read -r _ pid _ < "$STATE/game" 2>/dev/null && [ "$pid" = $$ ] && rm -f "$STATE/
 [ -n "${FP:-}" ] && kill $FP 2>/dev/null   # Steam back to its desktop layout (the helper logs it)
 [ -n "${BP:-}" ] && wait $BP   # its summary line, within 2 s of the game's end
 [ -n "${PP:-}" ] && wait $PP
+# Every frame of the run, summed up (stage 6.1, F14): a runtime without patch 0031 writes none.
+ls $B.frametimes.* > /dev/null 2>&1 && python3 $W/frametimes.py $B --short >> $B.log 2>&1
 echo "exit $rc" >> $B.log
 kill $S
 # End Wine's background processes too: Lomiri considers the app running until they are gone.

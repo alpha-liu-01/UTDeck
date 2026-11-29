@@ -165,3 +165,11 @@ each of them.
   translator before the placement, which is now 6.6.
 - 2026-11-28: F13 and F14 from 6.1's first three games; 6.9 (a thermal balance setting per game) added,
   after 6.6 and the port's P1; hitches counted from 6.1 on.
+- 2026-11-28: 6.1's baseline done (five games, Tales of Arise also from a cool start, one table), and
+  F14's second part: every frame's time kept (Wine patch 0031, Proton's base 0027, `frametimes.py`).
+  Left in 6.1: the sensors on stone.
+- 2026-11-29: 6.1 done: the sensors checked on stone (MangoHud patch 0005, the sampler's `-step` zones
+  skipped, stone's battery unit handed to its port).
+- 2026-11-29: 6.2 started ([stage6.2-game-cgroup.md](stage6.2-game-cgroup.md)): a Steam game in its own scope
+  and Steam's memory given back through its group's `memory.reclaim`, checked with Stray; the floor waits for
+  the port's P11.

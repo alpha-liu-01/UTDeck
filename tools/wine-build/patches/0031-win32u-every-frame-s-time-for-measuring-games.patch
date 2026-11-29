@@ -1,0 +1,94 @@
+From: UTDeck
+Subject: [PATCH] win32u: every frame's time for measuring games
+
+UTDeck's frame statistics (UTDECK_FRAMESTATS) give one line a second: the frame rate, the mean and the
+longest frame. Stutters need more: the 1 % longest frames over a run, and each hitch (a frame much
+longer than the ones before it), which a per-second line can only hint at (a second whose longest frame
+is over twice its mean). Stage 6.1 on the OnePlus Ace 5: Tales of Arise has 6 to 14 such seconds a
+minute all run long, and later stages are to be judged on stutters, not only on the average.
+
+When UTDECK_FRAMETIMES names a path, every presenting process now also keeps each frame's time (since
+its previous present, in microseconds, as a little-endian 32-bit number) and appends them to
+PATH.<pid> once a second, with one write, next to the per-second line: one stored number per frame,
+about 240 bytes a second at 60 fps. One file per process, so that a launcher drawing at the same time
+does not mix into the game's frames. The frames of a last partial second are not written. Off (one
+getenv, read with UTDECK_FRAMESTATS's) otherwise.
+---
+diff --git a/dlls/win32u/vulkan.c b/dlls/win32u/vulkan.c
+--- a/dlls/win32u/vulkan.c
++++ b/dlls/win32u/vulkan.c
+@@ -25,6 +25,7 @@
+ #include "config.h"
+ 
+ #include <dlfcn.h>
++#include <fcntl.h>
+ #include <pthread.h>
+ #include <stdio.h>
+ #include <time.h>
+@@ -175,12 +176,25 @@
+ 
+ /* UTDeck: frame statistics for measuring games. When UTDECK_FRAMESTATS names a file ("-" for
+  * stderr), every process appends one line per second: frames presented, frame rate, mean and
+- * longest time between presents, and the swapchain size. Off (one getenv) otherwise. */
++ * longest time between presents, and the swapchain size. Off (one getenv) otherwise.
++ * When UTDECK_FRAMETIMES names a path, every process also keeps each frame's time (the time since
++ * the previous present, in microseconds, as a little-endian 32-bit number) and appends them to
++ * PATH.<pid> once a second, with one write: what the 1 % longest frames and each hitch are read
++ * from (UTDeck's frametimes.py). The frames of a last partial second are not written. */
++static void framestats_flush_times( int fd, const unsigned int *times, unsigned int *count )
++{
++    ssize_t ret = write( fd, times, *count * sizeof(*times) );
++    (void)ret;
++    *count = 0;
++}
++
+ static void framestats_present( const struct swapchain *swapchain )
+ {
+     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+     static int state = -1; /* -1: not read yet, 0: off, 1: on */
+     static FILE *out;
++    static int times_fd = -1;
++    static unsigned int times[1024], times_count;
+     static double start, window_start, last, sum_dt, max_dt;
+     static unsigned int frames, total;
+     struct timespec ts;
+@@ -191,12 +205,19 @@
+     if (state < 0)
+     {
+         const char *path = getenv( "UTDECK_FRAMESTATS" );
++        const char *times_path = getenv( "UTDECK_FRAMETIMES" );
+         state = 0;
+         if (path && *path && (out = strcmp( path, "-" ) ? fopen( path, "a" ) : stderr))
+         {
+             setvbuf( out, NULL, _IOLBF, 0 );
+             state = 1;
+         }
++        if (times_path && *times_path)
++        {
++            char name[4096];
++            snprintf( name, sizeof(name), "%s.%d", times_path, (int)getpid() );
++            if ((times_fd = open( name, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644 )) != -1) state = 1;
++        }
+         if (!state)
+         {
+             pthread_mutex_unlock( &lock );
+@@ -212,12 +233,18 @@
+         sum_dt += dt;
+         if (dt > max_dt) max_dt = dt;
+         frames++;
++        if (times_fd != -1)
++        {
++            times[times_count++] = dt < 4294.0 ? (unsigned int)(dt * 1e6 + 0.5) : 0xffffffffu;
++            if (times_count == ARRAY_SIZE(times)) framestats_flush_times( times_fd, times, &times_count );
++        }
+     }
+     total++;
+     last = now;
+     if (frames && now - window_start >= 1.0)
+     {
+-        fprintf( out, "utdeck-frames: pid %d, t %.1f s, %u frames in %.2f s, %.1f fps, frame time mean %.2f ms, max %.2f ms, %ux%u\n",
++        if (times_count) framestats_flush_times( times_fd, times, &times_count );
++        if (out) fprintf( out, "utdeck-frames: pid %d, t %.1f s, %u frames in %.2f s, %.1f fps, frame time mean %.2f ms, max %.2f ms, %ux%u\n",
+                  (int)getpid(), now - start, frames, now - window_start, frames / (now - window_start),
+                  sum_dt * 1000 / frames, max_dt * 1000, swapchain->extents.width, swapchain->extents.height );
+         window_start = now;

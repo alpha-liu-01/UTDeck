@@ -144,6 +144,31 @@ in a thread of its own (`droid-source-rd`). Checked from UTDeck on that image wi
 buffer test above gave mean 29.7 ms, lowest 13.0 ms, none under 2 ms, and the recording kept its full
 rate.
 
+## P11. Let a user's cgroups carry a CPU floor
+
+Found 2026-11-29 in UTDeck's stage 6.2 (the boost as a floor on the game's own systemd scope, instead
+of a `uclamp_min` per thread through `Boost1`). A cgroup's `cpu.uclamp.min` is capped by its parent's,
+up to the root, and three groups above the user's own systemd have it at 0 and belong to root:
+
+| Group | `cpu.uclamp.min` | owner |
+| --- | --- | --- |
+| `user.slice` | 0.00 | root |
+| `user.slice/user-32011.slice` | 0.00 | root |
+| `user.slice/user-32011.slice/user@32011.service` | 0.00 | root |
+
+So a floor written in the game's scope (phablet may write it: `100` is taken and reads back `max`)
+is never applied: a process started in it afterwards still has `effective uclamp.min 0` in
+`/proc/<pid>/sched`. Asked: `max` in those three files (and in `user-<uid>.slice` and `user@<uid>.service`
+as each user's are made: a boot service or a systemd drop-in, whichever the port prefers). That
+only allows a floor below; it boosts nothing by itself, since a new group's own floor starts at 0, and
+`cpu.uclamp.max` stays `max` as it is. Hardware safety: a floor only asks the governor for a higher
+clock within the vendor's table and limits, as `Boost1` does today; the thermal service still lowers
+the allowed maximum. Until then UTDeck keeps the per-thread boost through `Boost1`.
+
+Done in the port (2026-11-29, giuliac-ut `5b4005f`, `user@.service.d/zz-giuliac-uclamp.conf`): the three
+groups read `max` after boot, and a floor on a running game's scope reached all 168 threads in it
+(UTDeck's `docs/ut-deck/stage6.2-game-cgroup.md`).
+
 ## A correction to the port's notes
 
 Item 17's last paragraph names `steam-in-container.sh` as Steam's own launch path, not changed yet. That

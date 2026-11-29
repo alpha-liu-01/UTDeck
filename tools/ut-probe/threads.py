@@ -10,7 +10,7 @@ reads each thread's CPU time and the core it last ran on, then prints:
   Nothing Phone (1): 3, the OnePlus Ace 5: 4), with each group's mean load and clock;
 - the GPU's mean busy share and clock (KGSL);
 - for the busiest threads: the share of one core each used, the share of the samples it was seen on
-  each core size, and its uclamp_min (the boost's floor, 0-1024).
+  each core size, and its effective uclamp_min (the boost's floor, 0-1024, its own or its cgroup's).
 Replaces threads.sh, which assumed stone's layout (big cores 6-7). Runs as phablet: it only reads
 /proc and /sys, and sched_getattr on the user's own threads.
 """
@@ -96,6 +96,15 @@ def process_name(pid):
 
 
 def uclamp_min(tid):
+    """The floor the scheduler applies (stage 6.2: a floor on the game's cgroup counts too, while the
+    thread's own request stays 0), from /proc's sched file; the thread's own request where that file
+    does not show it."""
+    for line in (read(f"/proc/{tid}/sched") or "").splitlines():
+        if line.startswith("effective uclamp.min"):
+            try:
+                return int(line.split(":")[1])
+            except (IndexError, ValueError):
+                break
     buf = ctypes.create_string_buffer(56)
     if libc.syscall(275, tid, buf, 56, 0) != 0:      # sched_getattr, aarch64
         return None

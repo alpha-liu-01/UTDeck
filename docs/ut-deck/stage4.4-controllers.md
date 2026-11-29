@@ -606,3 +606,7 @@ So the clone no longer costs a start anything (the DualSense's runs were on a di
 Either way Wine offers the same controllers: the Xbox 360 copy (XInput) and the raw pad (054c:05c4 or
 054c:0ce6, for games with native support). `padlayout.py` alone: 0.14 s, against 3.9 s. Not published
 yet (a release and `runtimes.list` after the remaining controller tests).
+
+Stray on `.6` with the DualShock 4 clone (2026-11-28): works for the maintainer; `padlayout.py` and
+the keep-awake helper both done in the run's first second, Steam told the game is in front a second
+later, and the game's controller Steam's virtual one (the clone in Steam's ignore list), as on `.5`.

@@ -1,0 +1,99 @@
+UTDeck (stage 6.1): the GPU's temperature from its thermal zones where KGSL's own file reads none.
+
+MangoHud takes a KGSL GPU's temperature from /sys/class/kgsl/kgsl-3d0/temp. On stone's 5.4 kernel that
+file reads 0, so the overlay showed the GPU at 0 °C, while the kernel's GPU thermal zones (gpuss-0-usr,
+gpuss-1-usr) read the real 29-30 °C at idle. The zones are now found once, by name, as UTDeck's sampler
+finds them: "gpuss-" and a number, with or without "-usr" (6.1 kernels such as the OnePlus Ace 5's name
+them gpuss-0 to gpuss-7), never a "-step" zone, a cooling step's copy of the same sensor. Where KGSL's
+file is missing or reads 0 or less, the hottest of them is shown. Where KGSL reads a temperature (the
+OnePlus Ace 5: 33.5 °C at idle), nothing changes.
+
+--- a/src/gpu_fdinfo.h
++++ b/src/gpu_fdinfo.h
+@@ -116,6 +116,7 @@
+         std::vector<std::ifstream> &throttle_reason_streams);
+ 
+     std::map<std::string, std::ifstream> kgsl_streams;
++    std::vector<std::string> kgsl_temp_zones;  // UTDeck: the GPU's thermal zones, where KGSL's temp reads nothing
+     void init_kgsl();
+     int get_kgsl_load();
+     int get_kgsl_temp();
+--- a/src/gpu_fdinfo.cpp
++++ b/src/gpu_fdinfo.cpp
+@@ -1,4 +1,7 @@
+ #include "gpu_fdinfo.h"
++#include <cctype>
++#include <cmath>
++#include <fstream>
+ 
+ #ifndef TEST_ONLY
+ #include "hud_elements.h"
+@@ -670,6 +673,45 @@
+         else
+             kgsl_streams[metric].open(p);
+     }
++
++    // UTDeck: KGSL's own temp file reads 0 on some kernels (stone's 5.4). The GPU's thermal zones are
++    // kept as well, found by name as UTDeck's sampler finds them: "gpuss-" and a number, with or
++    // without "-usr" (older Qualcomm kernels add it, 6.1 ones do not), never a "-step" zone (a
++    // cooling step's copy of the same sensor).
++    try {
++        for (const auto& z : fs::directory_iterator("/sys/class/thermal")) {
++            std::ifstream f((z.path() / "type").string());
++            std::string type;
++            std::getline(f, type);
++            if (type.rfind("gpuss-", 0) != 0 || type.size() < 7 || !isdigit((unsigned char)type[6]))
++                continue;
++            if (type.find("-step") != std::string::npos)
++                continue;
++            kgsl_temp_zones.push_back((z.path() / "temp").string());
++        }
++    } catch (fs::filesystem_error& ex) {
++        SPDLOG_WARN("kgsl: {}", ex.what());
++    }
++}
++
++// UTDeck: the hottest of the GPU's thermal zones, in degrees (0 if none reads).
++static int kgsl_zone_temp(const std::vector<std::string>& zones) {
++    int best = 0;
++    bool found = false;
++    for (const auto& p : zones) {
++        std::ifstream f(p);
++        long v;
++        if (!(f >> v))
++            continue;
++        if (v >= 1000 || v <= -1000)
++            v = std::lround(v / 1000.0);
++        if (v < -40 || v > 150)
++            continue;
++        if (!found || v > best)
++            best = v;
++        found = true;
++    }
++    return best;
+ }
+ 
+ int GPU_fdinfo::get_kgsl_load() {
+@@ -694,18 +736,17 @@
+     std::ifstream* s = &kgsl_streams["temp"];
+ 
+     if (!s->is_open())
+-        return 0;
++        return kgsl_zone_temp(kgsl_temp_zones);
+ 
+     std::string temp_str;
+ 
++    s->clear();
+     s->seekg(0);
+ 
+     std::getline(*s, temp_str);
+ 
+-    if (temp_str.empty())
+-        return 0;
+-
+-    return std::round(std::stoi(temp_str) / 1'000.f);
++    int t = temp_str.empty() ? 0 : std::round(std::stoi(temp_str) / 1'000.f);
++    return t > 0 ? t : kgsl_zone_temp(kgsl_temp_zones);
+ }
+ 
+ void GPU_fdinfo::main_thread()

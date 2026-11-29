@@ -123,6 +123,34 @@ What it says:
 - `winedevice.exe`'s busy loop seen in Stray (30 % of an A720) is not here (3-5 %): it may depend on
   what the game does with the network, or on the moment; to be looked at with stage 6.8.
 
+**Tales of Arise from a cool start** (2026-11-28, 23:25-23:31, the same spot and settings: 1576x720,
+render scale 50 %, the lowest preset; runtime `11.16-20261128.6`, app 0.3.65). Started at skin 41 °C.
+
+| Time in | Frame rate (per 30 s) | GPU busy, clock / allowed | X4 | A720 cpu 2-4 / 5-6 (allowed) | A520 (allowed) | Hottest CPU zone | Skin |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0-1 min | 60, 59 | 52-59 %, 231 / 903 | 3244-3302, 90-100 % busy | 1612-2707 / 499-2246 | 1248-1804 | 87-95 °C | 47-51 °C |
+| 1-3.5 min | 52, 53, 54, 54, 54 | 72-74 %, 231 / 903 | 2688-3244, 90-92 % busy | 2707 / 2438-2707 | 1132-1459 | 92-94 °C | 53-55 °C |
+| 3.5-6 min | 52, 48, 44, 42, 39 | 54-71 %, 231 / 629, then 231 | 3244, 87-93 % busy | 2438, 2035, 1401, then 614 / 499-1075 (as allowed) | 1017, then 364 (as allowed) | 87-91 °C | 55-56 °C |
+
+`threads.py` at 6 minutes (39 fps): the X4 94 % busy at 3246 MHz; the A720s 45 % and 28 % at 499 MHz; the
+A520s 84 % at 364 MHz; the GPU 53 % at 231 MHz. The game's threads 190 % of one core: the game thread
+40 % (65 % on the X4), `RenderThread` 35 % (55 % on the A720s), `dxvk-cs` 21 %, a `TaskGraphThread` 20 %
+(90 % on the X4), wineserver 18 %. Hitches: 17 and 14 in the first two minutes (worst 534 and 236 ms),
+then 6-12 a minute, the worst 59-74 ms. Memory: the game 2.2 GB, 4.7 GB free, 699 MB in swap.
+
+What it says, against the warm start:
+- A cool phone buys about two and a half minutes at 52-54 fps (the warm start was at 45 by 2 minutes),
+  then the same slide: at skin 55 °C the port's rules cut the A520s, the A720s and the GPU's allowed
+  clock step by step (from 3.5 minutes on), the X4 stays at 3244, and the frame rate follows down to
+  39 fps at 6 minutes, toward the warm run's 36. So the end state does not depend on the start: Tales
+  of Arise is held by the X4 alone once the skin set point is reached.
+- Even before any limit, the GPU stays at its lowest clock while 72-74 % busy, and the frame rate is set
+  by the X4 at 90-100 %: 52-54 fps is what one core gives this game. More frames need the game's work
+  spread off the X4 (stage 6.6's placement) or a level that holds two A720s higher at the X4's cost
+  (6.9), not a higher GPU clock.
+- Hitches go on all run long here (6-12 a minute after loading), unlike Celeste and NFSMW: the X4 at
+  90 % and more leaves no room for a late frame, the case 6.1's per-frame times and fsync (6.4) are for.
+
 **Ys IX** (2026-11-28, 19:46-19:53, 1280x720, standing in one spot, the phone on its charger; runtime
 `11.16-20261128.5`, app 0.3.64). Started at skin 37 °C, close to a cool start.
 
@@ -207,6 +235,109 @@ What it says:
   the recording at its full rate (100.0-100.3 % at 11025, 44100 and 48000 Hz). The maintainer: sound
   usable with the recording on.
 
+**Celeste** (FNA, 64-bit; 2026-11-28, 23:04-23:10, 2780x1264 (the panel's own size), standing in one
+spot, the phone on its charger, battery full; runtime `11.16-20261128.6`, app 0.3.65; the DualShock 4
+clone, read through Wine's Xbox 360 copy, since Steam Input does not serve the game). Started warm, at
+skin 49 °C, right after a short Stray run.
+
+| Time in | Frame rate (per 30 s) | GPU busy, clock / allowed | X4 | A720 cpu 2-4 / 5-6 | A520 | Hottest CPU zone | Skin |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0-5.5 min | 58 (loading), then 60 for every 30 s | 36-37 %, 231 / 903 | 3302 (one sample 1708), 44-48 % busy | 614-2707 / 499-844, 10-17 % busy | 556-1459, 46-58 % busy | 65-80 °C | 49-50 °C |
+
+`threads.py 10` at 5 minutes: the X4 37 % busy at 2965 MHz mean, the A720s 11 and 17 %, the A520s 48 %, the
+GPU 36 % at 231 MHz. The game's main thread 37.9 % of a core (85 % of it on the X4), all the game's
+threads 58 % of one core; wineserver 3.7 %, `winedevice.exe` 3.6 % (on the A520s, uclamp 0).
+Hitches: 10 in the first minute (loading, worst 424 ms), then none in 4.5 minutes, the worst second's
+frame 31 ms.
+
+What it says:
+- **Nothing holds it**: 60 fps (the game's own cap) with the GPU at its lowest step and the X4 at half
+  load; no device gave way, and skin stayed at 49-50 °C (it did not rise from a warm start). The
+  frame time is steady after loading. Celeste is the light end of the set: the reference for what a
+  game costs when nothing is held.
+- **The A520s are the busiest cluster after the X4**, at 46-58 %, and the game's threads hardly run
+  there: that is the system's own work (the compositor's path, PulseAudio, interrupts: the port's P2).
+  In the heavier games it is a cost paid on top; here it is most of what the phone does besides the
+  game.
+- The X4 sits at 3.3 GHz for 45 % load because the boost asks for it (`uclamp_min` 1024 on every game
+  thread), not because the game needs it: a smaller boost for a light game (stage 6.6's boost size,
+  6.9's levels) would save heat and battery here, where nothing else limits the frame rate.
+
+## Step 5: every frame's time (F14, 2026-11-28)
+
+The `.frames` file has one line a second, so stutters could only be counted roughly: seconds whose
+longest frame is over twice their mean. Now Wine keeps every frame:
+
+- Wine patch 0031 (Proton's base: 0027), on top of 0007: with `UTDECK_FRAMETIMES` set, each process
+  that draws keeps each frame's time (since its previous present, in microseconds, a little-endian
+  32-bit number) and appends them to `<run>.frametimes.<pid>` once a second, with one write, next to
+  the per-second line. One stored number per frame and about 240 bytes a second at 60 fps; one file per
+  process, so a launcher drawing at the same time does not mix in. Runtimes `11.16-20261128.7` and
+  `proton11.0-20261128.3`.
+- `tools/ut-probe/frametimes.py RUN [--from S] [--to S] [--short]` reads a run: the frame rate, the
+  frame times' median, the 1 % and 0.1 % longest frames (the time from which the slowest 1 % or 0.1 %
+  start, and the frame rate it stands for, the usual "1 % low"), the worst frame, the hitches (a frame
+  over twice the median of the 60 frames before it), and the same per minute. A gap over 1 s (a pause,
+  a loading screen that draws nothing) is counted on its own and left out.
+- `game-run.sh` sets the variable and adds the summary to the run's `.log` when the game ends.
+
+Checked with Celeste (2026-11-28, 23:48-23:51, installed with the maintainer's OK): the same 7941
+frames as the `.frames` file over the first 133 s, the same worst frame each minute (407.4, 46.4,
+28.9 ms). The whole run, from its `.log`: 193.8 s, 11571 frames, 59.7 fps; median 16.7 ms, the 1 %
+longest from 20.5 ms (48.7 fps), the 0.1 % from 42.1 ms; 16 hitches. The per-second count had seen 7 in
+the first minute where there were 10: several hitches can fall in one second.
+
+From here on, a run is judged on its 1 % longest frames and its hitches a minute as well as its frame
+rate.
+
+## Step 6: the sensors on stone (2026-11-29)
+
+Checked on stone (kernel 5.4, `-usr` zone names) by running the sampler's code from a temporary file,
+then with app 0.3.66 and runtime `11.16-20261128.8` installed (the maintainer's OK):
+- The sampler: both clusters (`c0-5`, `c6-7`), the skin (`sdm-skin-therm-usr`), the board sensor
+  (`quiet-therm-usr`), GPU load and clock. It counted 22 CPU zones where stage 5.1 had 12: step 1's
+  wider pattern also took stone's `cpu-*-step` zones (a cooling step's copy of the same sensor, the same
+  values). `game-run.sh` now skips `*-step` zones: 12 again.
+- The overlay's GPU temperature: KGSL's own `temp` file reads 0 on stone, so the overlay would have
+  shown 0 °C. MangoHud patch 0005 takes the hottest `gpuss-*` zone (never a `-step` one) when KGSL reads
+  nothing; unchanged where KGSL reads (the OnePlus Ace 5). With PvZ Replanted on stone: the overlay
+  showed the GPU at 49 °C (the maintainer), the sampler's `gpu=` 49-50 over the same seconds (GPU 95 %
+  busy at 700 of 700 MHz).
+- The overlay's CPU temperature: no hwmon on stone either, so MangoHud takes the first `cpuss` zone
+  (`cpuss-0-usr`), as on the OnePlus.
+- The battery current: stone's `battery/current_now` is in mA (-392 where the charger's `sm5602_bat`
+  reads -392000 µA) and negative while charging, so `bat_mA` reads 0. The port's to fix, with the udev
+  property `UPOWER_BATTERY_CURRENT_NOW_SCALE=1000` as the OnePlus Ace 5's port does (handed to
+  stone-ut).
+
+## The five games side by side
+
+At the port's state (its thermal rules, the boost through `Boost1`), standing in one spot, overlay Full,
+the phone on its charger. Hitches: seconds whose longest frame is over twice their mean (F14's rough
+count, from the `.frames` file); the loading minute is left out of "after loading". Stray's and Ys IX's
+counted afterwards from their `.frames` files.
+
+| Game | Picture | Skin at start | Frame rate | Held by, at the end | At the end: X4 / A720s / GPU (MHz) | Skin at the end | Hitches after loading |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Stray | 1280x720 | 32 °C | 60 (menu), 25-32 at 1.5-4 min, 15-18 from 4.5 min | the GPU (heat) | 3244-3302 / 1497-2630 / 231 of 231 | 55-56 °C | 7 in the second minute, then none (worst 68-99 ms at 15-18 fps) |
+| Tales of Arise, warm | 1576x720 | 45 °C | 60 → 36 in 5 min | the X4 alone (95 % busy) | 3206 / 499 / 231 of 231, 52 % busy | 57-58 °C | 3-10 a minute, 90-130 ms |
+| Tales of Arise, cool | 1576x720 | 41 °C | 60, then 52-54 to 3.5 min, 39 at 6 min | the X4 alone (94 % busy) | 3246 / 499 / 231 of 231, 53 % busy | 55-56 °C | 6-14 a minute, worst 59-236 ms |
+| Ys IX | 1280x720 | 37 °C | 60 for 3.5 min, 33-34 from 5.5 min | the GPU and the A720s | 3244 / 499 / 231 of 231 | 57 °C | 0-6 a minute, worst 36-279 ms |
+| Need for Speed Most Wanted | 1576x720 | 42 °C | 58 → 26 by 4 min, 25-26 to 8 min | the X4 (98 % busy; 32-bit through FEX) | 3244 / 499 / 231 of 231, 66-77 % busy | 56-57 °C | none (worst 42-83 ms) |
+| Celeste | 2780x1264 | 49 °C | 60 throughout (its cap) | nothing | 3302, 45 % busy / 614-2707 / 231 of 903, 36 % busy | 49-50 °C | none (worst 31 ms) |
+
+Read across:
+- Every game that is not light ends at the same place: skin 55-58 °C, the port's set point, with the
+  A720s at 499 and the GPU at 231 (its lowest steps) and the X4 at its top. What then sets the frame rate
+  is how much of the game's work fits on the X4 (Tales of Arise, NFSMW) or how much the GPU does at
+  231 MHz (Stray, Ys IX). One thermal order cannot suit both kinds (F13, stage 6.9).
+- A cool start only delays that end (Tales of Arise: 2.5 minutes more at 52-54 fps, then the same
+  slide).
+- Hitches are worst where the X4 has no room left (Tales of Arise, all run long); where the frame rate is
+  steady and low (NFSMW, Stray at the end) they stop after loading.
+- The A520s carry the system's own work in every game (46-86 % busy, mostly not the game's threads):
+  the port's P2.
+
 ## Status
 
 - 2026-11-28: steps 1-3 done (the sampler changed and checked alone; the overlay read; `threads.py`).
@@ -217,3 +348,13 @@ What it says:
 - 2026-11-28: Need for Speed Most Wanted's baseline (held by the CPU, 26 fps; wineserver the busiest of
   the four; its broken-up sound linked to the microphone it keeps open).
 - 2026-11-28: NFSMW's sound with the mic open fixed in the port (P10) and rechecked here.
+- 2026-11-28: Celeste's baseline (60 fps, nothing held; the A520s busy with the system's own work).
+  The five games' baselines are done.
+- 2026-11-28: Tales of Arise from a cool start (52-54 fps for 3.5 minutes, then down to 39 at 6: the same
+  end state as the warm start, held by the X4). Step 4 done.
+- 2026-11-28: the five games side by side (6.1's table).
+- 2026-11-28: every frame's time kept (step 5: Wine patch 0031 / 0027, `frametimes.py`), checked with
+  Celeste.
+- 2026-11-29: the sensors on stone (step 6): the sampler's `-step` zones skipped, the overlay's GPU
+  temperature from the GPU zones where KGSL reads 0 (MangoHud patch 0005); the battery current's unit
+  handed to stone's port. 6.1 done.
