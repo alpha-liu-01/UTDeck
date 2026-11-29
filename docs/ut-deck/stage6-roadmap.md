@@ -173,3 +173,15 @@ each of them.
 - 2026-11-29: 6.2 started ([stage6.2-game-cgroup.md](stage6.2-game-cgroup.md)): a Steam game in its own scope
   and Steam's memory given back through its group's `memory.reclaim`, checked with Stray; the floor waits for
   the port's P11.
+- 2026-11-29: 6.2's floor done (the port's P11) and measured with Stray (the same as the per-thread
+  boost); checked on the Nothing Phone (1). Parked by the maintainer: stone's check and a CPU-bound
+  game with the floor. 6.3 started.
+- 2026-11-29: 6.3: DXVK 3.2 the default on Adreno 7xx (Stray and Tales of Arise at least as good as 2.7.1);
+  F6's patch 0002 measured on the Adreno 750 (no measurable cost in Stray) and kept on for every GPU,
+  `UTDECK_KGSL_SPLIT=0` only for tests.
+- 2026-11-29: 6.3: Mesa 26.3.1 the new base (patches-26.3, Droidian's presenting patch carried over), checked on
+  all three phones (Stray about 5-10 % more frames per GPU clock on the Adreno 750); Mesa patch 0007 (the
+  KGSL clock) makes Direct3D 12 games start on the Adreno 7xx; Stray's DX12 spots (Turnip's UBWC) parked.
+  Left in 6.3: F12.
+- 2026-11-29: 6.3: F12 closed in `game-run.sh` (no OpenGL vsync wait under a frame limit: 90 and 120 reached
+  exactly in the test, 85 with vsync); its use in the app comes with 6.7's 90 and 120. 6.3's items done.

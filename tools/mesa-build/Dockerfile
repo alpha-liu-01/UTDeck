@@ -40,6 +40,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && /opt/meson/bin/pip install --no-cache-dir 'meson==1.6.1'
 ENV PATH=/opt/meson/bin:$PATH
 
+# wayland-protocols 1.50 for Mesa 26.3 (stage 6.3: it asks for 1.49 or later, UBports has 1.45), into a
+# folder of its own so the 26.2.5 build keeps 1.45; build-zink.sh adds cross-aarch64-wlp150.ini for 26.3.
+# XML protocol files only, used while building: nothing of it reaches the phone. The checksum is the
+# one published with the release.
+RUN python3 -c "import urllib.request; urllib.request.urlretrieve('https://gitlab.freedesktop.org/wayland/wayland-protocols/-/releases/1.50/downloads/wayland-protocols-1.50.tar.xz', '/tmp/wp.tar.xz')" \
+ && echo '4460c20cfcf68b994a5ee206ed15fc19ad312f16c96075186e83b0e3f4aa48a5  /tmp/wp.tar.xz' | sha256sum -c - \
+ && python3 -c "import tarfile; tarfile.open('/tmp/wp.tar.xz').extractall('/tmp', filter='data')" \
+ && meson setup /tmp/wp-build /tmp/wayland-protocols-1.50 --prefix=/opt/wayland-protocols-1.50 -Dtests=false > /dev/null \
+ && meson install -C /tmp/wp-build > /dev/null \
+ && rm -rf /tmp/wp.tar.xz /tmp/wp-build /tmp/wayland-protocols-1.50
+
 # Target libraries (arm64): what a Turnip-only build links (all present on the phone), and
 # libvulkan-dev for the Vulkan headers and loader stub of our test programs (tools/ut-probe/vkcompute),
 # libglvnd-dev for the zink build (stage 1.3): Mesa's EGL as a glvnd vendor library.

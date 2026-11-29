@@ -1,0 +1,131 @@
+UTDeck: tu/kgsl: read the GPU's timestamp, and offer calibrated timestamps only where it can be read.
+
+Turnip 26.2.5 offers VK_KHR/EXT_calibrated_timestamps (and VK_EXT_present_timing) on every GPU with a
+persistent counter, the Adreno 7xx among them, but its KGSL back end cannot read the GPU's timestamp
+(kgsl_device_get_gpu_timestamp was a stub marked unreachable). So every vkGetCalibratedTimestampsKHR on
+KGSL failed, and Mesa's common code returns VK_ERROR_OUT_OF_HOST_MEMORY for that. VKD3D-Proton passes it
+on from ID3D12CommandQueue::GetClockCalibration as E_OUTOFMEMORY, and Unreal Engine 4 stops with "Out
+of video memory trying to allocate a rendering resource" (Stray in Direct3D 12 on the Adreno 750,
+stage 6.3). The Adreno 619 has no persistent counter, so it never offered the extension.
+
+Backported from Mesa's main branch: the timestamp is read with IOCTL_KGSL_READ_CALIBRATED_TIMESTAMPS
+(the always-on counter, 19.2 MHz), checked once when the GPU is opened (has_gpu_timestamp), and the
+extensions are offered only when that read works. msm and virtio can always read it.
+
+diff --git a/src/freedreno/vulkan/tu_device.h b/src/freedreno/vulkan/tu_device.h
+--- a/src/freedreno/vulkan/tu_device.h
++++ b/src/freedreno/vulkan/tu_device.h
+@@ -128,6 +128,8 @@
+ 
+    bool has_set_iova;
+    bool has_raytracing;
++   /* Whether the kernel can read the GPU's timestamp (always true on msm). */
++   bool has_gpu_timestamp;
+    bool has_vm_bind;
+    /* Whether a sparse queue can be created. */
+    bool has_sparse;
+diff --git a/src/freedreno/vulkan/tu_device.cc b/src/freedreno/vulkan/tu_device.cc
+--- a/src/freedreno/vulkan/tu_device.cc
++++ b/src/freedreno/vulkan/tu_device.cc
+@@ -200,6 +200,8 @@
+    bool has_raytracing =
+       device->info->props.has_ray_intersection &&
+       (!device->info->props.has_sw_fuse || device->has_raytracing);
++   bool has_calibrated_timestamps =
++      device->info->props.has_persistent_counter && device->has_gpu_timestamp;
+ 
+    *ext = (struct vk_device_extension_table) { .table = {
+       .KHR_8bit_storage = device->info->props.storage_8bit,
+@@ -207,7 +209,7 @@
+       .KHR_acceleration_structure = has_raytracing,
+       .KHR_bind_memory2 = true,
+       .KHR_buffer_device_address = true,
+-      .KHR_calibrated_timestamps = device->info->props.has_persistent_counter,
++      .KHR_calibrated_timestamps = has_calibrated_timestamps,
+       .KHR_compute_shader_derivatives = true,
+       .KHR_copy_commands2 = true,
+       // TODO workaround for https://github.com/KhronosGroup/VK-GL-CTS/issues/525
+@@ -304,7 +306,7 @@
+       .EXT_attachment_feedback_loop_dynamic_state = true,
+       .EXT_attachment_feedback_loop_layout = true,
+       .EXT_border_color_swizzle = true,
+-      .EXT_calibrated_timestamps = device->info->props.has_persistent_counter,
++      .EXT_calibrated_timestamps = has_calibrated_timestamps,
+       .EXT_color_write_enable = true,
+       .EXT_conditional_rendering = true,
+       .EXT_conservative_rasterization = device->info->chip >= 7,
+@@ -357,7 +359,7 @@
+       .EXT_pipeline_creation_cache_control = true,
+       .EXT_pipeline_creation_feedback = true,
+ #ifdef TU_USE_WSI_PLATFORM
+-      .EXT_present_timing = device->info->props.has_persistent_counter,
++      .EXT_present_timing = has_calibrated_timestamps,
+ #endif
+       .EXT_primitive_restart_index = true,
+       .EXT_primitive_topology_list_restart = true,
+diff --git a/src/freedreno/vulkan/tu_knl_drm_msm.cc b/src/freedreno/vulkan/tu_knl_drm_msm.cc
+--- a/src/freedreno/vulkan/tu_knl_drm_msm.cc
++++ b/src/freedreno/vulkan/tu_knl_drm_msm.cc
+@@ -1653,6 +1653,7 @@
+                                               &device->va_size);
+    device->has_lazy_bos = device->has_set_iova;
+    device->has_raytracing = tu_drm_get_raytracing(device);
++   device->has_gpu_timestamp = true;
+    device->has_sparse_prr = tu_drm_get_prr(device);
+ 
+    device->has_preemption = tu_drm_has_preemption(device);
+diff --git a/src/freedreno/vulkan/tu_knl_drm_virtio.cc b/src/freedreno/vulkan/tu_knl_drm_virtio.cc
+--- a/src/freedreno/vulkan/tu_knl_drm_virtio.cc
++++ b/src/freedreno/vulkan/tu_knl_drm_virtio.cc
+@@ -1356,6 +1356,7 @@
+    device->submitqueue_priority_count = caps.u.msm.priorities;
+ 
+    device->has_raytracing = has_raytracing;
++   device->has_gpu_timestamp = true;
+ 
+    device->syncobj_type = syncobj_type;
+ 
+diff --git a/src/freedreno/vulkan/tu_knl_kgsl.cc b/src/freedreno/vulkan/tu_knl_kgsl.cc
+--- a/src/freedreno/vulkan/tu_knl_kgsl.cc
++++ b/src/freedreno/vulkan/tu_knl_kgsl.cc
+@@ -1764,13 +1764,28 @@
+ }
+ 
+ static int
+-kgsl_device_get_gpu_timestamp(struct tu_device *dev, uint64_t *ts)
++kgsl_read_calibrated_ts(int fd, uint64_t *ts)
+ {
+-   UNREACHABLE("");
++   uint32_t source = KGSL_CALIBRATED_TIME_DOMAIN_DEVICE;
++   struct kgsl_read_calibrated_timestamps req = {
++      .sources = (uint64_t) (uintptr_t) &source,
++      .ts = (uint64_t) (uintptr_t) ts,
++      .count = 1,
++   };
++
++   if (safe_ioctl(fd, IOCTL_KGSL_READ_CALIBRATED_TIMESTAMPS, &req))
++      return -errno;
++
+    return 0;
+ }
+ 
+ static int
++kgsl_device_get_gpu_timestamp(struct tu_device *dev, uint64_t *ts)
++{
++   return kgsl_read_calibrated_ts(dev->physical_device->local_fd, ts);
++}
++
++static int
+ kgsl_device_get_suspend_count(struct tu_device *dev, uint64_t *suspend_count)
+ {
+    /* kgsl doesn't have a way to get it */
+@@ -1929,6 +1944,9 @@
+ 
+    device->has_raytracing = tu_kgsl_get_raytracing(fd);
+ 
++   uint64_t ts;
++   device->has_gpu_timestamp = kgsl_read_calibrated_ts(fd, &ts) == 0;
++
+    /* One priority per KGSL ringbuffer (see kgsl_submitqueue_new). */
+    device->submitqueue_priority_count = 4;
+    

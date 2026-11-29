@@ -1890,3 +1890,52 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   does not), and a scope with a CPU weight turns the `cpu` controller on for all of `app.slice` while it
   exists (systemd turned it off again after the test). Lesson: read the effective value the kernel
   applies (`/proc/<pid>/sched`), not the file that was written.
+- **A phone that feels cool can still start 9 °C warm (stage 6.3, 2026-11-29, solved).** The A/B test
+  of Mesa patch 0002 in Stray: the first split-off run looked about 13 % slower, but the sampler's first
+  line read skin 48 °C, against 39 °C for the split-on run it was compared with. The GPU's allowed clock
+  fell to its lowest step a minute earlier and stayed there, which explains the gap. A rerun from 36 °C
+  came out faster instead, and at the same GPU clock both sides gave the same frame rate: the split
+  makes no measurable difference, and the start temperature decides the result. Lesson: check the
+  sampler's first skin reading before comparing two runs, and repeat a run that starts more than
+  3-4 °C away from the one it is compared with.
+- **"Out of video memory" in Stray on Direct3D 12 was a clock read, not memory (stage 6.3, 2026-11-29,
+  fixed in Mesa patch 0007).** Stray started with `-dx12` on the OnePlus Ace 5 stopped at once with
+  Unreal's "Out of video memory trying to allocate a rendering resource". The log had one VKD3D-Proton
+  error: `GetClockCalibration: Querying calibrated timestamps failed, vr -1`. Turnip 26.2.5 offers
+  calibrated timestamps (the GPU's and the CPU's clock read together) on the Adreno 7xx, but its KGSL
+  back end cannot read the GPU's clock (a stub), so the call always fails; Mesa reports any failure
+  there as "out of host memory" (-1), VKD3D-Proton passes that on as `E_OUTOFMEMORY`, and Unreal turns
+  every `E_OUTOFMEMORY` into that message. Stone never hit it: the Adreno 619 does not offer the
+  extension. Mesa's main branch reads the clock through `IOCTL_KGSL_READ_CALIBRATED_TIMESTAMPS`,
+  which the phone's KGSL answers (checked from Python first, a read-only call); patch 0007 carries
+  that back to 26.2.5. Lesson: an error message names what the program guessed from an error code;
+  follow the code back to the call that returned it.
+- **Stray on Direct3D 12 shows black and green spots on the Adreno 750 (stage 6.3, 2026-11-29, open,
+  parked).** Six starts, one change each: not shader compiling, not the GPU's speed, not VKD3D-Proton's
+  Adreno 7xx cases, not Turnip's 16-bit math; gone with Turnip's texture compression (UBWC) off, still
+  there with compression off only on images read in several formats. Details and the next tests in
+  stage6.3-gpu-drivers.md. Two lessons from the way there: a glitch that stops on its own can stop for
+  a reason that only happens to coincide (here the end of shader compiling and the GPU's slowdown both
+  matched, and neither was the cause); and testing two switches together, then splitting them, found
+  the area in three starts instead of five. Also there on Mesa 26.3.1; debugging stopped by the maintainer, Stray stays on
+  Direct3D 11.
+- **Mesa 26.3 needs a newer wayland-protocols than the build image has (stage 6.3, 2026-11-29,
+  solved).** The 26.3.1 build stopped at configuration: it asks for 1.49 or later, UBports has 1.45.
+  It is only XML that Mesa turns into code while building, so the image got upstream 1.50 (checksum
+  checked) in a folder of its own, put first only for the 26.3 build. Lesson: a newer base can move
+  build-time minimums; keep the old base's build unchanged by adding the new version beside the old one,
+  not over it.
+- **KGSL's `reset_count` is not a hang counter on stone (stage 6.3, 2026-11-29, understood).** It rose
+  by 18 between two apps on Mesa 26.3.1 and looked like GPU resets. stone's KGSL source increments it in
+  `_adreno_start`, which runs at every power-up after the GPU's slumber, as well as after a recovery.
+  The hang record is `snapshot/faultcount` (0 here). Also found: the DXVK choice's log label printed
+  "Adreno 6xx6" (`${g:-...}` expands to `$g` when it is set); fixed. Lesson: read what a counter counts
+  in the source before reading it as a fault.
+- **On Lomiri a frame callback does not mean "shown" (stage 6.3, F12, 2026-11-29, open).** To let zink
+  keep vsync and still reach the panel's rate, Mesa patch 0008 let its EGL path have two frames in flight
+  (wait for the frame callback of the frame before last). The test window went from 85 to 179 fps on a
+  120 Hz panel: Lomiri answers the callback of a frame that was replaced before it was shown too, so with
+  two in flight the game commits twice per refresh. The callbacks are the only pacing on zink's path, so
+  the patch gave up vsync; it is kept aside (`patches-26.3/experimental/`), not built. Lesson: measure a
+  pacing change against the panel's rate first; a higher number than the refresh means the pacing is gone,
+  not that it got better.

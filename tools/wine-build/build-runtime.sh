@@ -18,6 +18,9 @@
 #   fex    FEX as Windows DLLs: libarm64ecfex.dll (x86-64 code) and libwow64fex.dll (32-bit x86)
 #   box64  Box64 as a Windows DLL: wowbox64.dll (32-bit x86, the faster choice for some programs),
 #          with patches-box64/
+#   dxvk3  DXVK 3.2, upstream (stage 6.3: the default on Adreno 7xx, which has the 8- and 16-bit storage
+#          it needs; prefix-dlls.sh picks by the GPU), its own ARM64X build (x86-64 games through FEX's
+#          ARM64EC and plain ARM64 programs, in one file) and x32 (32-bit games), in lib/dxvk3/
 #   dxvk   DXVK 2.7.1 (the pin for Adreno 6xx): arm64ec (x86-64 and ARM64EC games), x32 (32-bit
 #          games), aarch64 (plain ARM64 programs)
 #   vkd3d  VKD3D-Proton (Direct3D 12): arm64x (both kinds of 64-bit process) and x86 (32-bit)
@@ -27,7 +30,7 @@
 #          DLLs, an aarch64 Unix library (needs the wine part's build tree in build/runtime-obj)
 #   gpu    (default runtime only, stage 4.3) the GPU driver every game uses, in lib/gpu/: our Mesa
 #          (tools/mesa-build/build-zink.sh: Turnip for Vulkan and zink for OpenGL, with
-#          tools/mesa-build/patches/) and Ubuntu's Khronos Vulkan loader (the phone's own libvulkan.so.1
+#          tools/mesa-build/patches-26.3/ on upstream 26.3.1; MESA_BASE=26.2.5 for the old base) and Ubuntu's Khronos Vulkan loader (the phone's own libvulkan.so.1
 #          is libhybris'). Stage 1.4's layout: vulkan/ (driver, icd.json), gl/ (zink's EGL, its
 #          egl_vendor.json), loader/; manifests with relative paths, so the folder works wherever it is.
 #          Until stage 4.3 this lived in ~/utdeck-probe/zink and ~/utdeck-probe/vk, put there by hand.
@@ -56,7 +59,7 @@ OUT="$REPO_DIR/build/runtime"
 TC_VER=20261104
 TC="$REPO_DIR/build/toolchains/llvm-mingw-$TC_VER-ucrt-ubuntu-22.04-x86_64"
 IMAGE=utdeck-wine-cross
-PARTS=${PARTS:-wine fex box64 dxvk vkd3d mono steam media gpu overlay}
+PARTS=${PARTS:-wine fex box64 dxvk dxvk3 vkd3d mono steam media gpu overlay}
 
 # The Wine base (stage 3.3): Hangover's (the default) or Proton 11's. Each has its own source folder,
 # build folders (suffix WS inside build/runtime-obj) and output folder.
@@ -85,6 +88,9 @@ BOX64_COMMIT=2f130fab1d6e1a4ee8a71dc60cfdfcc839ad192a   # hangover-11.16's box64
 DXVK_URL=https://github.com/AndreRH/dxvk.git
 DXVK_COMMIT=2c50a567945381d0c45035902eaae62f0293e6d4    # v2.7.1 + ARM64EC cross file (Hangover's)
 DXVK_VERSION=v2.7.1
+DXVK3_URL=https://github.com/doitsujin/dxvk.git
+DXVK3_COMMIT=1011dd97474a1c8c2608f3466429e4df45b36b7c   # v3.2 (upstream, 2026-11-26): builds ARM64X itself
+DXVK3_VERSION=v3.2
 VKD3D_URL=https://github.com/HansKristian-Work/vkd3d-proton.git
 VKD3D_COMMIT=4522cc1a8b1347f1ab1b0f7b14a23ed9444d95d1   # v3.1
 VKD3D_VERSION=v3.1
@@ -180,6 +186,7 @@ if has dxvk; then
     git -C "$SRC/dxvk" checkout -q --force -- .
     for p in "$REPO_DIR"/tools/wine-build/patches-dxvk/*.patch; do git -C "$SRC/dxvk" apply "$p"; done
 fi
+has dxvk3 && fetch "$SRC/dxvk3" "$DXVK3_URL" "$DXVK3_COMMIT"
 has vkd3d && fetch "$SRC/vkd3d-proton" "$VKD3D_URL" "$VKD3D_COMMIT"
 if has steam; then
     # Only the two folders: Proton's other submodules (Wine, DXVK, gstreamer, ...) are large and unused.
@@ -298,6 +305,13 @@ if has dxvk; then
         /src/dxvk/package-release.sh '"$DXVK_VERSION"' /obj/dxvk --no-package > /obj/dxvk.log 2>&1 || { tail -30 /obj/dxvk.log >&2; exit 1; }
     '
 fi
+if has dxvk3; then
+    echo "dxvk3: building"
+    in_container '
+        rm -rf /obj/dxvk3 && mkdir -p /obj/dxvk3
+        /src/dxvk3/package-release.sh '"$DXVK3_VERSION"' /obj/dxvk3 --no-package --32-only --build-arm64x > /obj/dxvk3.log 2>&1 || { tail -30 /obj/dxvk3.log >&2; exit 1; }
+    '
+fi
 if has vkd3d; then
     echo "vkd3d-proton: building"
     in_container '
@@ -407,6 +421,10 @@ in_container '
     mkdir -p $R/lib/dxvk $R/lib/vkd3d-proton
     for a in arm64ec x32 aarch64; do cp -a /obj/dxvk/dxvk-'"$DXVK_VERSION"'/$a $R/lib/dxvk/; done
     for a in arm64x x86; do cp -a /obj/vkd3d/vkd3d-proton-'"$VKD3D_VERSION"'/$a $R/lib/vkd3d-proton/; done
+    if [ -d /obj/dxvk3/dxvk-'"$DXVK3_VERSION"' ]; then
+        mkdir -p $R/lib/dxvk3
+        for a in arm64x x32; do cp -a /obj/dxvk3/dxvk-'"$DXVK3_VERSION"'/$a $R/lib/dxvk3/; done
+    fi
     if [ -d /obj/media-out ]; then
         mkdir -p $R/lib/gstreamer-1.0 && cp /obj/media-out/*.so $R/lib/gstreamer-1.0/
         aarch64-linux-gnu-strip --strip-unneeded $R/lib/gstreamer-1.0/*.so
@@ -456,6 +474,7 @@ VERSION=${RUNTIME_VERSION:-"$VERSION_BASE-$(date -u +%Y%m%d)"}
     echo "fex: $FEX_URL $FEX_COMMIT"
     echo "box64: $BOX64_URL $BOX64_COMMIT, patches: $(cd "$REPO_DIR/tools/wine-build/patches-box64" && ls | tr '\n' ' ')"
     echo "dxvk: $DXVK_URL $DXVK_COMMIT ($DXVK_VERSION), patches: $(cd "$REPO_DIR/tools/wine-build/patches-dxvk" && ls | tr '\n' ' ')"
+    [ -d "$RT/lib/dxvk3" ] && echo "dxvk3: $DXVK3_URL $DXVK3_COMMIT ($DXVK3_VERSION)"
     echo "vkd3d-proton: $VKD3D_URL $VKD3D_COMMIT ($VKD3D_VERSION)"
     echo "wine-mono: $MONO_URL sha256 $MONO_SHA256"
     if [ -f "$RT/lib/gpu/BUILD-INFO" ]; then
@@ -476,7 +495,7 @@ VERSION=${RUNTIME_VERSION:-"$VERSION_BASE-$(date -u +%Y%m%d)"}
     (cd "$RT" && sha256sum bin/wine bin/wineserver lib/wine/aarch64-unix/ntdll.so lib/wine/aarch64-unix/win32u.so \
         lib/wine/aarch64-unix/winewayland.so lib/wine/aarch64-windows/libarm64ecfex.dll \
         lib/wine/aarch64-windows/libwow64fex.dll lib/wine/aarch64-windows/wowbox64.dll \
-        lib/dxvk/arm64ec/d3d11.dll lib/vkd3d-proton/arm64x/d3d12core.dll \
+        lib/dxvk/arm64ec/d3d11.dll $(cd "$RT" && ls lib/dxvk3/arm64x/d3d11.dll 2>/dev/null) lib/vkd3d-proton/arm64x/d3d12core.dll \
         $(cd "$RT" && ls lib/gpu/vulkan/*.so lib/gpu/gl/*.so* lib/gpu/loader/*.so* lib/gpu/layers/*.so 2>/dev/null) | sed 's/^/  /')
 } > "$RT/BUILD-INFO"
 rm -f "$OUT"/utdeck-runtime-*.tar.xz

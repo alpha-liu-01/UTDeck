@@ -151,7 +151,7 @@ falls back to the thread's own request (`sched_getattr`), which is right here; `
 same line to check the floor, so on such a kernel it always falls back to the per-thread boost, even
 with P11: the safe side.
 
-## Still to do
+## Still to do (parked by the maintainer, 2026-11-29: stage 6.3 first)
 
 - stone: every game starts, plays and quits as before (it has app 0.3.66, whose click still carries the
   old `utdeck-compat`: 0.3.67 or a push first).
@@ -166,3 +166,5 @@ with P11: the safe side.
 - 2026-11-29: the floor in UTDeck, measured with Stray against the per-thread boost (three runs): the same.
 - 2026-11-29: the Nothing Phone (1) checked with Ys IX: the scope, the per-thread boost and the per-process
   reclaim as their fallbacks, the exit and the cloud save as before.
+- 2026-11-29: the two items left (stone, a CPU-bound game with the floor) parked by the maintainer; stage 6.3
+  next. The Nothing Phone (1)'s run stands for the other phones' compatibility.

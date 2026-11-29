@@ -113,6 +113,12 @@ fi
   [ -n "$USERSET" ] && echo "user settings:$USERSET"
   echo "app: ${UTDECK_APP_ID:-none (UTDeck not running)}"
   [ -n "${DOTNET32:-}" ] && echo "32-bit .NET program ($DOTNET32): FEX for its 32-bit code"; } > $B.log
+# DXVK (stage 6.3): the version chosen now, by prefix-dlls.sh (3.2 where the GPU is an Adreno 7xx or
+# later, 2.7.1 otherwise; UTDECK_DXVK=2 or 3 in a game's utdeck-env), put into the prefix only if it has
+# another one (a few files copied, no prefix update): an existing prefix moves to 3.2 at its next start,
+# and a game switched back to 2.7.1 gets it at once.
+$W/prefix-dlls.sh --dxvk-if-changed >> $B.log 2>&1 || echo "dxvk: could not be put into the prefix" >> $B.log
+echo "dxvk: $($W/prefix-dlls.sh --choice 2>/dev/null)" >> $B.log
 # The performance overlay (stage 5.1) and the frame rate limit (stage 5.2), both MangoHud's, from the
 # game's settings or the user's (user.env):
 #   UTDECK_OVERLAY = off, fps, frametime or full; UTDECK_OVERLAY_POSITION = top-left, top-center or
@@ -188,6 +194,17 @@ if [ "$overlay" != off ] || [ "$limit" != off ]; then
         export MANGOHUD=1 MANGOHUD_CONFIGFILE=$B.overlay.conf VK_LOADER_LAYERS_ENABLE=$layers
         [ "$overlay" != off ] && echo "overlay: $overlay, $pos" >> $B.log
         [ "$limit" != off ] && echo "frame rate limit: $fps" >> $B.log
+        # OpenGL games (through zink) with a limit (stage 6.3, F12): no vsync wait, the limit alone paces
+        # them. Mesa's EGL waits for Lomiri's frame callback before it hands zink a frame, and Lomiri
+        # answers late, so an OpenGL game that asks for vsync ran at 85 fps on the OnePlus Ace 5's 120 Hz
+        # panel (the vendor driver: 117), and the wait fights the limit's own timing. vblank_mode=0
+        # (Mesa's driconf, read from the environment) makes EGL ignore the game's swap interval; Vulkan
+        # games already present without waiting (MESA_VK_WSI_PRESENT_MODE=mailbox). Without a limit the
+        # game's vsync stays, so it never runs faster than the panel. A game's own vblank_mode wins.
+        if [ "$limit" != off ] && [ -z "${vblank_mode:-}" ]; then
+            export vblank_mode=0
+            echo "opengl: no vsync wait (vblank_mode=0), the limit paces" >> $B.log
+        fi
     else
         echo "overlay ($overlay) and frame rate limit ($limit) asked, but this runtime has no MangoHud (lib/gpu/layers)" >> $B.log
     fi

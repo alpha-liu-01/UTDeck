@@ -1,8 +1,24 @@
+UTDeck: tu/kgsl: one KGSL submission per command buffer.
+
+Each command buffer of a vkQueueSubmit goes to KGSL as its own submission, as the vendor driver does.
+KGSL's hang detection (dispatch/drawobj_timeout, 2 s by default) restarts its timer whenever a
+submission retires; on the Adreno 619 (stone) several long command buffers merged into one submission
+ran past it (GPU timeouts, a frozen Lomiri). Stage 6.3 measured it on the Adreno 750 as well: in Stray
+it adds about 5 submissions a frame (13.5 against 8.7) and costs no measurable frame rate, so it stays on
+for every GPU. UTDECK_KGSL_SPLIT=0 turns it off (for tests), 1 or unset keeps it on.
+
 diff --git a/src/freedreno/vulkan/tu_knl_kgsl.cc b/src/freedreno/vulkan/tu_knl_kgsl.cc
-index e18903a..8c252e7 100644
 --- a/src/freedreno/vulkan/tu_knl_kgsl.cc
 +++ b/src/freedreno/vulkan/tu_knl_kgsl.cc
-@@ -1280,6 +1280,10 @@ const struct vk_sync_type vk_kgsl_sync_type = {
+@@ -7,6 +7,7 @@
+ #include <fcntl.h>
+ #include <linux/dma-heap.h>
+ #include <poll.h>
++#include <stdlib.h>
+ #include <stdint.h>
+ #include <sys/ioctl.h>
+ #include <sys/mman.h>
+@@ -1280,6 +1281,10 @@
  
  struct tu_kgsl_queue_submit {
     struct util_dynarray commands;
@@ -13,7 +29,7 @@ index e18903a..8c252e7 100644
     struct util_dynarray ranges;
     struct util_dynarray bind_cmds;
     struct tu_sparse_vma *cur_vma;
-@@ -1301,6 +1305,7 @@ kgsl_submit_finish(struct tu_device *device,
+@@ -1301,11 +1306,28 @@
        (struct tu_kgsl_queue_submit *)_submit;
  
     util_dynarray_fini(&submit->commands);
@@ -21,7 +37,28 @@ index e18903a..8c252e7 100644
     util_dynarray_fini(&submit->ranges);
     util_dynarray_fini(&submit->bind_cmds);
     vk_free(&device->vk.alloc, submit);
-@@ -1325,6 +1330,9 @@ kgsl_submit_add_entries(struct tu_device *device, void *_submit,
+ }
+ 
++/* UTDeck: whether each command buffer goes to KGSL as a submission of its own (see kgsl_queue_submit).
++ * Made for the Adreno 619 (stone), whose long command buffers, merged into one submission, ran past
++ * KGSL's 2 s hang detection. On for every GPU: on the Adreno 750 it costs no measurable frame rate
++ * (Stray, stage 6.3). UTDECK_KGSL_SPLIT=0 turns it off, for tests.
++ */
++static bool
++kgsl_split_submissions(void)
++{
++   static int split = -1; /* -1: not read yet */
++   if (split < 0) {
++      const char *v = getenv("UTDECK_KGSL_SPLIT");
++      split = !(v && v[0] == '0' && !v[1]);
++   }
++   return split;
++}
++
+ static void
+ kgsl_submit_add_entries(struct tu_device *device, void *_submit,
+                         struct tu_cs_entry *entries, unsigned num_entries)
+@@ -1325,6 +1347,9 @@
           .id = entries[i].bo->gem_handle,
        };
     }
@@ -31,7 +68,7 @@ index e18903a..8c252e7 100644
  }
  
  static void
-@@ -1556,29 +1564,54 @@ kgsl_queue_submit(struct tu_queue *queue, void *_submit,
+@@ -1556,29 +1581,56 @@
     uint64_t gpu_offset = 0;
  
     if (submit->bind_cmds.size == 0) {
@@ -57,7 +94,9 @@ index e18903a..8c252e7 100644
 +         (const struct kgsl_command_object *) submit->commands.data;
 +      const uint32_t total = util_dynarray_num_elements(&submit->commands,
 +                                                        struct kgsl_command_object);
-+      const uint32_t ngroups = util_dynarray_num_elements(&submit->group_ends, uint32_t);
++      /* Without the split, one group: every command of this vkQueueSubmit in one submission. */
++      const uint32_t ngroups = kgsl_split_submissions() ?
++         util_dynarray_num_elements(&submit->group_ends, uint32_t) : 0;
 +      uint32_t start = 0;
 +      ret = 0;
 +
@@ -67,13 +106,7 @@ index e18903a..8c252e7 100644
 +         if (end <= start)
 +            continue;
 +         const bool first = start == 0, last = end == total;
- 
--      if (obj_idx) {
--         req.flags |= KGSL_CMDBATCH_PROFILING;
--         req.objlist = (uintptr_t) objs;
--         req.objsize = sizeof(struct kgsl_command_object);
--         req.numobjs = obj_idx;
--      }
++
 +         struct kgsl_gpu_command req = {
 +            .flags = KGSL_CMDBATCH_SUBMIT_IB_LIST,
 +            .cmdlist = (uintptr_t) (all + start),
@@ -84,7 +117,13 @@ index e18903a..8c252e7 100644
 +            .numsyncs = (first && has_sync) ? 1 : 0,
 +            .context_id = queue->msm_queue_id,
 +         };
-+
+ 
+-      if (obj_idx) {
+-         req.flags |= KGSL_CMDBATCH_PROFILING;
+-         req.objlist = (uintptr_t) objs;
+-         req.objsize = sizeof(struct kgsl_command_object);
+-         req.numobjs = obj_idx;
+-      }
 +         if (last && obj_idx) {
 +            req.flags |= KGSL_CMDBATCH_PROFILING;
 +            req.objlist = (uintptr_t) objs;

@@ -3,6 +3,7 @@
  * through Wine with VKD3D-Proton (d3d12 and d3d12core overridden to native) on our Turnip.
  *
  *   d3d12test.exe [--frames N] [--fullscreen] [--size WxH]
+ *   UTDECK_D3D12_CAPS_ONLY=1 d3d12test.exe   only what the device offers, no window (stage 6.3)
  *
  * Creates a D3D12 device, prints what it offers (feature level, shader model, binding tiers), then
  * a DXGI flip-model swapchain with three buffers, a root signature with four root constants and one
@@ -105,6 +106,27 @@ int main(int argc, char **argv)
     if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_D3D12_OPTIONS, &o, sizeof(o))))
         printf("resource binding tier %d, tiled resources tier %d, resource heap tier %d\n",
                o.ResourceBindingTier, o.TiledResourcesTier, o.ResourceHeapTier);
+    /* Stage 6.3: what feature levels 12_0-12_2 ask for, so a missing level shows its reason.
+     * 12_0: tiled resources tier 2, binding tier 2, typed UAV loads; 12_1: also ROVs and conservative
+     * rasterization tier 1; 12_2: also shader model 6.5, ray tracing 1.1, VRS tier 2, mesh shaders,
+     * sampler feedback. */
+    printf("typed UAV loads %d, ROVs %d, conservative rasterization tier %d\n",
+           o.TypedUAVLoadAdditionalFormats, o.ROVsSupported, o.ConservativeRasterizationTier);
+    D3D12_FEATURE_DATA_D3D12_OPTIONS1 o1 = { 0 };
+    if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_D3D12_OPTIONS1, &o1, sizeof(o1))))
+        printf("wave ops %d (lanes %u-%u), 64-bit integers in shaders %d\n", o1.WaveOps, o1.WaveLaneCountMin,
+               o1.WaveLaneCountMax, o1.Int64ShaderOps);
+    D3D12_FEATURE_DATA_D3D12_OPTIONS5 o5 = { 0 };
+    if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_D3D12_OPTIONS5, &o5, sizeof(o5))))
+        printf("ray tracing tier %d.%d, render passes tier %d\n", o5.RaytracingTier / 10, o5.RaytracingTier % 10,
+               o5.RenderPassesTier);
+    D3D12_FEATURE_DATA_D3D12_OPTIONS6 o6 = { 0 };
+    if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_D3D12_OPTIONS6, &o6, sizeof(o6))))
+        printf("variable rate shading tier %d\n", o6.VariableShadingRateTier);
+    D3D12_FEATURE_DATA_D3D12_OPTIONS7 o7 = { 0 };
+    if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_D3D12_OPTIONS7, &o7, sizeof(o7))))
+        printf("mesh shader tier %d, sampler feedback tier %d\n", o7.MeshShaderTier, o7.SamplerFeedbackTier);
+    if (getenv("UTDECK_D3D12_CAPS_ONLY")) return 0;
 
     WNDCLASSW wc = { 0 };
     wc.lpfnWndProc = wndproc;

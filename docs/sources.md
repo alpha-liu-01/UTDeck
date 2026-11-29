@@ -66,7 +66,7 @@ To add a source, add a row; to stop following one, delete its row.
 | [Proton](https://github.com/ValveSoftware/Proton) | `releases` | Proton ARM64 comes through Steam; the release notes say what changed. |
 | [DXVK](https://github.com/doitsujin/dxvk) | `releases` | Direct3D 9-11 on Vulkan; DXVK 3 needs features the Adreno 650 lacks. |
 | [VKD3D-Proton](https://github.com/HansKristian-Work/vkd3d-proton) | `releases` | Direct3D 12 on Vulkan. |
-| [Mesa](https://gitlab.freedesktop.org/mesa/mesa) | `tags: ^mesa-[0-9]+\.[0-9]+\.[0-9]+$` | Turnip, the Vulkan driver for our GPU. |
+| [Mesa](https://gitlab.freedesktop.org/mesa/mesa) | `tags: ^mesa-[0-9]+\.[0-9]+\.[0-9]+$` | Turnip, the Vulkan driver for our GPU. Our base since stage 6.3 (26.3.1, `tools/mesa-build/patches-26.3/`): a new release means rebasing that set. |
 | [Box64](https://github.com/ptitSeb/box64) | `releases` | The other x86 translator, in case FEX drops the Snapdragon 865. UTDeck uses it for 32-bit games, with an upstream fix (patches-box64/). |
 | [Proton-GE](https://github.com/GloriousEggroll/proton-ge-custom) | `releases` | Extra game fixes and features (ntsync) that later reach Proton. |
 | [distrobox](https://github.com/89luca89/distrobox) | `releases` | Runs the Fedora container Steam lives in. |
@@ -90,7 +90,7 @@ Added 2026-11-17 for UTDeck (`docs/ut-deck/feasibility-and-roadmap.md`).
 | [Hangover](https://github.com/AndreRH/hangover) | `releases` | Wine for ARM64 Linux with FEX/Box64 DLLs, with Ubuntu 24.04 arm64 packages; the base for UTDeck's first tests. |
 | [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) | `releases` | Clang toolchain for Windows ARM64, ARM64EC, x86-64 and x86; builds UTDeck's Windows test programs (pinned in `tools/ut-probe/win/build.sh`). |
 | [Droid-Deck/Drivers](https://github.com/Droid-Deck/Drivers) | `releases` | Weekly Turnip builds from Mesa main, including a Linux glibc KGSL build with its own Wayland/X11 WSI patches. |
-| [panxiao81/debian-mesa](https://github.com/panxiao81/debian-mesa) | `releases` | Droidian Mesa whose Turnip presents through libhybris' `android_wlegl`: the route to native Turnip on Lomiri. |
+| [panxiao81/debian-mesa](https://github.com/panxiao81/debian-mesa) | `releases` | Droidian Mesa whose Turnip presents through libhybris' `android_wlegl`: the route to native Turnip on Lomiri. Our base until stage 6.3; its presenting patch is now our `patches-26.3/0000`, so a change to it here should be carried over. |
 | [varmd/wine-wayland](https://github.com/varmd/wine-wayland) | `releases` | An independent Vulkan-only Wine Wayland driver that needs no `wp_viewporter`; UTDeck's fallback for Lomiri. |
 | [Wine: Wayland driver](https://gitlab.winehq.org/wine/wine) | `commits: dlls/winewayland.drv` | The driver UTDeck patches to run on Lomiri; every change can touch our `wp_viewporter` patch. |
 | [libhybris](https://github.com/libhybris/libhybris) | `commits` | Loads the Android GPU drivers; its missing hooks (`pthread_barrier_*`) already broke Turnip once. |

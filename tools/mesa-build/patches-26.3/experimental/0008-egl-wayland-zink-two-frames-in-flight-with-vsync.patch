@@ -1,0 +1,118 @@
+UTDeck: egl/wayland: zink may have two frames in flight with vsync, not one.
+
+Mesa's EGL for zink on Wayland (dri2_wl_kopper_swap_buffers) waits for the compositor's frame
+callback for the previous frame before it hands the next frame to zink, so the compositor's answer
+time and zink's own work for the frame add up, one after the other. Lomiri answers late (UTDeck stage
+1.4: 12-15 ms on stone), so an OpenGL game that keeps vsync on ran at 85 fps on the OnePlus Ace 5's
+120 Hz panel, where the vendor driver gives 117 (stage 6.3, F12; 74.7 fps on Mesa 26.2.5).
+
+zink's path gets its own two frame callbacks, used in turn: a swap waits for the callback asked for two
+frames ago, so a frame is drawn while the compositor answers for the one before. The game is still
+paced by the compositor (never more than two frames ahead), so vsync keeps its meaning: no runaway
+frame rate, unlike swap interval 0. UTDECK_EGL_FRAMES_IN_FLIGHT=1 gives the old behaviour (one).
+The other platforms' paths (dri2_wl_swap_buffers, swrast) are unchanged.
+
+diff --git a/src/egl/drivers/dri2/egl_dri2.h b/src/egl/drivers/dri2/egl_dri2.h
+index 31916f825e7..2dda2e57c3e 100644
+--- a/src/egl/drivers/dri2/egl_dri2.h
++++ b/src/egl/drivers/dri2/egl_dri2.h
+@@ -321,6 +321,10 @@ struct dri2_egl_surface {
+    struct wl_display *wl_dpy_wrapper;
+    struct wl_drm *wl_drm_wrapper;
+    struct wl_callback *throttle_callback;
++   /* UTDeck: zink's (kopper's) own frame callbacks, two so that a frame can be in flight while the
++    * compositor answers for the one before (see dri2_wl_kopper_surface_throttle). */
++   struct wl_callback *kopper_throttle[2];
++   unsigned kopper_throttle_next;
+    struct zwp_linux_dmabuf_feedback_v1 *wl_dmabuf_feedback;
+    struct dmabuf_feedback dmabuf_feedback, pending_dmabuf_feedback;
+    struct loader_wayland_presentation wayland_presentation;
+diff --git a/src/egl/drivers/dri2/platform_wayland.c b/src/egl/drivers/dri2/platform_wayland.c
+index d33c2090d3e..9a3d5d8d286 100644
+--- a/src/egl/drivers/dri2/platform_wayland.c
++++ b/src/egl/drivers/dri2/platform_wayland.c
+@@ -967,6 +967,10 @@ dri2_wl_destroy_surface(_EGLDisplay *disp, _EGLSurface *surf)
+ 
+    if (dri2_surf->throttle_callback)
+       wl_callback_destroy(dri2_surf->throttle_callback);
++   for (unsigned i = 0; i < ARRAY_SIZE(dri2_surf->kopper_throttle); i++) {
++      if (dri2_surf->kopper_throttle[i])
++         wl_callback_destroy(dri2_surf->kopper_throttle[i]);
++   }
+ 
+    if (dri2_surf->wl_win) {
+       dri2_surf->wl_win->driver_private = NULL;
+@@ -2405,6 +2409,64 @@ dri2_wl_surface_throttle(struct dri2_egl_surface *dri2_surf)
+    return EGL_TRUE;
+ }
+ 
++/* UTDeck: how many frames zink may have in flight when the swap interval is 1. Mesa waits for the
++ * compositor's frame callback for the previous frame before it hands a frame to zink, so the time the
++ * compositor takes to answer and zink's own work for the next frame add up: on Lomiri, which answers
++ * late, an OpenGL game with vsync ran at 85 fps on a 120 Hz panel (the vendor driver: 117). With two,
++ * the wait is for the frame before the previous one, so the two overlap; the game is still paced by the
++ * compositor and never more than two frames ahead of it. UTDECK_EGL_FRAMES_IN_FLIGHT=1 is the old
++ * behaviour. */
++static unsigned
++kopper_frames_in_flight(void)
++{
++   static unsigned frames;
++   if (!frames) {
++      const char *v = getenv("UTDECK_EGL_FRAMES_IN_FLIGHT");
++      frames = (v && v[0] == '1' && !v[1]) ? 1 : 2;
++   }
++   return frames;
++}
++
++static void
++wayland_kopper_throttle_done(void *data, struct wl_callback *callback,
++                             uint32_t time)
++{
++   struct wl_callback **slot = data;
++
++   *slot = NULL;
++   wl_callback_destroy(callback);
++}
++
++static const struct wl_callback_listener kopper_throttle_listener = {
++   .done = wayland_kopper_throttle_done,
++};
++
++/* As dri2_wl_surface_throttle, with kopper_frames_in_flight() frame callbacks in turn: the wait is
++ * for the callback asked for that many frames ago. */
++static EGLBoolean
++dri2_wl_kopper_surface_throttle(struct dri2_egl_surface *dri2_surf)
++{
++   struct dri2_egl_display *dri2_dpy =
++      dri2_egl_display(dri2_surf->base.Resource.Display);
++   const unsigned i = dri2_surf->kopper_throttle_next;
++
++   while (dri2_surf->kopper_throttle[i] != NULL)
++      if (loader_wayland_dispatch(dri2_dpy->wl_dpy, dri2_surf->wl_queue, NULL) ==
++          -1)
++         return EGL_FALSE;
++
++   if (dri2_surf->base.SwapInterval > 0) {
++      dri2_surf->kopper_throttle[i] =
++         wl_surface_frame(dri2_surf->wayland_surface.wrapper);
++      wl_callback_add_listener(dri2_surf->kopper_throttle[i],
++                               &kopper_throttle_listener,
++                               &dri2_surf->kopper_throttle[i]);
++      dri2_surf->kopper_throttle_next = (i + 1) % kopper_frames_in_flight();
++   }
++
++   return EGL_TRUE;
++}
++
+ static EGLBoolean
+ dri2_wl_kopper_swap_buffers(_EGLDisplay *disp, _EGLSurface *draw,
+                             const EGLint *rects, EGLint n_rects)
+@@ -2414,7 +2476,7 @@ dri2_wl_kopper_swap_buffers(_EGLDisplay *disp, _EGLSurface *draw,
+    if (!dri2_surf->wl_win)
+       return _eglError(EGL_BAD_NATIVE_WINDOW, "dri2_swap_buffers");
+ 
+-   if (!dri2_wl_surface_throttle(dri2_surf))
++   if (!dri2_wl_kopper_surface_throttle(dri2_surf))
+       return EGL_FALSE;
+ 
+    kopperSwapBuffers(dri2_surf->dri_drawable, __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY, n_rects, rects);
