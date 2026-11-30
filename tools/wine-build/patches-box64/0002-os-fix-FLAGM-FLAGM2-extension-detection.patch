@@ -1,0 +1,24 @@
+From d691d07bd9a1f12d87f080c63a61220e194b9928 Mon Sep 17 00:00:00 2001
+From: airidosas252 <airidaslideikis@gmail.com>
+Date: Sat, 8 Aug 2026 15:57:45 +0300
+Subject: [PATCH] [OS] Fix FLAGM/FLAGM2 extension detection (#4217)
+
+---
+ src/os/hostext_wine.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/os/hostext_wine.c b/src/os/hostext_wine.c
+index 3dd9551bed..3b6b211256 100644
+--- a/src/os/hostext_wine.c
++++ b/src/os/hostext_wine.c
+@@ -24,8 +24,8 @@ int DetectHostCpuFeatures(void)
+ 
+     if (RegQueryValueExA(key, "CP 4030" /* ID_AA64ISAR0_EL1 */, NULL, NULL, (LPBYTE)&value, &size) == ERROR_SUCCESS) {
+         // TS, bits[55:52]
+-        cpuext.flagm = !!((value >> 52) & 0x1);
+-        cpuext.flagm2 = !!((value >> 53) & 0x1);
++        cpuext.flagm = ((value >> 52) & 0xf) >= 1;
++        cpuext.flagm2 = ((value >> 52) & 0xf) >= 2;
+         // PRINTTS, bits[35:32]
+         cpuext.frintts = !!((value >> 32) & 0x1);
+         // RND, bits[63:60]

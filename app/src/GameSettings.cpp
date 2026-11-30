@@ -130,8 +130,8 @@ QVariantMap GameSettings::load(const QString& app_id) const
                                      ? QStringLiteral("proton") : QStringLiteral("utdeck");
   s[QStringLiteral("args")] = env.value(QStringLiteral("GAME_ARGS"));
   s[QStringLiteral("resolution")] = value(QStringLiteral("UTDECK_RESOLUTION"), QStringLiteral("native"));
-  // 32-bit code (stage 4.10): "auto" (no HODLL: Box64, or FEX for a 32-bit .NET program, game-run.sh),
-  // "box64" (HODLL=wowbox64.dll, Box64 even for .NET) or "fex".
+  // 32-bit code: "auto" (no HODLL: FEX, env.sh's default since stage 6.5), "box64" (HODLL=wowbox64.dll)
+  // or "fex" (HODLL=libwow64fex.dll, the same as "auto" now).
   const QString hodll = value(QStringLiteral("HODLL"), QString());
   s[QStringLiteral("translator")] = hodll.contains(QLatin1String("fex"), Qt::CaseInsensitive)     ? QStringLiteral("fex")
                                     : hodll.contains(QLatin1String("box64"), Qt::CaseInsensitive) ? QStringLiteral("box64")

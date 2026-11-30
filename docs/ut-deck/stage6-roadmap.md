@@ -198,3 +198,7 @@ each of them.
   Memories of Celceta as before, Goat Simulator from 15.9 to 30.6 fps at 640x480 (the maintainer's
   find: held by wineserver before), no hang. 6.4's items done; NTSync measured, the Nothing Phone (1) only
   if its port adds the module.
+- 2026-11-30: 6.5 ([stage6.5-translators.md](stage6.5-translators.md)): both translators on their newest
+  releases (FEX-2611.1, Box64 v0.4.4 with upstream's FlagM fix, Box64 patch 0002, runtime `.8`); on the
+  Ace 5 FEX as fast or faster in Goat Simulator, NFSMW and Celeste, Box64 hanging two of them (memory
+  order); FEX the default for 32-bit code on every phone (the maintainer's choice), Box64 per game.

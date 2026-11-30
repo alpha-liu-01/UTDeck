@@ -1964,4 +1964,13 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   stone runs `5.4.283~positron`, the Halium 14 build in `kernel/build-14`, which lacks one of the exports
   the driver needs (`schedule_hrtimeout_range_clock`). The port solved it, but the advice was for the
   wrong kernel. Lesson: `uname -r` on the phone first, then the tree whose `kernel.release` matches it.
+- **Box64's own per-game fixes never reach WowBox64 (stage 6.5, 2026-11-29).** Goat Simulator hung
+  before its main menu on Box64 (runtime `.8`), its game and render threads each spinning at 100 % of a
+  core waiting on the other: a memory-ordering fault. Box64's list of per-game settings has the fix
+  (`[GoatGame]`, `BOX64_DYNAREC_STRONGMEM=1`), but a Windows build of Box64, which WowBox64 is, loads no
+  such list (`InitializeEnvFiles()` behind `#ifndef _WIN32`, "FIXME"), and the entry is named for the
+  Linux build's program anyway. Set by hand, the game ran, at a third or less of FEX's speed. Lesson: on
+  our Wine, a game Box64's list knows still gets Box64's defaults; when a game hangs or breaks on Box64,
+  look it up in `system/box64.box64rc` and set the variables in its `utdeck-env`, or use FEX. Also found
+  in this stage: Box64 v0.4.4 read FlagM wrong under Wine (Box64 patch 0002, from upstream).
 

@@ -18,6 +18,12 @@ export WINEDEBUG=${WINEDEBUG:--all}
 # No Gecko (mshtml); Mono (mscoree) stays off unless a program needs .NET (then WINEDLLOVERRIDES=mshtml=).
 # No winemenubuilder (Linux menu entries for Windows programs; stage 3.4).
 export WINEDLLOVERRIDES=${WINEDLLOVERRIDES:-mscoree,mshtml=;winemenubuilder.exe=d}
+# 32-bit x86 code (stage 6.5): FEX on every phone, unless HODLL names another translator (a game's
+# utdeck-env: HODLL=wowbox64.dll for Box64). Hangover's Wine falls back to Box64 without HODLL. Measured on
+# the OnePlus Ace 5: FEX as fast or faster in every 32-bit game and running every one, where Box64 hung
+# two of three (Goat Simulator, Celeste: x86's memory order, which FEX keeps and Box64 by default does
+# not); the maintainer chose FEX for every phone (docs/ut-deck/stage6.5-translators.md).
+export HODLL=${HODLL:-libwow64fex.dll}
 # Our driver, never the system's libhybris one: the Khronos loader and our Turnip for Vulkan,
 # our Mesa (zink) as the EGL vendor. From the default runtime's lib/gpu (stage 4.3; both Wine bases
 # use it); a runtime without it (built before 4.3) falls back to the folders stage 1 put on the

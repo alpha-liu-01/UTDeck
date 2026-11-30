@@ -217,14 +217,14 @@ Page {
                 id: translatorSelector
 
                 text: i18n.tr("32-bit code")
-                model: [i18n.tr("Automatic (Box64; FEX for .NET games)"), i18n.tr("Box64"), i18n.tr("FEX")]
+                model: [i18n.tr("Automatic (FEX)"), i18n.tr("Box64"), i18n.tr("FEX")]
             }
 
             Label {
                 width: parent.width
                 wrapMode: Text.Wrap
                 color: theme.palette.normal.backgroundSecondaryText
-                text: i18n.tr("Only for 32-bit games and programs. Automatic uses Box64, the faster one, and FEX for 32-bit games written in .NET, which Box64 has trouble with. Try FEX if a game does not start or hangs (installers often need it).")
+                text: i18n.tr("Only for 32-bit games and programs. Automatic uses FEX, which ran every 32-bit game we tested at least as fast as Box64. Box64 can be tried for a game, but some games hang on it before their menu.")
             }
 
             // --- The performance overlay (stage 5.1) ---
