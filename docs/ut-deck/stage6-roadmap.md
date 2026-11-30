@@ -193,3 +193,8 @@ each of them.
   held by the GPU), no hang. NTSync on wherever the module is loaded; fsync a proof of concept and
   Proton's fallback; games stay on Hangover's base. Left: the module loaded at every boot (the port,
   once games have run on it for a while).
+- 2026-11-29: 6.4: the Ace 5's port loads the NTSync module at every boot; stone's port added it too
+  (kernel 5.4): runtime `.7` and the new scripts on stone, requests 25-60 times cheaper, ATRI and Ys:
+  Memories of Celceta as before, Goat Simulator from 15.9 to 30.6 fps at 640x480 (the maintainer's
+  find: held by wineserver before), no hang. 6.4's items done; NTSync measured, the Nothing Phone (1) only
+  if its port adds the module.

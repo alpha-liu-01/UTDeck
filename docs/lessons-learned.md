@@ -1953,3 +1953,15 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   warning. Lesson: before blaming a
   device's road into Wine, check that the device is there at all (`/proc/bus/input/devices`), and read
   what the game itself stored about its controllers; a game's settings file says which device it means.
+- **A kernel warning that lists our module is not about our module (stage 6.4, 2026-11-29).** On stone,
+  dmesg showed `Modules linked in: hci_vhci ntsync(O)` right after NTSync's module was loaded, which
+  looked like the new driver had failed. The kernel prints that list in every warning; the warning itself
+  was `pm_qos_remove_request() called for unknown object` from PulseAudio's `alsa-sink-Multi` thread, an
+  older audio issue stone's port had already recorded. Lesson: read the `WARNING:` line, the `Comm:` (which
+  process) and the call trace before blaming a module; the module list only says what was loaded.
+- **Check the phone's running kernel before checking a kernel tree (stage 6.4, 2026-11-29).** The
+  research for NTSync on stone was done against the stone port's `kernel/build` (`5.4.302-qgki`), but
+  stone runs `5.4.283~positron`, the Halium 14 build in `kernel/build-14`, which lacks one of the exports
+  the driver needs (`schedule_hrtimeout_range_clock`). The port solved it, but the advice was for the
+  wrong kernel. Lesson: `uname -r` on the phone first, then the tree whose `kernel.release` matches it.
+

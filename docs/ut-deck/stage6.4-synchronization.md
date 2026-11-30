@@ -354,3 +354,91 @@ The OnePlus Ace 5's port now builds the module into its image and loads it at ev
 UTDeck needs nothing more for stone: runtime `.7` (and Proton's) use `/dev/ntsync` by themselves, and
 the new `game-run.sh` (not yet on stone) logs it. The gain may be larger there: a wineserver round trip
 costs 17-25 µs on stone against about 5 µs on the Ace 5 (stage 3.3).
+
+### NTSync on stone (2026-11-29)
+
+stone (Adreno 619, kernel `5.4.283~positron`, the Halium 14 build) got the module from its port (loaded,
+`/dev/ntsync` `crw-rw-rw-`, taint `O` only), then runtime `.7` and the new scripts from UTDeck. The
+kernel's only warnings since boot are the two `pm_qos_remove_request` ones from PulseAudio's ALSA
+threads at 19.8 and 25.0 s, which stone's port records as older than the module (its
+`roadmap-release.md`); the warning lists every loaded module, `ntsync(O)` among them.
+
+`syncbench` in `prefix-utdeck-gfx`:
+
+| | stone, **NTSync** | stone, `PROTON_NO_NTSYNC=1` (wineserver) | the Ace 5, NTSync / wineserver |
+|---|---|---|---|
+| One request (set or check an event) | 0.7 µs | 17.8 µs (ARM64), 43.4 µs (x86-64 through FEX) | 0.2-0.3 / 4.4 µs |
+| Ping-pong, one round (two wake-ups) | 114.8-122.8 µs | 65.9-79.9 µs | 64.6-65.6 / 21.4-21.6 µs |
+| `Sleep(0)`, no server | 2.30-2.62 µs | 2.07-2.12 µs | 1.68-1.72 / 0.82-0.88 µs |
+
+A request costs 25 (ARM64) to 60 (through FEX) times less with NTSync on stone, against 15 to 20 times
+on the Ace 5: stone's slow round trip is what NTSync removes. A hand-over between threads costs about
+1.6 times the server's (on the Ace 5 three times).
+
+#### ATRI on stone
+
+Hangover's base, runtime `.7`, the busy scene of stage 3.3 (the game's fullscreen option), measured from
+the moment the maintainer reported the scene (threads.py over 10 s, then `wineserver-cost.sh`).
+
+| | NTSync **on** (21:56) | NTSync off (22:02) |
+|---|---|---|
+| Start (skin) | 35 °C | 36 °C |
+| fps per second in the scene, before the trace | mostly 20-38 (40-118 before the scene) | mostly 20-38, the same sequence |
+| fps untouched (20 s), then wineserver traced | 31.4, then 18.6 (-41 %) | 30.5, then 16.6 (-46 %) |
+| wineserver (untouched) | 3 % of a core, 556 context switches/s; its calls: read, ioctl, epoll, write | 7 % of a core, 1066 context switches/s; read, write, epoll |
+| Main thread | 90-96 % of a core, all on the big cores (A78, 2016 MHz) | 84-89 % of a core, the same cores |
+| GPU | 31-34 % busy at 395-435 MHz | 31-45 % busy at 422-501 MHz |
+
+Stage 3.3 (server-side synchronization, 2026-11-20): 26.1 fps in the same scene, and tracing wineserver
+took it to 6.0 (-77 %).
+
+No gain and no loss: the per-second frame rates in the scene follow the same sequence in both runs
+("62 31 46 60 35 13 34 38 21 37 38" with NTSync, "62 31 42 51 30 13 33 36 21 33 38" without), so the
+scene's animation and the game's own main thread set the pace, not the server: its traffic is small
+(556-1066 context switches a second). Tracing the server costs about the same in both, from the requests
+NTSync does not cover (window messages, timers; with NTSync the server makes its own NTSync calls for
+them). Since stage 3.3 the runtime changed enough that its -77 % is not comparable. No hang.
+
+#### Ys: Memories of Celceta on stone
+
+Hangover's base, runtime `.7` (DXVK 2.7.1, chosen for the Adreno 619), a 3D area, NTSync on (17 NTSync
+objects in the game): 60.1 fps untouched, the GPU 90 % busy at its top clock (700 MHz), so held by the
+GPU; wineserver 9 % of a core, 1170 context switches a second (as Ys IX on the Ace 5: requests that are
+not waits, and NTSync objects passed to the game); tracing it 54.0 fps (-10 %). The same as 6.3 on
+runtime `.5` without NTSync (59-60 fps, the GPU at 700 MHz, 87 % busy). No new kernel warning.
+
+Then 5 minutes of play (walking, fights, new areas): no freeze; 52-54 fps every minute, 5 gaps over 1 s
+(the loading screens between areas). Two more kernel warnings came during the tests, at 22:01 and 22:05
+(around ATRI's and Celceta's starts, when PulseAudio opens its output again), both the same older
+`pm_qos_remove_request` warning from PulseAudio's `alsa-sink-Multi` thread.
+
+So on stone: NTSync takes a request from 17.8-43.4 µs to 0.7 µs, ATRI (held by its own main thread)
+and Celceta (held by the GPU) run as before, and nothing hung. (Goat Simulator, below, turned out to be
+the game held by wineserver on stone.)
+
+#### Goat Simulator on stone
+
+The maintainer's find: at 640x480 the game ran at 30 fps, where it "could barely do 10" before NTSync.
+Hangover's base, runtime `.7` (DXVK 2.7.1), Unreal Engine 3, 32-bit through FEX; measured during play.
+
+| | NTSync **on** (22:21) | NTSync off (22:28) |
+|---|---|---|
+| Start (skin) | 41 °C | 41 °C |
+| fps per second in the place | mostly 28-32 | mostly 13-18 |
+| fps untouched (20 s), then wineserver traced | **30.6**, then 26.6 (-13 %) | 15.9, then 3.9 (-75 %) |
+| NTSync objects in the game | 1582 (the other games: 17-85) | 0 |
+| wineserver (untouched) | 10 % of a core, 1478 context switches/s | 30 % of a core, 9932 context switches/s |
+| Busiest threads | RenderingThread 80-90 %, the game thread 56-61 %, dxvk-cs 35-37 %, FAudio 25 % | RenderingThread 31-37 %, the game thread 34 %, wineserver 30 %, dxvk-cs 10-14 % |
+| Game threads, all | 277 % of a core | 150 % of a core |
+| Big cores (cpu 6-7) / GPU | 91 % busy / 87-95 % busy at 700 MHz, its top clock | 68 % busy / 47-52 % busy at 571-649 MHz |
+
+(The second run was measured 3.5 minutes in, when the maintainer reached the place; its first two
+minutes, 37 and 29 fps, are the menu and loading, 39 fps flat.)
+
+NTSync nearly doubles the game on stone: 15.9 to 30.6 fps (+92 %) in the same place. Without it the
+game waits on wineserver (30 % of a core, ten thousand context switches a second, tracing it leaves 3.9
+fps), the GPU is half idle and the game's own threads do half the work; with it, the waits leave the
+server, the threads run, and the GPU at its top clock becomes the limit. Unreal Engine 3 keeps its
+threads in step through many Windows events (1582 NTSync objects), each a slow round trip on stone
+(17.8-43.4 µs). The maintainer's earlier "barely 10" fits the run without NTSync. The game's own
+settings back afterwards (its `utdeck-env`, kept as `utdeck-env.before-6.4-ntsync` during the test).
