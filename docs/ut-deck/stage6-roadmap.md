@@ -185,3 +185,11 @@ each of them.
   Left in 6.3: F12.
 - 2026-11-29: 6.3: F12 closed in `game-run.sh` (no OpenGL vsync wait under a frame limit: 90 and 120 reached
   exactly in the test, 85 with vsync); its use in the app comes with 6.7's 90 and 120. 6.3's items done.
+- 2026-11-29: 6.4 ([stage6.4-synchronization.md](stage6.4-synchronization.md)): fsync on Proton's base took
+  NFSMW from 38-39 to 60 fps on a cool phone (wineserver 21-26 % of a core to 1 %); the maintainer chose
+  NTSync next. The port's module (P5, upstream v6.18, loaded by hand for now) and runtime `.7` (Hangover's
+  base built with `linux/ntsync.h`, Wine patch 0032: `PROTON_NO_NTSYNC`, `UTDECK_NTSYNC=0` per game): the
+  same gain as fsync on both bases (NFSMW 60 fps, Tales of Arise from 55 to its 60 cap, Ys IX unchanged,
+  held by the GPU), no hang. NTSync on wherever the module is loaded; fsync a proof of concept and
+  Proton's fallback; games stay on Hangover's base. Left: the module loaded at every boot (the port,
+  once games have run on it for a while).

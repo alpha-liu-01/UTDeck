@@ -209,6 +209,24 @@ if [ "$overlay" != off ] || [ "$limit" != off ]; then
         echo "overlay ($overlay) and frame rate limit ($limit) asked, but this runtime has no MangoHud (lib/gpu/layers)" >> $B.log
     fi
 fi
+# NTSync (stage 6.4): where the kernel has the ntsync driver (/dev/ntsync; on the OnePlus Ace 5 the
+# port's module, loaded by hand for now), Wine waits on Windows' synchronization objects in the kernel,
+# without asking wineserver. Proton's Wine uses it by itself, before fsync; Hangover's from Wine patch
+# 0032 on (a runtime built with linux/ntsync.h). UTDECK_NTSYNC=0 (a game's utdeck-env) keeps a game off
+# it, through PROTON_NO_NTSYNC=1 on both bases (ARMDeck saw NTSync hang Subnautica); the game then gets
+# fsync where WINEFSYNC=1 works (Proton's base), otherwise wineserver. wineserver logs its own choice
+# ("ntsync: up and running.", "fsync: up and running." or "wineserver: using server-side
+# synchronization."); the line here says why.
+RTI="$(dirname "$(command -v wine)")/../BUILD-INFO"
+if [ "${UTDECK_NTSYNC:-1}" = 0 ]; then
+    export PROTON_NO_NTSYNC=1
+    echo "ntsync: off for this game (UTDECK_NTSYNC=0)" >> $B.log
+elif [ ! -e /dev/ntsync ]; then
+    echo "ntsync: no /dev/ntsync (the kernel's ntsync module is not loaded)" >> $B.log
+elif ! head -1 "$RTI" 2>/dev/null | grep -q "runtime proton" &&
+     ! grep -q "server-a-switch-to-keep-a-game-off-NTSync" "$RTI" 2>/dev/null; then
+    echo "ntsync: /dev/ntsync is there, but this runtime's Wine is built without it" >> $B.log
+fi
 # Controllers (stage 4.4, 6.1). With Wine patch 0028 (Proton's base: 0025) a PlayStation or Nintendo
 # pad reaches games as an Xbox 360 controller through SDL, and also as its raw self where phablet can
 # open its hidraw node: controllers.reg leaves Wine's raw-node preference on. A runtime without the
@@ -545,4 +563,10 @@ echo "exit $rc" >> $B.log
 kill $S
 # End Wine's background processes too: Lomiri considers the app running until they are gone.
 wineserver -k
+# fsync's shared memory (stage 6.4): Proton's wineserver keeps its waits in /dev/shm/wine-<inode of the
+# prefix, hex>-fsync and removes it when it exits normally; after the kill above it may not get to. Once
+# this prefix's server is gone (at most 10 s), a file left behind is removed. Hangover's Wine has no fsync.
+if [ "${WINEFSYNC:-0}" = 1 ] && timeout 10 wineserver -w 2> /dev/null; then
+    ino=$(stat -c %i "$WINEPREFIX" 2> /dev/null) && rm -f "/dev/shm/wine-$(printf %x "$ino")-fsync"
+fi
 exit $rc

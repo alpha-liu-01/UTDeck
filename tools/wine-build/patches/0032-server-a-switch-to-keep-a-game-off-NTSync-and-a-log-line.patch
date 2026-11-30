@@ -1,0 +1,42 @@
+From: UTDeck
+Subject: [PATCH] server: a switch to keep a game off NTSync, and a log line
+
+Upstream Wine uses /dev/ntsync whenever the device exists, with no way to turn it off for one program.
+ARMDeck saw NTSync hang Subnautica, so a game must be able to opt out (UTDeck stage 6.4: the OnePlus
+Ace 5's port loads the ntsync module). PROTON_NO_NTSYNC=1 now does it, the same variable as in Proton's
+Wine, so UTDeck's game-run.sh sets one variable for both bases; wineserver then falls back to its own
+synchronization, as without the device.
+
+wineserver also says once which it uses ("ntsync: up and running." or "wineserver: using server-side
+synchronization.", Proton's wording), so a game's log shows it.
+---
+diff --git a/server/inproc_sync.c b/server/inproc_sync.c
+--- a/server/inproc_sync.c
++++ b/server/inproc_sync.c
+@@ -40,14 +40,25 @@
+ #ifdef NTSYNC_IOC_EVENT_READ
+ 
+ #include <fcntl.h>
++#include <stdlib.h>
+ #include <sys/ioctl.h>
+ #include <sys/stat.h>
+ #include <unistd.h>
+ 
++/* UTDeck: PROTON_NO_NTSYNC=1 keeps a game off /dev/ntsync (the same switch as Proton's Wine), and the
++ * choice is logged once, as Proton's Wine does. */
+ int get_inproc_device_fd(void)
+ {
+     static int fd = -2;
+-    if (fd == -2) fd = open( "/dev/ntsync", O_CLOEXEC | O_RDONLY );
++    if (fd == -2)
++    {
++        const char *off = getenv( "PROTON_NO_NTSYNC" );
++
++        if (off && atoi( off )) fd = -1;
++        else fd = open( "/dev/ntsync", O_CLOEXEC | O_RDONLY );
++        if (fd >= 0) fprintf( stderr, "ntsync: up and running.\n" );
++        else fprintf( stderr, "wineserver: using server-side synchronization.\n" );
++    }
+     return fd;
+ }
+ 

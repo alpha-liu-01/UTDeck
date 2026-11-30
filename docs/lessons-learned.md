@@ -1939,3 +1939,17 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   the patch gave up vsync; it is kept aside (`patches-26.3/experimental/`), not built. Lesson: measure a
   pacing change against the panel's rate first; a higher number than the refresh means the pacing is gone,
   not that it got better.
+- **NFSMW asked to set up "that controller" on Proton's base (stage 6.4, 2026-11-29, fixed).**
+  The pad worked, but the game showed "Controller not setup" again and again, never seen on Hangover's
+  base. First guess, from the prefixes' registries: Steam's virtual controller reached the game through
+  evdev with a made-up serial on Proton's base, through SDL with the real pad's serial on Hangover's, so
+  the game saw a new device. Proton patch 0028 (that controller through SDL) was built and installed, and
+  the warning stayed: in that start Steam made no virtual controller at all ("mapping uses xinput :
+  false" in Steam's `controller.txt`, no 28de:11ff device), and the "made-up serial" pad was the real DS4
+  through SDL (33024 = 0x8100, the DS4's version). The game's own settings file (`controls.NFS13Save`,
+  plain text) named the real cause: besides "Xbox 360 Controller for Windows" (a full layout) it lists
+  "Wireless Controller", the raw DS4 Wine also offers through DirectInput, with no bindings. NFSMW has no
+  DualShock support, so `UTDECK_PAD_NATIVE=0` for it (the Xbox 360 copy only). The next start had no
+  warning. Lesson: before blaming a
+  device's road into Wine, check that the device is there at all (`/proc/bus/input/devices`), and read
+  what the game itself stored about its controllers; a game's settings file says which device it means.

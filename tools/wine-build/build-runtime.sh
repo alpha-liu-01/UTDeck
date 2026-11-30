@@ -152,7 +152,12 @@ in_container() {
 
 [ -x "$TC/bin/clang" ] || "$REPO_DIR/tools/ut-probe/win/build.sh" >/dev/null   # fetches llvm-mingw
 docker image inspect utdeck-mesa-cross >/dev/null 2>&1 || docker build -t utdeck-mesa-cross "$REPO_DIR/tools/mesa-build"
-docker image inspect "$IMAGE" >/dev/null 2>&1 || docker build -t "$IMAGE" "$REPO_DIR/tools/wine-build"
+# The image is built once; it is built again (from its cache, only the new steps) when it predates a
+# step that this script relies on: NTSync's header (stage 6.4).
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1 ||
+   ! docker run --rm "$IMAGE" test -f /usr/aarch64-linux-gnu/include/linux/ntsync.h; then
+    docker build -t "$IMAGE" "$REPO_DIR/tools/wine-build"
+fi
 mkdir -p "$SRC" "$OBJ" "$OUT"
 
 # ---- sources
@@ -248,10 +253,16 @@ if has wine; then
         make -j$J -C nls >> make.log 2>&1     # the locale data wrc needs to compile resources
         mkdir -p /obj/wine-arm64$WS && cd /obj/wine-arm64$WS
         export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+        # A build folder configured before the image had NTSync'"'"'s header (stage 6.4) is configured again
+        # (its config.h changes, so this one build is a full one).
+        if [ -f Makefile ] && ! grep -q "define HAVE_LINUX_NTSYNC_H 1" include/config.h; then
+            echo "wine: configuring again, now with linux/ntsync.h"; rm -f Makefile
+        fi
         [ -f Makefile ] || /wine/configure --prefix=/usr --with-mingw=clang --enable-archs=arm64ec,aarch64,i386 \
             --disable-tests --without-x --host=aarch64-linux-gnu --with-wine-tools=/obj/wine-tools$WS \
             CC=aarch64-linux-gnu-gcc PKG_CONFIG=pkg-config > configure.log 2>&1
         grep -q "define HAVE_FT2BUILD_H 1" include/config.h || { echo "FreeType not found: win32u would have no fonts" >&2; exit 1; }
+        grep -q "define HAVE_LINUX_NTSYNC_H 1" include/config.h || { echo "linux/ntsync.h not found: upstream Wine would never use /dev/ntsync" >&2; exit 1; }
         # configure leaves out quietly what it cannot find: fail if any of these went missing
         # (sound, gamepads, USB, Bluetooth, video, TLS, Kerberos, fonts, Wayland).
         grep "^configure:" configure.log | grep -v -E "creating|Finished" > configure-notes.txt || true

@@ -1,0 +1,60 @@
+From: UTDeck
+Subject: [PATCH] winebus: Steam's virtual controller through SDL, as on the other base
+
+Proton's winebus takes Steam Input's virtual controller (28de:11ff) through evdev, while UTDeck's
+Hangover base takes it through SDL (its patch 0029). The same device then had two identities: through
+SDL it carries the real controller's serial (a DS4 clone's Bluetooth address), through evdev a made-up
+one, so a game that keeps its controller setup per device would see a new controller when it moves
+between the bases. (Written for Need for Speed Most Wanted's "Controller not setup" in stage 6.4, which
+turned out to have another cause: the raw DS4 the game cannot use, see that stage's notes. Kept so the
+two bases present Steam's virtual controller the same way.)
+
+Now Steam's virtual controller comes through SDL here too, and through evdev only when SDL is off.
+SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=0 leaves it out, as on the other base.
+---
+diff --git a/dlls/winebus.sys/bus_sdl.c b/dlls/winebus.sys/bus_sdl.c
+--- a/dlls/winebus.sys/bus_sdl.c
++++ b/dlls/winebus.sys/bus_sdl.c
+@@ -928,6 +928,14 @@
+     return FALSE;
+ }
+ 
++/* UTDeck: Steam's virtual controller, unless the caller turned it off (utdeck-compat sets
++ * SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=0 for a game that keeps the real controllers). */
++static BOOL is_steam_virtual_gamepad_allowed(void)
++{
++    const char *allow = getenv("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD");
++    return !allow || strcmp(allow, "0");
++}
++
+ /* logic from SDL2's SDL_ShouldIgnoreGameController */
+ BOOL is_sdl_ignored_device(WORD vid, WORD pid)
+ {
+@@ -936,7 +944,11 @@
+     char needle[16];
+ 
+     if (vid == 0x056a) return TRUE; /* all Wacom devices */
+-    if (vid == 0x28de && pid == 0x11ff) return TRUE; /* Steam Input virtual controller, handled with evdev */
++    /* UTDeck: Steam Input's virtual controller comes through SDL, as on UTDeck's other Wine base
++     * (Hangover's, patch 0029), not through evdev: the same device then has the same identity on both
++     * bases (SDL gives it the real controller's serial), so a game's controller setup, kept per
++     * device, carries over (Need for Speed Most Wanted asked to set up "that controller" again). */
++    if (vid == 0x28de && pid == 0x11ff) return !is_steam_virtual_gamepad_allowed();
+ 
+     sprintf(needle, "0x%04x/0x%04x", vid, pid);
+     if (whitelist) return strcasestr(whitelist, needle) == NULL;
+diff --git a/dlls/winebus.sys/bus_udev.c b/dlls/winebus.sys/bus_udev.c
+--- a/dlls/winebus.sys/bus_udev.c
++++ b/dlls/winebus.sys/bus_udev.c
+@@ -1740,7 +1740,10 @@
+         return;
+     }
+ 
+-    if (desc.vid == 0x28de && desc.pid == 0x11ff && !strcmp(subsystem, "input"))
++    /* UTDeck: Steam's virtual controller through evdev only when SDL is off; otherwise SDL takes it
++     * (bus_sdl.c) and it is left to SDL below with the other evdev devices. */
++    if (desc.vid == 0x28de && desc.pid == 0x11ff && !strcmp(subsystem, "input") && options->disable_sdl &&
++        !is_sdl_ignored_device(desc.vid, desc.pid))
+     {
+         TRACE("evdev %s: detected steam input virtual controller\n", debugstr_a(devnode));
+         desc.is_gamepad = TRUE;

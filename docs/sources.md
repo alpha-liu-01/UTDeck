@@ -106,6 +106,9 @@ Added 2026-11-17 for UTDeck (`docs/ut-deck/feasibility-and-roadmap.md`).
 | [UBports: generic GKI kernel](https://gitlab.com/ubports/porting/community-ports/android12/generic/kernel-android-common) | `heads: .*halium.*` | The kernel a GKI port builds from: `android14-6.1-halium` for the Ace 5, `android15-6.6-halium` for the Nothing Phone (3). |
 | [Pixel 6a Ubuntu Touch port (bluejay)](https://github.com/logicalangel/ubuntu-touch-bluejay) | `releases; commits` | The closest working example: Halium 16 on a stock Android 16 vendor with the generic `android14-6.1-halium` kernel. |
 | [Banners-Turnip](https://github.com/The412Banner/Banners-Turnip) | `releases` | Experimental Turnip builds for Adreno 8xx (the Nothing Phone (3)'s Adreno 825), until upstream Mesa supports it. |
+| [NTSync for a GKI 6.1 handheld](https://github.com/The412Banner/ntsync-ayaneo-pocket-fit-g3gen3) | `commits` | The `ntsync` driver backported to an Android 14 GKI 6.1 kernel on a Snapdragon handheld: the reference for the port's P5 module and its test script. |
+| [Linux: the ntsync driver](https://github.com/torvalds/linux) | `commits: drivers/misc/ntsync.c` | Upstream fixes to the driver the port's module carries (UTDeck stage 6.4, port item P5). |
+| [NTSync for Android 5.10 (FlopKernel)](https://github.com/FlopKernel-Series/flop_s5e8825_kernel) | `commits: drivers/misc/ntsync.c` | The nearest backport to an older kernel (5.10, built in): the reference for a stone (5.4) module. |
 
 Not followed automatically: single articles, issue threads and mailing list patches (for example
 the upstream USB gadget fix, merged for Linux 7.0-rc4). They are listed where they are used, in

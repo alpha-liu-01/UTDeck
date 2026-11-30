@@ -40,3 +40,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libxss-dev:arm64 libxtst-dev:arm64 libxfixes-dev:arm64 libdecor-0-dev:arm64 \
       libdrm-dev:arm64 libgbm-dev:arm64 libegl-dev:arm64 libgles-dev:arm64 \
  && rm -rf /var/lib/apt/lists/*
+COPY include/linux/ntsync.h /usr/aarch64-linux-gnu/include/linux/ntsync.h
+RUN echo "006437ee52a3e04f921df77081eb5c21c44c71f598b10ac534c6ef9e78296262  /usr/aarch64-linux-gnu/include/linux/ntsync.h" \
+      | sha256sum -c -

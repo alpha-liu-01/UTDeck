@@ -57,9 +57,65 @@ limiter and phase search already adapt to whatever the latency is.
 
 ## P5. NTSync
 
-Item 21, as planned there: the module built outside the kernel tree, `/dev/ntsync` for phablet by a udev
-rule. UTDeck's stage 6.4 builds both runtimes with `linux/ntsync.h`, so they use it by themselves, and
-measures it.
+Item 21. Updated 2026-11-29, when UTDeck's stage 6.4 measured fsync on Proton's base: on Need for Speed
+Most Wanted (32-bit, the most wineserver load of 6.1's games) fsync took wineserver from 21-26 % of a
+core to 1 % and the game from 38-39 to 60 fps on a cool phone. NTSync does the same work in the kernel,
+with Windows' own rules, and both UTDeck bases can use it, so the maintainer chose to try it next and
+compare it with fsync. *NTSync* = the kernel driver behind `/dev/ntsync` (Linux 6.14) that implements
+Windows' events, mutexes and semaphores, so a Wine program waits on them without asking wineserver.
+
+### What the port does
+
+1. **The driver source.** Upstream's `drivers/misc/ntsync.c` and `include/uapi/linux/ntsync.h` from
+   v6.18 (identical to v6.17), plus upstream fix `61611481f7b5` ("ntsync: reject wait ioctls with zero
+   owner", four lines). Not needed on this kernel:
+   - the timer change of the existing GKI backport below: this Halium kernel exports
+     `schedule_hrtimeout_range_clock()` (`out/kernel/Module.symvers`), which stock GKI trims away;
+   - upstream fix `180a232ea780` (time namespaces): it calls `do_timens_ktime_to_host()`, which this
+     kernel does not export, and nothing on the phone runs Wine in a time namespace;
+   - the later upstream changes (`kzalloc_obj`, `FD_PREPARE`): new kernel APIs only, no behaviour.
+   The driver uses no scoped locking (`guard()`), so the hand rewrite item 21 expected is not needed.
+2. **The build.** An external module, the same way as `hci_vhci.ko` (`tools/build-rootfs.sh`: `make
+   -C kernel/sm8650 O=out/kernel M=... modules` with `clang-r563880c`), the `vermagic` checked against
+   `out/kernel/include/config/kernel.release` (`6.1.175-halium-g401c752bf56d`), and signed with the
+   build's own key (`out/kernel/certs/signing_key.pem`, `scripts/sign-file`). The kernel checks
+   signatures but does not require them (`CONFIG_MODULE_SIG=y`, no `MODULE_SIG_FORCE`): unsigned, it
+   still loads but marks the kernel tainted.
+3. **The first load, by hand.** `insmod` after the phone has booted, only with the maintainer's OK at
+   that moment, then: `/dev/ntsync` present as `crw-rw-rw-` (the driver sets mode 0666 itself since
+   upstream `fa2e55811ae2`, so a udev rule is likely unnecessary: check), `dmesg` free of warnings, and
+   the existing backport's `test/ntsync_test.py` passing. Then UTDeck's tests (below).
+4. **Loading at every boot, only once proven.** A systemd unit after the session is up, never in early
+   boot, with a guard: a marker written before `insmod`, removed after 60 s stable; a marker still
+   there at the next boot means the last load crashed the phone, so that boot skips the module and
+   switches it off. Why: the GKI backport below first loaded its module at boot and left its device in
+   a boot loop that ended in a factory reset; its fixed version loads 15 s after boot with this guard.
+5. **What UTDeck needs from the port:** only `/dev/ntsync`, readable and writable by phablet, and the
+   module named `ntsync` (UTDeck's logs read `/sys/module/ntsync`). No D-Bus interface.
+
+Risk: a bug in the driver is a kernel crash (the phone reboots), not damage; it touches no hardware
+value. Until it has run games for a while, it stays loaded by hand.
+
+### Existing backports (searched 2026-11-29)
+
+- [The412Banner/ntsync-ayaneo-pocket-fit-g3gen3](https://github.com/The412Banner/ntsync-ayaneo-pocket-fit-g3gen3)
+  (GPL-2.0, 2026-10): upstream 6.17 for a Snapdragon G3 Gen 3 handheld's stock Android 14 kernel
+  (`6.1.75-android14-11`, GKI), built with clang against `android14-6.1-2024-05_r1`. The closest to
+  this port: the same kernel family and architecture, tested with Proton 11 and a game (DiRT Showdown),
+  with a test script. Its only change to upstream is the timer replacement, not needed here.
+- [ActiumDev/debian-ntsync-dkms](https://github.com/ActiumDev/debian-ntsync-dkms) (GPL-2.0, 2025-03):
+  upstream 6.14 as a DKMS package for Debian Bookworm (Linux 6.1, x86). Older driver, a desktop kernel.
+- The AUR's `ntsync-dkms`: users report build failures on kernels before about 6.12.
+
+### What UTDeck does (its stage 6.4)
+
+- Proton's base already uses `/dev/ntsync` (its own copy of the header) and prefers it over fsync;
+  `PROTON_NO_NTSYNC=1` turns it off. Hangover's base is rebuilt with `linux/ntsync.h` (the same v6.18
+  header) and gets the same switch through a small Wine patch, as upstream Wine has none.
+- `game-run.sh`: a per-game `UTDECK_NTSYNC=0` (ARMDeck saw NTSync hang Subnautica) and a log line naming
+  the synchronization in use.
+- Measured with `syncbench` and `wineserver-cost.sh` on NFSMW against fsync (stage 6.4's numbers), then
+  on other games before NTSync is a default.
 
 ## P6. Q-Sync's frame-driven mode for power
 
