@@ -296,10 +296,101 @@ From stage 3's leftovers for a game round ([stage3-roadmap.md](stage3-roadmap.md
 - The Ys IX crash: parked 2026-12-01 ([lessons-learned.md](../lessons-learned.md): Galaxy's network
   thread after `GetQueuedCompletionStatus`; the next tests written there).
 - Lomiri's crashes: the flashing fixed in the ports (S1); other crashes watched (a core dump armed on stone).
-- **To do, in the round**: shader stutter in new areas (K8), DirectShow's window renderer (K10, needs a
-  game with movies), `-force-d3d12` for Unity games (needs a second Unity game), Goat Simulator's level
-  load, a long pause (an hour in a pocket) and Steam's view of it, and Lomiri's fullscreen state with the
-  phone upright on Proton's base.
+- **To do, in the round**: DirectShow's window renderer (K10, needs a game with movies), and
+  `-force-d3d12` for Unity games (needs a second Unity game).
+- **Shader stutter in new areas (K8, from stage 3.4 item 9): not an item on this phone (2026-12-01),
+  watched instead.** Stage 3.4 saw stalls of 150-700 ms in Celceta's new areas on stone, with Mesa's
+  shader cache at 32 MB and DXVK's own state cache. Since then (read from this phone, no new run):
+  - DXVK uses the graphics pipeline library (`graphicsPipelineLibrary : 1` in the game's log): the
+    shaders are built while a game loads, and a missing whole pipeline is linked from the parts at
+    once, instead of stopping a frame to compile it.
+  - Steam gives each game its own Mesa shader cache that persists across starts
+    (`steamapps/shadercache/<appid>/mesa_shader_cache_sf`: Stray 38 MB, Tales of Arise 16 MB, Need
+    for Speed 13 MB, 150 MB for all), far under Mesa's limit, so nothing is thrown out.
+  - The frame logs of the runs since 11-30 show no pattern of shader stalls: the hitches (a frame over
+    twice the median) run 1-7 a minute also in runs at the same, long-cached place (Stray's usual
+    spot, warm cache: 0.9-6 a minute, its 0.1 % longest frames 55-200 ms), so most of them are not
+    first-time shaders. The longest frames (650-1200 ms) fall in the first minute (loading, the first
+    scene) or at the quit (checked in a Stray, a Tales of Arise and a Ys IX run); in play
+    a few of 200-500 ms remain early on (Stray: three of about 230 ms at 81-85 s), which could still be
+    first-time shaders and are what the test below would show.
+  NTSync has no bearing on this (it changes Wine's waits, not shader building). Steam's own shader
+  pre-caching (fossilize) stays off: there are no prebuilt caches for this GPU, and replaying them
+  would cost CPU in the background. If the maintainer notices a stall in a new area, the test is then
+  cheap: the same walk with that game's cache folder moved aside, then again with it warm, comparing
+  the worst frames and the DXVK shader threads' CPU.
+- **Lomiri's fullscreen state upright on Proton's base (2026-12-01): no longer a case for UTDeck's games.**
+  Need for Speed: Most Wanted switched to Proton 11 in its settings, started from UTDeck with the phone
+  upright: the menu came up landscape, fullscreen, no top bar, no wallpaper, the 16:9 picture fitted with
+  black bars at the screen's short ends (fill, Proton's 0022), screenshot taken. The window never goes
+  portrait: UTDeck's app is landscape-only (`X-Lomiri-Supported-Orientations=landscape` in its desktop
+  file, so Lomiri turns everything to one landscape direction, the phone's top to the right) and Wine
+  0020 keeps its windows landscape; and 0017/0018, ported to Proton's base in stage 4.1, ask for the
+  fullscreen state again if Lomiri takes it away. Stage 3.3's dropped state only concerns programs
+  started outside UTDeck, which follow the phone into portrait. Noted for later, not a fault: the app
+  allows one landscape direction only (`landscape`); allowing the other one too
+  (`invertedlandscape`) would let a player hold the phone either way round, to check with the
+  rotation patch (0003) when it is taken up.
+- **The long pause (2026-12-01): passed.** Tales of Arise (the default base, Wine 11.16, defaults, 45 fps limit), locked
+  and unplugged at 11:20:36, unlocked at 12:46:04 (85 minutes). The maintainer: everything came back
+  (picture, sound, controller). From the game's log, the sampler and Steam's logs (the extra watchers were
+  lost at the unplug, see [lessons-learned.md](../lessons-learned.md)):
+  - The pause helper froze the game at the lock and woke it at the unlock, nothing in between. The game's
+    memory stayed in RAM the whole time (2287 MB, nothing pushed to swap).
+  - The whole phone while locked and awake: 3-5 % of all CPUs (about a third of one core), the GPU idle.
+    Power 0.3-0.45 W while awake; about 0.33 Wh in all for the awake part, so roughly 1.5 % of the
+    6415 mAh battery for the 85 minutes (the asleep part is not measured, but small).
+  - **The phone stayed awake for the first 10 minutes** and began to suspend only at 11:30:34, one second
+    after the PS4 controller turned itself off (Steam: "Controller 0 disconnected" at 11:30:33). A
+    Bluetooth controller that is on keeps sending reports, and each one keeps the phone up. After that it
+    slept about half the time (1019 suspends: 2544 s asleep of 5128 s), woken mostly by the battery's fuel
+    gauge (`gauge`, 935 wakeups; Wi-Fi 276, the modem's links `qrtr` and `IPA` about 300): the vendor
+    kernel's, not ours.
+  - Steam's view: nothing about the game. No exit, no timeout; the connection log has one routine line,
+    and the controller came back at 12:46:01 with the game's own layout.
+  - **After the unlock, 34 s stuck (known, clears by itself).** The maintainer: the picture was there but
+    still; fill did not cover the screen (the wallpaper and blank areas at the bottom and on the right, as
+    if the window were shown at its own size); MangoHud showed an unusually large frame time (the frame
+    across the freeze, 2583 s long, so expected); the controller (turned on again by hand) and everything
+    else got no answer; then everything became normal. The logs: the swapchain was recreated
+    (`VK_SUBOPTIMAL_KHR`, the game's size 1576x720 unchanged); about 24 frames were presented right after
+    the wake, then 2 in 33 s, then a steady 45 fps from 12:46:38; in between about 3 cores busy and the GPU
+    idle; the keep-awake helper saw the focus flip four times in the first 8 s.
+  - **Two short locks to compare (13:04-13:14, a new start of the game, on the cable so the phone stayed
+    awake, a per-thread view running).** 3 minutes locked: about 0.5 s still after the unlock (18 frames in
+    the first second, then 45 fps). 6.3 minutes locked: about 1.1 s (3 frames in 1.2 s, then 45 fps). The
+    maintainer: both froze for about a second, then normal. The threads at the wake: the game's main thread
+    and render thread start at once (33-80 % of a core in the first 2 s), nothing busy for long. So the
+    still time grows with the time locked (about 0.3 % of it here); after 85 minutes, with the phone
+    suspending about 1000 times in between, it reached 33 s, more than that share would give. The game
+    recovers by itself every time, so it is noted as known behaviour, not fixed: a pocket hour costs up to
+    half a minute of a still picture after the unlock. To look at again if a game does not recover.
+  - While locked, the game's scope used about 3.4 % of one core in all: Wine's device service
+    (`winedevice.exe`, the drivers' host, kept running by the pause helper as Wine's services are) 2.8 %,
+    Wine's server 0.3 %, the sampler 0.2 %. Small; a lead for later (what the device service polls while
+    the game is frozen).
+  - The controller: Steam's log has "Controller device closed after hid_read failure", no power-off
+    request of its own, so the PS4 controller turns itself off when idle (about 10 minutes). The cost is
+    bounded (about 0.07 Wh of a fully awake phone), so no fix. The fuel gauge's wakeups are the vendor
+    kernel's.
+- Goat Simulator's level load: not an issue any more (the maintainer, 2026-12-01): it starts and plays, on
+  stone too, with FEX for its 32-bit code (6.5's default).
+- Movies (2026-12-01): Tales of Arise's opening movie plays fine (the maintainer), and the game uses no
+  DirectShow: `Tales of Arise.exe` imports neither DirectShow (`quartz.dll`, named nowhere in it) nor
+  Media Foundation; it carries CRI Mana (CRIWARE's Sofdec 2 player, with its own decoding thread,
+  `CriManaDecodeThread`) for its 78 `.usm` movies, and Unreal's Media Foundation player (`WmfMedia`, which
+  loads `mfplat.dll` only when used). Read during the opening movie (the game running, read-only): Wine's
+  Media Foundation was loaded (`mf.dll`, `mfplat.dll`, `mfplay.dll`, `mfreadwrite.dll`) but no video decoder
+  of Wine's (no GStreamer or FFmpeg backend, and the runtime is built without FFmpeg), so it decoded
+  nothing; the busiest thread was an unnamed one at 39 % of a core (the main thread 28 %, the render thread
+  23 %), while Unreal's media threads carry names (`FMediaTicker`, `FImgMediaScheduler`). Most likely CRI
+  Mana decoding in the game's own code, in a thread whose name Wine does not pass on. So the movie needs
+  nothing of Wine's media code. A game that plays its movies through DirectShow is still to be found for
+  K10, and one through Media Foundation would need a decoder backend in the runtime (to check when one
+  turns up).
+- **Later, with wiliwili** (the maintainer): whether its video uses the phone's hardware decoders (H.264,
+  H.265, AV1) or decodes on the CPU, in each of its builds (stage 7 of the general roadmap runs all four).
+  Read from what it loads and from the CPU time of its decoding threads while a video plays.
 - Smaller prefixes (K5) and Steam's install script at every start (K4): still parked (Wine changes first).
 
 From 5.4 (other losses, [stage5-roadmap.md](stage5-roadmap.md)):
@@ -313,8 +404,26 @@ From 5.4 (other losses, [stage5-roadmap.md](stage5-roadmap.md)):
   about 8 GB freed (82 to 90 GB free); kept the default base's 20261129.8 (in use) and .7, Proton's
   20261129.2 (in use) and 20261129. The app's setup gets the new script with its next build
   (`home-files.sh` carries it).
-- **To do: runtime updates from the app**: not built; a new runtime still comes through
-  `runtime-push.sh` or `get-runtime.sh` by hand.
+- **Runtime updates from the app: done (2026-12-01, app 0.3.72).** The maintainer's choice: new runtimes
+  reach phones with app updates (a new click carries a new `runtimes.list`), so a runtime always comes
+  with the scripts it was tested with; the app does not look on GitHub by itself. Settings has a **Wine**
+  section: each base on the phone with its version (where `wine/runtime` or `wine/runtime-proton`
+  points), and **Update** when the list names a newer one (`GameSettings::runtimes()`: the versions'
+  numbers compared in order, so a hand-built runtime newer than the list's, as on the Ace 5, is not
+  offered an older one). The button runs `get-runtime.sh KIND`, as the Proton download already did
+  (one download at a time, shared with it): download, checksum, install, then the keep-one-older prune.
+  The game settings page shows a download's result only when it is Proton's.
+  Tested on the Ace 5 (the maintainer's OK, no game running): runtime `11.16-20261201` (20261129.8 with
+  MangoHud patch 0006 built in, only the overlay part rebuilt, `PARTS=overlay`, 232 MB, SHA-256
+  `487e762e...403371ff`) served from the phone itself (`python3 -m http.server` on 127.0.0.1, under the
+  user's systemd) and named by a test line in the phone's copy of the list, added after the app's
+  start-up file refresh. The page offered "update available: 11.16-20261201"; one tap: downloaded at
+  14:23:17, installed by 14:23:30; "The default Wine base is now 11.16-20261201." (screenshot);
+  `wine/runtime` points at it, 20261129.8 kept for going back, 20261129.7 removed, the download folder
+  emptied, Proton's base untouched and offered nothing. Test file, server and test line removed
+  afterwards (the list back as the click's). Games use it from their next start (`utdeck-compat`
+  updates a prefix to a new runtime then). Left to the maintainer: a GitHub release of `11.16-20261201`
+  and the repository's `runtimes.list` pointing at it, so the next click offers it to other phones.
 - Steam's downloads UTDeck does not use: looked at 2026-12-01 and **kept** (the maintainer). Steam Linux
   Runtime 1.0 (223 MB), 2.0 (677 MB) and Steam's FEX tool (25 MB) came on 2026-11-28 for Aperture Desk
   Job, which Steam installed as its Linux build (`linuxsteamrt64`; Steam's compatibility log: "AppID
@@ -525,7 +634,9 @@ from a fresh install.
 - 2026-12-01: the overlay's battery line (F11's battery part): MangoHud patch 0006, the phone's own
   percentage (it showed 0 % on the Ace 5) and the phone's whole power, the sampler's `power_mW`, on a
   charger too. Checked with Stray: 100 %, 6.1-6.7 W against the sampler's 6.0-6.7 W. On the Ace 5 as a
-  test layer in runtime 11.16-20261129.8; it ships with the next runtime build.
+  test layer in runtime 11.16-20261129.8; it ships with the next runtime build. Built into runtime
+  `11.16-20261201` the same day (the same library, checksum for checksum), installed on the Ace 5
+  through the app's new update button (6.8, runtime updates from the app).
 - 2026-12-01: 6.6 and 6.8 reviewed (above): 6.6's step 3 settled by 6.9, step 2 proposed dropped (the
   game's threads already stay off the A520s), step 1 left with one measuring run; 6.8's items sorted into
   done, parked and to do, with a proposed order.

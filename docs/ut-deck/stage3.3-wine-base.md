@@ -691,6 +691,8 @@ watching): Ys IX on Proton's base, fullscreen 1600x720, the setting that showed 
 in step 4, at 30-31 fps on its first screens. The maintainer: the picture shows correctly, fills
 the screen with no top bar, the colours are right, nothing is see-through. So sideways, Lomiri
 does give Proton's fullscreen window the whole screen; the dropped state seen upright stays open.
+(Settled in stage 6.8, 2026-12-01: games started from UTDeck stay landscape, so the upright case does
+not arise for them; see [stage6-roadmap.md](stage6-roadmap.md).)
 
 Fill mode (our 0010, a window smaller than the screen shown over all of it) is not ported: it
 extends our own scaler, which this base does not use. Windowed games on Proton's base stay 1:1 in

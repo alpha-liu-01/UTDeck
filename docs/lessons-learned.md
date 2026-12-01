@@ -2359,3 +2359,41 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   CPU list only reaches the processes it starts later, and the game already ran in its own scope. Lesson:
   an exclusion "to be safe" needs a reason that holds; and a step about a running game is tested with a
   game running, the first run's log lines read at once (they showed it within seconds).
+- **Unplugging the phone killed the watchers (stage 6.8, 2026-12-01).** For the long pause test,
+  `kmsg-watch.sh` and `group-cpu.py` were started from adb's shell with `setsid ... &`, then the phone was
+  unplugged and locked; both stopped within seconds of the unplug, so the hour had no kernel log and no
+  per-group CPU figures. What adb starts lives in adbd's own systemd group (`/system.slice/adbd.service`,
+  `KillMode=control-group`), and when the cable comes out systemd stops that whole group: `setsid` and
+  `nohup` only cut the terminal, not the group. `game-run.sh`'s sampler survived because the game runs in
+  the user's systemd (its own scope). Fixed: watchers that must outlive the cable are started with
+  `systemd-run --user --collect -u <name>` (from adb with `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`
+  set); checked on the phone, the process lands in `user@32011.service/app.slice`. Both tools' usage lines
+  now say so. Lesson: before a test that pulls the cable, check where the watchers live (`/proc/PID/cgroup`),
+  not only that they run.
+- **A game stuck for 34 s after an hour-long freeze (stage 6.8, 2026-12-01, known, clears by itself).** Short locks (stage
+  3.6, under a minute) came back at once, so the long one was the first to show it: Tales of Arise, woken
+  after 85 minutes locked, showed a still picture for 34 s, not fitted to the screen (wallpaper at the
+  bottom and on the right), and answered neither the controller nor touch, while about 3 cores were busy
+  and the GPU idle; then it was normal. Not yet known why; the first guess is the game's main thread
+  catching up the time that passed while it was frozen, too busy to draw or to read its window's
+  messages. Lesson: a pause is tested at the length it will really have (a pocket, an hour), not only at
+  the length that is quick to test; and the watchers of such a test must survive the unplug (the entry
+  above). Followed up the same day with locks of 3 and 6.3 minutes: still for about 0.5 s and 1.1 s, the
+  main and render threads starting at once, so the still time grows with the time locked and the game
+  always recovers; kept as known behaviour. And a number on the overlay is read with its label: the
+  "large number" was the frame time of the frame across the freeze, which is what it should show.
+- **The screenshot tool knew only stone's screen (stage 6.8, 2026-12-01).** `screenshot.sh` read the
+  capture as 1080x2400, stone's panel; the OnePlus Ace 5's is 1264x2780 (14,055,680 bytes of RGBA), so its
+  pictures would have come out garbled. Found before use, from the capture's size. Fixed: the size comes
+  from the kernel's list of the panel's modes (`/sys/class/drm/card*-DSI-*/modes`), stone's size if none is
+  found. Lesson: a tool written on one phone is checked for that phone's numbers (screen size, cores,
+  scales) before its first use on the next; the same family as the battery scale above.
+- **A read of `/sys/power/wakeup_count` waited forever (stage 6.8, 2026-12-01).** One adb command read
+  the suspend statistics in a loop and then `/sys/power/wakeup_count`; it hung until the 120 s limit, and
+  the phone-side shell stayed blocked for over an hour (found later in a process list, stopped by its
+  pid). The kernel holds a read of that file while a wakeup event is being handled, which on a phone
+  woken by its fuel gauge every few seconds can be for a long time. The suspend counts in
+  `/sys/power/suspend_stats/` and each wakeup source's `wakeup_count` under `/sys/class/wakeup/` answer
+  at once and were enough. Lesson: a kernel file that is a synchronisation point, as `wakeup_count`
+  is for suspend, is not read in a quick look; and a command stopped on the PC's side
+  can live on on the phone, so check for it afterwards.

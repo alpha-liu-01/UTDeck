@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """group-cpu.py [STEP] -- what takes the CPU while a game runs, by group (stage 6.6 step 1, 6.8's sampler cost).
 
-Read-only, on the phone, started before the game (python3 -I group-cpu.py 60 &): waits for the game's own
-cgroup (systemd scope utdeck-game-*, from utdeck-compat), then every STEP seconds (default 60) writes one
+Read-only, on the phone, started before the game through the user's systemd (systemd-run --user --collect
+-u utdeck-watch-groups python3 -I /full/path/group-cpu.py 60 (a unit starts in the home folder), with XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS set
+when started from adb), not from adb's shell: what adb starts lives in adbd.service, and systemd stops that
+whole group when the USB cable comes out (a test with the phone unplugged lost its watchers). Waits for the
+game's own cgroup (systemd scope utdeck-game-*, from utdeck-compat), then every STEP seconds (default 60) writes one
 block to /tmp/utdeck-69/groups-<time>.log, in % of one core (100 = one core busy for the whole step):
 - the whole phone's busy time (/proc/stat, all CPUs);
 - each group's CPU time from its cgroup's cpu.stat: the game's scope split into Wine (the game) and

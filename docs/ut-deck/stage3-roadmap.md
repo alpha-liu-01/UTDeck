@@ -276,6 +276,8 @@ comparing.
 - Battery drain, and 30 minutes of the heavier games (3.5); a long freeze (an hour in a pocket) and
   Steam's view of it (3.6).
 - Proton's base: fill mode (0010 not ported); Lomiri drops its window's fullscreen state upright (3.3).
+  Both settled later: fill ported (Proton's 0022, stage 4.10); the upright case does not arise for games
+  started from UTDeck, which stay landscape (stage 6.8, 2026-12-01, [stage6-roadmap.md](stage6-roadmap.md)).
 - Smaller prefixes (K5, 3.4 item 5: Wine writes through links, two Wine changes needed first);
   Steam runs the install script at every start (K4, about 3 s).
 - Lomiri: it crashed once with a stream of `wl_subsurface` requests it does not implement (3.3) and

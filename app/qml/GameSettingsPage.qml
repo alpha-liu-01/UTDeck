@@ -213,10 +213,12 @@ Page {
 
             Label {
                 width: parent.width
-                visible: runtimeSelector.selectedIndex === 1 && (!gameSettings.protonInstalled() || gameSettings.downloadResult !== "")
+                // Stage 6.8: the same download also updates the default base (Settings); only Proton's shows here.
+                readonly property bool protonResult: gameSettings.downloadKind === "proton" && gameSettings.downloadResult !== ""
+                visible: runtimeSelector.selectedIndex === 1 && (!gameSettings.protonInstalled() || protonResult)
                 wrapMode: Text.Wrap
-                text: gameSettings.downloadResult !== "" ? gameSettings.downloadResult
-                      : gameSettings.downloading ? i18n.tr("Downloading (about 1.1 GB once unpacked)...")
+                text: protonResult ? gameSettings.downloadResult
+                      : gameSettings.downloading && gameSettings.downloadKind === "proton" ? i18n.tr("Downloading (about 1.1 GB once unpacked)...")
                       : i18n.tr("Proton 11 is not on this phone yet: download it before the game's next start (about 1.1 GB once unpacked).")
             }
 

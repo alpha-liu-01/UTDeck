@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QProcess>
 #include <QString>
+#include <QVariantList>
 #include <QVariantMap>
 
 // Stage 4.6: one game's settings, Steam's or the user's own, as its utdeck-env file holds them
@@ -27,7 +28,12 @@
 // stay where they were, a setting's line is replaced in place (or dropped at its default), and the
 // advanced lines follow at the end. Written to a new file renamed over the old one.
 //
-// Also Proton's Wine base (installed or not, its download through get-runtime.sh), and the game's last
+// Also the Wine bases (stage 6.8, runtime updates from the app): runtimes lists each base with its
+// installed version (where wine/runtime or wine/runtime-proton points) and the version runtimes.list
+// names (the list comes with each app update, home-files.sh); update is true when the list's is newer.
+// updateRuntime(kind) downloads and installs the list's version through get-runtime.sh, which checks
+// its checksum and keeps the one it replaces for going back; downloadProton() is the same for
+// "proton" (a game's settings page, when Proton's base is chosen and missing). And the game's last
 // run: its log's summary and last lines, with Steam's utdeck-compat.log for a Steam game (long numbers
 // masked: Steam's logs can hold the account's).
 class GameSettings : public QObject
@@ -35,12 +41,19 @@ class GameSettings : public QObject
   Q_OBJECT
   Q_PROPERTY(bool downloading READ downloading NOTIFY downloadChanged)
   Q_PROPERTY(QString downloadResult READ downloadResult NOTIFY downloadChanged)
+  Q_PROPERTY(QString downloadKind READ downloadKind NOTIFY downloadChanged)
+  Q_PROPERTY(QVariantList runtimes READ runtimes NOTIFY downloadChanged)
 
 public:
   explicit GameSettings(QObject* parent = nullptr);
 
   bool downloading() const { return m_download.state() != QProcess::NotRunning; }
   QString downloadResult() const { return m_download_result; }
+  // "default" or "proton": the base the running or last download is for.
+  QString downloadKind() const { return m_download_kind; }
+  // [{kind, name, installed, listed, update}], the default base first; installed is "" for a base not
+  // on the phone, listed "" for one the list does not name.
+  QVariantList runtimes() const;
 
   Q_INVOKABLE QVariantMap load(const QString& app_id) const;
   Q_INVOKABLE bool save(const QString& app_id, const QVariantMap& settings);
@@ -65,6 +78,7 @@ public:
   Q_INVOKABLE QStringList resolutionChoices() const;
   Q_INVOKABLE bool protonInstalled() const;
   Q_INVOKABLE void downloadProton();
+  Q_INVOKABLE void updateRuntime(const QString& kind);
   // The last run's log: {summary, log (its last lines), compat (Steam's utdeck-compat.log, last lines),
   // file}; empty strings when the game has not run.
   Q_INVOKABLE QVariantMap lastRun(const QString& app_id) const;
@@ -77,4 +91,5 @@ private:
 
   QProcess m_download;
   QString m_download_result;
+  QString m_download_kind;
 };

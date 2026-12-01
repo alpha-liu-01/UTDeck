@@ -191,8 +191,13 @@ plan:
    it to a file named by an environment variable (for example `UTDECK_FOCUS_FILE`), and
    `utdeck-pause.py` can freeze on "not in front" as on "locked". The app switcher's card then shows
    a still picture instead of a running one.
-2. **A long freeze** (an hour in a pocket) and Steam's view of a frozen game: to check.
-3. **Games whose clock jumps on waking** (physics, timers): none seen in the two games.
+2. **A long freeze** (an hour in a pocket) and Steam's view of a frozen game: checked 2026-12-01 in stage
+   6.8 (Tales of Arise, 85 minutes locked and unplugged): it came back fine and Steam noticed nothing;
+   the details in [stage6-roadmap.md](stage6-roadmap.md).
+3. **Games whose clock jumps on waking** (physics, timers): none seen in the two games. Stage 6.8
+   (2026-12-01): Tales of Arise stays still for a moment after the unlock, longer the longer it was locked
+   (about 1 s after 6 minutes, 33 s after 85 minutes), then recovers by itself; see
+   [stage6-roadmap.md](stage6-roadmap.md).
 
 ## 6. "Another app in front": three ways, B tried first
 
@@ -262,8 +267,8 @@ screen nothing.
 **3.6 done.** Proton's runtime with 0015 published (the maintainer's decision) as the
 pre-release [`runtime-proton11.0-20261121`](https://github.com/alpha-liu-01/UTDeck/releases/tag/runtime-proton11.0-20261121),
 tagged on commit 51c3be5 (the patches it is built from); `runtimes.list` points at it, and the
-download was checked against its SHA-256. Still open: a long freeze (an hour in a pocket) and
-Steam's view of it.
+download was checked against its SHA-256. The long freeze (an hour in a pocket) and Steam's view of
+it were checked later, in stage 6.8 (2026-12-01): fine.
 
 ## Events
 

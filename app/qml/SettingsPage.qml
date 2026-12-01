@@ -163,6 +163,75 @@ Page {
                 text: i18n.tr("For a game whose picture is smaller than the screen: Fit makes it as large as possible and keeps its shape, Stretch fills the whole screen, Centered shows it pixel for pixel. From the game's next start, on the default Wine base. A game's own settings page can choose another.")
             }
 
+            // Stage 6.8: the Wine bases, each with its version, and an update when the app's list
+            // (runtimes.list, new with each app update) names a newer one. get-runtime.sh downloads it,
+            // checks it and keeps the version it replaces.
+            Label {
+                text: i18n.tr("Wine")
+                textSize: Label.Large
+            }
+
+            Repeater {
+                model: gameSettings.runtimes
+
+                delegate: Column {
+                    readonly property bool busy: gameSettings.downloading && gameSettings.downloadKind === modelData.kind
+                    readonly property bool done: !gameSettings.downloading && gameSettings.downloadKind === modelData.kind
+                                                 && gameSettings.downloadResult !== ""
+
+                    width: column.width
+                    spacing: units.gu(1)
+                    visible: modelData.installed !== "" || done
+
+                    ListItem {
+                        width: parent.width
+                        height: runtimeLayout.height
+                        divider.visible: false
+
+                        ListItemLayout {
+                            id: runtimeLayout
+
+                            title.text: modelData.name
+                            subtitle.text: modelData.update ? i18n.tr("Version %1, update available: %2").arg(modelData.installed).arg(modelData.listed)
+                                                            : i18n.tr("Version %1").arg(modelData.installed)
+                        }
+                    }
+
+                    Row {
+                        spacing: units.gu(1.5)
+                        visible: modelData.update || busy
+
+                        Button {
+                            text: i18n.tr("Update")
+                            color: theme.palette.normal.positive
+                            enabled: !gameSettings.downloading
+                            onClicked: gameSettings.updateRuntime(modelData.kind)
+                        }
+
+                        ActivityIndicator {
+                            anchors.verticalCenter: parent.verticalCenter
+                            running: busy
+                            visible: running
+                        }
+                    }
+
+                    Label {
+                        width: parent.width
+                        visible: busy || done
+                        wrapMode: Text.Wrap
+                        text: busy ? i18n.tr("Downloading and installing (about 200 MB to download, a few minutes)...")
+                                   : gameSettings.downloadResult
+                    }
+                }
+            }
+
+            Label {
+                width: parent.width
+                wrapMode: Text.Wrap
+                color: theme.palette.normal.backgroundSecondaryText
+                text: i18n.tr("Games use the new version from their next start. The version it replaces stays on the phone, to go back to if a game no longer works.")
+            }
+
             Label {
                 text: i18n.tr("Steam")
                 textSize: Label.Large

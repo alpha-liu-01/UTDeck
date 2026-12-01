@@ -148,6 +148,51 @@ QString Wine()
   return QDir::homePath() + QStringLiteral("/utdeck-probe/wine");
 }
 
+// A Wine base's link (stage 6.8): wine/runtime for the default base, wine/runtime-proton for Proton's.
+QString RuntimeLink(const QString& kind)
+{
+  return Wine() + (kind == QLatin1String("proton") ? QStringLiteral("/runtime-proton") : QStringLiteral("/runtime"));
+}
+
+// The installed version: the link's target without "runtime-" (11.16-20261129.8, proton11.0-20261129.2).
+QString InstalledRuntime(const QString& kind)
+{
+  QString target = QFileInfo(RuntimeLink(kind)).symLinkTarget();
+  target = QFileInfo(target).fileName();
+  return target.startsWith(QLatin1String("runtime-")) ? target.mid(8) : target;
+}
+
+// The version runtimes.list names for a kind (its "KIND VERSION SHA256 URL" line; the last one wins, as
+// in get-runtime.sh), or "".
+QString ListedRuntime(const QString& kind)
+{
+  QFile file(Wine() + QStringLiteral("/runtimes.list"));
+  QString version;
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    return version;
+  for (const QString& line : QString::fromUtf8(file.readAll()).split(QLatin1Char('\n')))
+  {
+    const QStringList f = line.simplified().split(QLatin1Char(' '));
+    if (f.size() >= 4 && f[0] == kind)
+      version = f[1];
+  }
+  return version;
+}
+
+// Whether version a is newer than b: their numbers compared in order (11.16-20261129.8 is 11, 16,
+// 20261129, 8; proton11.0-20261124 is 11, 0, 20261124), a missing number counting as none, so
+// 20261129.2 is newer than 20261129. A hand-built runtime newer than the list's is not "older".
+bool NewerRuntime(const QString& a, const QString& b)
+{
+  static const QRegularExpression number(QStringLiteral("\\d+"));
+  QList<qulonglong> na, nb;
+  for (auto it = number.globalMatch(a); it.hasNext();)
+    na.append(it.next().captured().toULongLong());
+  for (auto it = number.globalMatch(b); it.hasNext();)
+    nb.append(it.next().captured().toULongLong());
+  return std::lexicographical_compare(nb.begin(), nb.end(), na.begin(), na.end());
+}
+
 // game-run.sh's label for a game: steam-<appid> or own-<id>.
 QString Label(const QString& app_id)
 {
@@ -237,9 +282,13 @@ GameSettings::GameSettings(QObject* parent) : QObject(parent)
   connect(&m_download, &QProcess::stateChanged, this, &GameSettings::downloadChanged);
   connect(&m_download, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
     const QStringList out = QString::fromUtf8(m_download.readAll()).trimmed().split(QLatin1Char('\n'));
-    m_download_result = status == QProcess::NormalExit && code == 0 && protonInstalled()
-                            ? tr("Proton 11's Wine base is installed.")
-                            : tr("The download failed: %1").arg(out.isEmpty() ? QString() : out.last().trimmed());
+    const bool proton = m_download_kind == QLatin1String("proton");
+    const bool ok = status == QProcess::NormalExit && code == 0 &&
+                    QFileInfo(RuntimeLink(m_download_kind) + QStringLiteral("/bin/wine")).isExecutable();
+    // get-runtime.sh's last lines are the prune's ("<kind>: in use ..."); the failure is its last line.
+    m_download_result = !ok ? tr("The download failed: %1").arg(out.isEmpty() ? QString() : out.last().trimmed())
+                        : proton ? tr("Proton 11's Wine base is installed (%1).").arg(InstalledRuntime(m_download_kind))
+                                 : tr("The default Wine base is now %1.").arg(InstalledRuntime(m_download_kind));
     emit downloadChanged();
   });
 }
@@ -500,10 +549,36 @@ bool GameSettings::protonInstalled() const
 
 void GameSettings::downloadProton()
 {
-  if (m_download.state() != QProcess::NotRunning)
+  updateRuntime(QStringLiteral("proton"));
+}
+
+QVariantList GameSettings::runtimes() const
+{
+  QVariantList out;
+  for (const QString& kind : {QStringLiteral("default"), QStringLiteral("proton")})
+  {
+    const QString installed =
+        QFileInfo(RuntimeLink(kind) + QStringLiteral("/bin/wine")).isExecutable() ? InstalledRuntime(kind) : QString();
+    const QString listed = ListedRuntime(kind);
+    QVariantMap r;
+    r[QStringLiteral("kind")] = kind;
+    r[QStringLiteral("name")] = kind == QLatin1String("proton") ? tr("Proton 11") : tr("Default (Wine 11.16)");
+    r[QStringLiteral("installed")] = installed;
+    r[QStringLiteral("listed")] = listed;
+    r[QStringLiteral("update")] = !installed.isEmpty() && !listed.isEmpty() && NewerRuntime(listed, installed);
+    out.append(r);
+  }
+  return out;
+}
+
+void GameSettings::updateRuntime(const QString& kind)
+{
+  if (m_download.state() != QProcess::NotRunning ||
+      (kind != QLatin1String("default") && kind != QLatin1String("proton")))
     return;
   m_download_result.clear();
-  m_download.start(QStringLiteral("sh"), {Wine() + QStringLiteral("/get-runtime.sh"), QStringLiteral("proton")});
+  m_download_kind = kind;
+  m_download.start(QStringLiteral("sh"), {Wine() + QStringLiteral("/get-runtime.sh"), kind});
   emit downloadChanged();
 }
 
