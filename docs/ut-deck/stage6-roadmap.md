@@ -428,8 +428,15 @@ From 5.4 (other losses, [stage5-roadmap.md](stage5-roadmap.md)):
   to phones with an older default runtime. Its notes list everything new against the last release,
   `11.16-20261128` (the 20261129 builds were never published): Wine 0028-0032, Mesa 26.3.1 with its
   patches 0000 and 0007, DXVK 3.2 beside 2.7.1, Box64's patch 0002, MangoHud 0005 and 0006. Proton's
-  line still names `proton11.0-20261124`; the Ace 5's Proton base is a newer hand-pushed build
-  (`proton11.0-20261129.2`), not yet released.
+  base followed (the maintainer: "release the latest runtime"): `proton11.0-20261201` is the Ace 5's
+  `proton11.0-20261129.2` with Box64 rebuilt for its patch 0002 (`PARTS=box64`; that patch had come
+  after the build), released as the pre-release
+  [`runtime-proton11.0-20261201`](https://github.com/alpha-liu-01/UTDeck/releases/tag/runtime-proton11.0-20261201)
+  on the same commit, and `runtimes.list`'s `proton` line points at it. New against the last published
+  `proton11.0-20261124`: Wine 0022-0028 (the screen fill, opaque pictures, the controller patches,
+  frame times), DXVK 3.2, Box64's 0002. Its Wine was configured before the build image had NTSync's
+  header, but Proton's Wine carries its own: its runs log "ntsync: up and running." Not yet run on
+  stone or the Nothing Phone (1).
 - Steam's downloads UTDeck does not use: looked at 2026-12-01 and **kept** (the maintainer). Steam Linux
   Runtime 1.0 (223 MB), 2.0 (677 MB) and Steam's FEX tool (25 MB) came on 2026-11-28 for Aperture Desk
   Job, which Steam installed as its Linux build (`linuxsteamrt64`; Steam's compatibility log: "AppID
@@ -443,7 +450,32 @@ From 5.4 (other losses, [stage5-roadmap.md](stage5-roadmap.md)):
   2 s (`sleep`, `date`, and `ps`, which reads every process). Measured in 6.6's run (2026-12-01): 2.0-2.2 %
   of a core during Stray, on the A720s and the X4; the fix is in 6.6's list above, (b).
 - Debug leftovers: the game's Wine log level stays `err+all,fixme-all` (stage 3: no measurable cost).
-  **To check**: our patches' own log lines in a run's log.
+  **Our patches' own log lines: checked 2026-12-01, nothing to remove.** Every print our patches add
+  (Wine on both bases, Mesa, MangoHud, Box64, DXVK) was listed from the patch files: Mesa's, Box64's and
+  DXVK's add none; Wine's are `ERR`s on a failure only (a viewport or fill buffer not created, the
+  scaler not set up), `WARN`s (hidden at this log level), and three one-time lines ("ntsync: up and
+  running." or the server's choice, MangoHud's battery and grid lines); the frame statistics (0007,
+  one line a second) and every frame's time (0031: one number kept in memory per frame, one write a
+  second) go to their own files, which the run's summary and the app's last-run view read. In the logs:
+  Tales of Arise's 13-minute run is 762 lines (37 KB), Need for Speed's 3,387 (152 KB), the largest on
+  the phone 258 KB; what fills them is DXVK's description of the GPU at each Direct3D device the game
+  creates (Need for Speed creates 13) and upstream Wine's notes on optional Wayland features Lomiri
+  lacks (five per Wine process), all at the start; nothing grows with playing time.
+  Found on the way: nothing ever clears old runs. The phone's `wine/games` holds 1,099 files, 27 MB
+  after two weeks of testing (324 logs and as many sensor files, frames and frame-time files, and three
+  small leftovers of each run: its overlay settings `.overlay.conf`, the focus file `.focus` and Wine's
+  `.focus.closed`). A run's name has the time of day but not the date (`<game>-HHMMSS`), so a game
+  started at the same second on another day would write into the old run's files. **Fixed the same day** (the maintainer's OK, `game-run.sh`
+  pushed to the Ace 5 with no game running): each game keeps its newest 20 runs, this one included
+  (`UTDECK_KEEP_RUNS`), the older ones' files removed as a game starts; only names of the run shape
+  count (`LABEL-HHMMSS` or `LABEL-YYYYMMDD-HHMMSS`), so a game whose label begins the same (`own-foo` and
+  `own-foo-bar`) is left alone; new runs carry the date (`steam-740130-20261201-130153`); and the focus
+  file, its `.closed` note and the overlay's settings go when the game ends. Tested on the phone's
+  `mawk` in a stand-in folder (34 runs of one game, 5 of a game with a longer label beginning the same,
+  one unrelated file): 19 newest kept, 9 removed with all their files, the rest untouched. The app's
+  last-run view (newest `<label>-*.log` by time), `frametimes.py`, `measure.sh` and
+  `lifecycle-watch.sh` read runs by time or by path, so the new names need nothing more. The click
+  carries the new script with its next build.
 - Defaults checked game by game: 6.9's recommendations do it for three games; the rest with the round.
 - **To check**: FEX's Linux-side library (`libarm64ecfex.so`: its statistics for the overlay). Its
   control of transparent huge pages needs nothing here: the Ace 5's kernel has them `always`.

@@ -2397,3 +2397,14 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   at once and were enough. Lesson: a kernel file that is a synchronisation point, as `wakeup_count`
   is for suspend, is not read in a quick look; and a command stopped on the PC's side
   can live on on the phone, so check for it afterwards.
+- **Every run's files stayed forever (stage 6.8, 2026-12-01).** Found while checking our patches' log
+  lines: `game-run.sh` writes a log, sensors, frames and frame-time files for each start, plus three small
+  files only needed while the game runs, and nothing ever removed any of them (1,099 files, 27 MB on the
+  Ace 5 in two weeks); a run's name also had the time of day without the date, so a start at the same
+  second on another day would have written into an old run. Fixed: the newest 20 runs per game kept, the
+  small files removed at the end, the date in the name. The first matching rule considered, `<label>-*`,
+  would have caught another of the user's own games whose id begins the same (ids may contain `-`), so
+  the clean-up matches the run name's exact shape, tested with such a pair. Lesson: whatever a tool
+  writes on each use needs its own limit from the start; and a clean-up's file match is tested with the
+  near-miss names, not only the expected ones. (On the way, the old pgrep form once more: a check in the
+  same adb command as `.../game-run.sh` matched that command itself; the check went into its own call.)

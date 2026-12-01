@@ -6,6 +6,7 @@
 # Environment (optional): GAME_OVERRIDES (added to the DLL overrides), GAME_ENV (more variables,
 # "A=1 B=2"), WINEPREFIX (default: the games prefix, wine/prefix-games).
 # Started from a Lomiri desktop file (landscape) or from a shell. Writes into wine/games/:
+#   (<time> is the date and time of the start, 20261201-130153; each game keeps its newest 20 runs)
 #   LABEL-<time>.log      Wine's errors and the game's output
 #   LABEL-<time>.frames   one line per second from win32u (patch 0007): fps, frame times, size
 #   LABEL-<time>.frametimes.<pid>  every frame's time, one file per process that draws (patch 0031,
@@ -111,7 +112,24 @@ export WINEDLLOVERRIDES="d3d11,dxgi,d3d10core,d3d9,d3d8=n;d3d12,d3d12core=n${UTD
 STEAM_X=${DISPLAY:-}   # hidden Steam's Xvfb display, for utdeck-steamfocus.py below
 unset DISPLAY   # Lomiri gives legacy apps Xwayland; Wine must use its Wayland driver
 mkdir -p $W/games
-B=$W/games/$LABEL-$(date +%H%M%S)
+# Old runs (stage 6.8, 2026-12-01): every run leaves its files here (log, sensors, frames, frame times),
+# and nothing removed them (1,099 files on the Ace 5 after two weeks). Each game keeps its newest
+# UTDECK_KEEP_RUNS runs (20), this one included: the older ones go as it starts. A run is named
+# LABEL-<date>-<time> (LABEL-<time> before 2026-12-01), and only names of exactly that shape count, so a
+# game whose label begins the same (own-foo and own-foo-bar) is never touched. The newest by their log's
+# time; the app's last-run view reads the newest.
+UTDECK_KEEP_RUNS=${UTDECK_KEEP_RUNS:-20}
+(cd $W/games && ls -t -- "$LABEL"-*.log 2>/dev/null) | awk -v l="$LABEL-" -v keep="$UTDECK_KEEP_RUNS" '
+    index($0, l) == 1 {
+        r = substr($0, length(l) + 1); d = "[0-9][0-9][0-9][0-9][0-9][0-9]"
+        if ((r ~ ("^" d "\\.log$") || r ~ ("^[0-9][0-9]" d "-" d "\\.log$")) && ++n >= keep)
+            print substr($0, 1, length($0) - 4)
+    }' | while read -r old; do
+    o=$W/games/$old
+    rm -f -- "$o.log" "$o.sensors" "$o.frames" "$o".frametimes.* "$o.overlay.conf" "$o.focus" \
+        "$o.focus.closed" "$o.steam-cores"
+done
+B=$W/games/$LABEL-$(date +%Y%m%d-%H%M%S)
 export UTDECK_FRAMESTATS=$B.frames
 export UTDECK_FRAMETIMES=$B.frametimes
 # Wine (patch 0015) writes the window's keyboard focus here, 1 or 0: "in front or not" for the
@@ -877,4 +895,7 @@ wineserver -k
 if [ "${WINEFSYNC:-0}" = 1 ] && timeout 10 wineserver -w 2> /dev/null; then
     ino=$(stat -c %i "$WINEPREFIX" 2> /dev/null) && rm -f "/dev/shm/wine-$(printf %x "$ino")-fsync"
 fi
+# The run's own small files (stage 6.8): the focus file, its .closed note and the overlay's settings were
+# only needed while the game ran; the log, sensors, frames and frame times stay.
+rm -f "$UTDECK_FOCUS_FILE" "$UTDECK_FOCUS_FILE.closed" "$B.overlay.conf"
 exit $rc

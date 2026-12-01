@@ -2,5 +2,5 @@
 # the app's first-time setup, Proton's on request). One line each:
 # KIND VERSION SHA256 URL. The URL is a release asset of this repository; the checksum is the
 # file's from build-runtime.sh, written here when a release is made.
-proton proton11.0-20261124 9433697e2308469166e1fa7473aa1d2226e1820efd92cd16c91707d5641cf891 https://github.com/alpha-liu-01/UTDeck/releases/download/runtime-proton11.0-20261124/utdeck-runtime-proton11.0-20261124.tar.xz
+proton proton11.0-20261201 cbce08505f922ef5e26fe8e342ae00d60ffeb26239092eb749d1ae388bae3576 https://github.com/alpha-liu-01/UTDeck/releases/download/runtime-proton11.0-20261201/utdeck-runtime-proton11.0-20261201.tar.xz
 default 11.16-20261201 487e762eb5998c35d78d733e11539a34a45758dada4903ac5f067d3d403371ff https://github.com/alpha-liu-01/UTDeck/releases/download/runtime-11.16-20261201/utdeck-runtime-11.16-20261201.tar.xz
