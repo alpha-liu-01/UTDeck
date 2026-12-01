@@ -15,7 +15,8 @@
 # VKD3D-Proton, which Hangover does not ship, and a newer FEX):
 #   wine   Wine with our patches (tools/wine-build/patches), ARM64 Unix side, ARM64EC, ARM64 and
 #          i386 Windows DLLs (--enable-archs=arm64ec,aarch64,i386), stripped
-#   fex    FEX as Windows DLLs: libarm64ecfex.dll (x86-64 code) and libwow64fex.dll (32-bit x86)
+#   fex    FEX as Windows DLLs: libarm64ecfex.dll (x86-64 code) and libwow64fex.dll (32-bit x86), and
+#          their Linux-side helpers libarm64ecfex.so and libwow64fex.so (stage 6.8: FEX's statistics)
 #   box64  Box64 as a Windows DLL: wowbox64.dll (32-bit x86, the faster choice for some programs),
 #          with patches-box64/
 #   dxvk3  DXVK 3.2, upstream (stage 6.3: the default on Adreno 7xx, which has the 8- and 16-bit storage
@@ -294,6 +295,18 @@ if has fex; then
             ninja -C /obj/fex-$1 $2 > /obj/fex-$1.make.log 2>&1 || { tail -30 /obj/fex-$1.make.log >&2; exit 1; }
             $1-strip --strip-unneeded -o /obj/$3 /obj/fex-$1/Bin/$3
         done
+        # FEX'"'"'s Linux-side helper (stage 6.8): libarm64ecfex.so and libwow64fex.so, which FEX'"'"'s DLLs
+        # load through Wine for what Windows has no call for: its statistics file for the overlay
+        # (/dev/shm/fex-<pid>-stats, with FEX_PROFILESTATS=1), huge-page advice and names for its memory
+        # areas. Measured on the Ace 5 with Stray (stage 6.8, 2026-12-01): no measurable cost, with or
+        # without the statistics; in both runtimes, next to the DLLs.
+        cmake -S /src/fex/Source/Windows/UnixLib -B /obj/fex-unixlib -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ > /obj/fex-unixlib.configure.log 2>&1 \
+            || { tail -30 /obj/fex-unixlib.configure.log >&2; exit 1; }
+        ninja -C /obj/fex-unixlib > /obj/fex-unixlib.make.log 2>&1 || { tail -30 /obj/fex-unixlib.make.log >&2; exit 1; }
+        for l in libarm64ecfex.so libwow64fex.so; do
+            aarch64-linux-gnu-strip --strip-unneeded -o /obj/$l /obj/fex-unixlib/$l
+        done
     '
 fi
 
@@ -424,6 +437,7 @@ in_container '
         -o -name "*.sys" -o -name "*.cpl" -o -name "*.ocx" -o -name "*.acm" -o -name "*.ax" -o -name "*.ds" \) \
         -exec llvm-strip --strip-debug {} +
     cp /obj/libarm64ecfex.dll /obj/libwow64fex.dll /obj/wowbox64.dll $R/lib/wine/aarch64-windows/
+    cp /obj/libarm64ecfex.so /obj/libwow64fex.so $R/lib/wine/aarch64-unix/   # the Linux-side helper of FEX (stage 6.8)
     if [ -d /obj/steam-out$WS ]; then
         cp -a /obj/steam-out$WS/aarch64-windows /obj/steam-out$WS/i386-windows /obj/steam-out$WS/aarch64-unix $R/lib/wine/
         aarch64-linux-gnu-strip --strip-unneeded $R/lib/wine/aarch64-unix/lsteamclient.so
@@ -505,7 +519,8 @@ VERSION=${RUNTIME_VERSION:-"$VERSION_BASE-$(date -u +%Y%m%d)"}
     echo "sha256:"
     (cd "$RT" && sha256sum bin/wine bin/wineserver lib/wine/aarch64-unix/ntdll.so lib/wine/aarch64-unix/win32u.so \
         lib/wine/aarch64-unix/winewayland.so lib/wine/aarch64-windows/libarm64ecfex.dll \
-        lib/wine/aarch64-windows/libwow64fex.dll lib/wine/aarch64-windows/wowbox64.dll \
+        lib/wine/aarch64-windows/libwow64fex.dll lib/wine/aarch64-unix/libarm64ecfex.so \
+        lib/wine/aarch64-unix/libwow64fex.so lib/wine/aarch64-windows/wowbox64.dll \
         lib/dxvk/arm64ec/d3d11.dll $(cd "$RT" && ls lib/dxvk3/arm64x/d3d11.dll 2>/dev/null) lib/vkd3d-proton/arm64x/d3d12core.dll \
         $(cd "$RT" && ls lib/gpu/vulkan/*.so lib/gpu/gl/*.so* lib/gpu/loader/*.so* lib/gpu/layers/*.so 2>/dev/null) | sed 's/^/  /')
 } > "$RT/BUILD-INFO"

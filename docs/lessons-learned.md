@@ -2408,3 +2408,14 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   writes on each use needs its own limit from the start; and a clean-up's file match is tested with the
   near-miss names, not only the expected ones. (On the way, the old pgrep form once more: a check in the
   same adb command as `.../game-run.sh` matched that command itself; the check went into its own call.)
+- **Three small traps while adding FEX's statistics (stage 6.8, 2026-12-01).** (1) MangoHud's
+  `fex_stats` written alone in its settings file showed nothing: a line without a value gets "1", and
+  for this option the value is the list of FEX lines to show, so every line was turned off. Found from
+  the screenshot in the first run with it, then in MangoHud's source; the lines are now named. (2) FEX's
+  statistics files stayed in `/dev/shm` after each game: FEX removes them on a normal exit, and
+  `game-run.sh` ends Wine's processes with `wineserver -k`. Seen because the files were listed during
+  the run and again after it; `game-run.sh` now removes the files of ended processes. (3) A comment with
+  an apostrophe ("FEX's") inside `build-runtime.sh`'s single-quoted container script ended the quote;
+  `sh -n` caught it before any build. Lessons: an option is checked on the screen, not only in the
+  settings file; whatever a helper creates in `/dev/shm` is checked after a forced stop; and `sh -n`
+  after every edit of a script that nests quotes.

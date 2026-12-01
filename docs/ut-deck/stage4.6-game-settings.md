@@ -31,6 +31,9 @@ user's own; the last run's log readable on the phone.
 | Fast x87 maths | `FEX_X87REDUCEDPRECISION=0` | FEX | on (4.5) |
 | Fill the screen with a smaller window | `UTDECK_FILL=0` | Wine (patch 0010) | on |
 | Wine log level, DLL choices, more variables | `WINEDEBUG_GAME`, `GAME_OVERRIDES`, `GAME_ENV` | `game-run.sh` | errors only |
+| FEX's statistics on the overlay (stage 6.8, in the advanced lines) | `UTDECK_FEX_STATS=1` | `game-run.sh` (`FEX_PROFILESTATS=1`, MangoHud's `fex_stats` lines) | off |
+| More of MangoHud's options (stage 6.8, in the advanced lines) | `UTDECK_OVERLAY_EXTRA=option ...` | `game-run.sh` | none |
+| Runs kept per game (stage 6.8) | `UTDECK_KEEP_RUNS=N` | `game-run.sh` | 20 |
 
 Logs: each run writes `wine/games/<label>-<time>.log` (Wine's errors and the game's output), `.frames`
 and `.sensors`; Steam's runs also `compatdata/<appid>/utdeck-compat.log`. The app already reads them for

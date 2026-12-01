@@ -112,6 +112,18 @@ export WINEDLLOVERRIDES="d3d11,dxgi,d3d10core,d3d9,d3d8=n;d3d12,d3d12core=n${UTD
 STEAM_X=${DISPLAY:-}   # hidden Steam's Xvfb display, for utdeck-steamfocus.py below
 unset DISPLAY   # Lomiri gives legacy apps Xwayland; Wine must use its Wayland driver
 mkdir -p $W/games
+# FEX's statistics files (stage 6.8): FEX removes its /dev/shm/fex-<pid>-stats when a process exits
+# normally, but Wine's processes are ended with wineserver -k below, so the files stayed, in RAM, until
+# the phone restarted. Removed here and at the end of the run, for every process that is gone.
+clean_fex_stats() {
+    for f in /dev/shm/fex-*-stats; do
+        [ -O "$f" ] || continue
+        p=${f#/dev/shm/fex-}; p=${p%-stats}
+        case "$p" in *[!0-9]*|'') continue ;; esac
+        [ -d /proc/$p ] || rm -f "$f"
+    done
+}
+clean_fex_stats
 # Old runs (stage 6.8, 2026-12-01): every run leaves its files here (log, sensors, frames, frame times),
 # and nothing removed them (1,099 files on the Ace 5 after two weeks). Each game keeps its newest
 # UTDECK_KEEP_RUNS runs (20), this one included: the older ones go as it starts. A run is named
@@ -371,6 +383,18 @@ if [ "$level" != off ] && command -v busctl > /dev/null; then
         fi ;;
     esac
 fi
+# FEX's statistics (stage 6.8, off by default): UTDECK_FEX_STATS=1 in a game's advanced settings turns on
+# FEX's own counters (FEX_PROFILESTATS=1, written by FEX's Linux-side library to /dev/shm/fex-<pid>-stats)
+# and shows them on the overlay: FEX's version, the code type, unaligned accesses fixed up (SIGBUS),
+# self-modifying code, x87 math in software, the JIT's load and its busiest threads. For a game that is
+# slow under FEX. No measurable cost on the Ace 5 (Stray, 2026-12-01). MangoHud's bare "fex_stats"
+# shows nothing (its value "1" turns every line off), so the lines are named.
+if [ "${UTDECK_FEX_STATS:-0}" = 1 ]; then
+    export FEX_PROFILESTATS=1
+    UTDECK_OVERLAY_EXTRA="${UTDECK_OVERLAY_EXTRA:-} fex_stats=status+apptype+hotthreads+jitload+sigbus+smc+softfloat"
+    if [ "$overlay" = off ]; then echo "fex: statistics on, not shown (the overlay is off)" >> $B.log
+    else echo "fex: statistics on, on the overlay" >> $B.log; fi
+fi
 if [ "$overlay" != off ] || [ "$limit" != off ]; then
     if [ -f $W/runtime/lib/gpu/layers/MangoHud.json ]; then
         pos=${UTDECK_OVERLAY_POSITION:-top-left}
@@ -391,6 +415,9 @@ if [ "$overlay" != off ] || [ "$limit" != off ]; then
             full) printf '%s\n' fps frametime frame_timing cpu_stats cpu_temp cpu_mhz gpu_stats gpu_temp \
                       gpu_core_clock ram battery battery_watt throttling_status ;;
             esac
+            # More of MangoHud's options for this game (stage 6.8, a game's advanced settings), one per
+            # word, e.g. UTDECK_OVERLAY_EXTRA=fex_stats (FEX's statistics, with FEX_PROFILESTATS=1).
+            [ "$overlay" != off ] && for o in ${UTDECK_OVERLAY_EXTRA:-}; do echo "$o"; done
             if [ "$limit" != off ]; then
                 echo "fps_limit=$fps"
                 echo "fps_limit_method=early"
@@ -898,4 +925,5 @@ fi
 # The run's own small files (stage 6.8): the focus file, its .closed note and the overlay's settings were
 # only needed while the game ran; the log, sensors, frames and frame times stay.
 rm -f "$UTDECK_FOCUS_FILE" "$UTDECK_FOCUS_FILE.closed" "$B.overlay.conf"
+timeout 10 wineserver -w 2> /dev/null; clean_fex_stats
 exit $rc

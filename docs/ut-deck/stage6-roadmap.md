@@ -477,8 +477,44 @@ From 5.4 (other losses, [stage5-roadmap.md](stage5-roadmap.md)):
   `lifecycle-watch.sh` read runs by time or by path, so the new names need nothing more. The click
   carries the new script with its next build.
 - Defaults checked game by game: 6.9's recommendations do it for three games; the rest with the round.
-- **To check**: FEX's Linux-side library (`libarm64ecfex.so`: its statistics for the overlay). Its
-  control of transparent huge pages needs nothing here: the Ace 5's kernel has them `always`.
+- **FEX's Linux-side library and its statistics: done (2026-12-01).** FEX's small helper
+  (`libarm64ecfex.so`, `libwow64fex.so`, 207 lines in FEX's `Source/Windows/UnixLib`) gives FEX's DLLs
+  the Linux calls Windows has no word for: the statistics file for the overlay (`/dev/shm/fex-<pid>-stats`,
+  with `FEX_PROFILESTATS=1`), huge-page advice (asked for on its code buffers and allocator, refused on
+  its sparse lookup cache and call-return stacks), names for its memory areas, file mapping (the code
+  cache, off), the Linux pid, and two switches our kernels lack (hardware x86 memory ordering, unaligned
+  atomics). Both bases load it (ours by name, Proton 11 through the DLL's own unix library). Built in
+  the cross container for both kinds (67 KB each, needs only the C and C++ libraries); our MangoHud
+  already had FEX support (`-Dwith_fex=true`, the statistics format 2 as this FEX writes).
+  Measured on the Ace 5, Stray at the usual spot, 30 fps cap, minutes 2.5-5, the maintainer's OK for
+  each step:
+
+  | run | library | statistics | fps | 1 % from | hitches a minute | power | CPU | skin | huge pages |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | A | no | no | 29.8 | 36.9 ms | 3.0 | 6.19 W | 53.2 % | 46.2 °C | 0 MB |
+  | B | yes | no | 29.7 | 37.0 ms | 4.9 | 6.27 W | 52.2 % | 49.1 °C | 4-14 MB |
+  | C | yes | yes | 29.6 | 38.1 ms | 3.9 | 6.38 W | 53.8 % | 50.8 °C | 22 MB |
+
+  No measurable cost: the power climbs with the skin temperature (three runs in a row), the rest is
+  within Stray's run-to-run spread. The huge-page advice barely acts here: the kernel has huge pages
+  `always` but its `defrag` `never` (it never makes room for one; since boot 30,786 requests fell back
+  to normal pages against 23,720 served), so Stray had none without the library and 14-22 MB with it.
+  With the library, the game's memory map names FEX's areas (`FEXAllocator`, `FEXMem_Lookup`,
+  `FEXMem_CallRetStacks` ...). Run D showed the statistics on the overlay (screenshot): FEX's version
+  (`FEX-4f9c1f1e-utdeck`), the code type (`arm64ec`), unaligned accesses fixed up (SIGBUS, 0-4 a
+  second), self-modifying code and software x87 (0), the JIT's load and its busiest threads (flat at a
+  known spot), in MangoHud's small font: a diagnostic. Two faults found on the way and fixed:
+  - MangoHud's bare `fex_stats` line shows nothing: a line without a value gets "1", which MangoHud
+    reads as the list of FEX lines to show, knows none, and turns them all off; the lines are named
+    (`fex_stats=status+apptype+hotthreads+jitload+sigbus+smc+softfloat`).
+  - The statistics files stayed in `/dev/shm` (RAM) after the game: FEX removes its file when a process
+    exits normally, and `game-run.sh` ends Wine with `wineserver -k`; six were left after runs C and D.
+    `game-run.sh` now removes the files of processes that are gone, at a run's start and end.
+  The maintainer's decision: the library goes into both runtimes from the next build
+  (`build-runtime.sh`, next to FEX's DLLs; on the Ace 5 already in `11.16-20261201`); the statistics
+  stay off and a game's advanced lines turn them on with `UTDECK_FEX_STATS=1` (`game-run.sh` sets
+  `FEX_PROFILESTATS=1` and the overlay's lines, and logs it); `UTDECK_OVERLAY_EXTRA` adds any other
+  MangoHud option for one game. `game-run.sh` pushed to the Ace 5; Stray's settings back as they were.
 
 From 5.5 (touch in games):
 - Done: the maintainer (2026-12-01) found touch working since the keyboard and mouse work (4.10's item 2,
