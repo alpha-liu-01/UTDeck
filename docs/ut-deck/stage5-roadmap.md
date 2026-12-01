@@ -176,3 +176,6 @@ sampler's).
 - 2026-11-25 (the maintainer): **stage 5 parked** with 5.4, the rest of 5.5 and the exit run (stone),
   until stage 6 (a stronger phone, [stage6-new-phone.md](stage6-new-phone.md)) ends; measured again
   on the new phone.
+- 2026-12-01 (the maintainer, on the OnePlus Ace 5): **5.5 done**: touch in games works since the
+  keyboard and mouse work (patches 0025-0027); the rest of 5.5 above is not needed. 5.4's other items are
+  reviewed in [stage6-roadmap.md](stage6-roadmap.md) ("6.6 and 6.8 reviewed").

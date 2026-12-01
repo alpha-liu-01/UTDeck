@@ -154,6 +154,10 @@ is only the safety net underneath. What changes:
 - **6.6's step 2 (the game off the small cores) may matter more**: with the A520s capped at 672 MHz a game
   thread landing there runs slower than before (`dxvk-cs` did in an earlier Stray run); checked with
   `thread-load.py` in the next profile run.
+  Checked (2026-12-01): under the recipe the game's threads spent 2-5 % of one core on the A520s in play
+  in Stray (out of about 282 %; 28 % only while loading shaders), 2 % in Tales of Arise, 4 % in Ys IX.
+  The scheduler keeps them off already, so 6.6's step 2 is dropped (the maintainer; stage6-roadmap.md, "6.6 and
+  6.8 reviewed").
 - **The app needs per-game defaults**: today it has only the global `defaults.env`, so step 7 adds a small
   table of each game's measured cap and profile.
 - **One game is not yet "games"**: Tales of Arise (two threads that needed fast cores) and Ys IX are

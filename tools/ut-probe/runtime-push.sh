@@ -5,7 +5,8 @@
 #   tools/ut-probe/runtime-push.sh proton   the second one, on Proton 11's Wine (WINE_FLAVOR=proton)
 #
 # Default: unpacks build/runtime/utdeck-runtime-<version>.tar.xz into wine/runtime-<version>/ on the
-# phone and points wine/runtime at it (older versions stay, for going back); installs env.sh (from
+# phone and points wine/runtime at it (the version it replaces stays, for going back, older ones are
+# removed by get-runtime.sh prune: stage 6.8); installs env.sh (from
 # wine-env.sh), prefix-dlls.sh, get-runtime.sh, game-run.sh, defaults.env (stage 3.4) and game-defaults.env
 # (stage 6.9). Proton's: pushes
 # build/runtime-proton/utdeck-runtime-proton<version>.tar.xz with its checksum and installs it with
@@ -45,5 +46,7 @@ adb push -q "$TAR" "$W/utdeck-runtime.tar.xz" > /dev/null
 adb shell "set -e; cd $W; rm -rf runtime-$VER.new; mkdir runtime-$VER.new
     tar -C runtime-$VER.new -xJf utdeck-runtime.tar.xz; rm utdeck-runtime.tar.xz
     rm -rf runtime-$VER; mv runtime-$VER.new/utdeck-runtime runtime-$VER; rmdir runtime-$VER.new
+    prev=\$(readlink runtime || true)
     ln -sfn runtime-$VER runtime
-    echo \"installed: \$(head -1 runtime/BUILD-INFO), \$(du -sh runtime-$VER | cut -f1)\""
+    echo \"installed: \$(head -1 runtime/BUILD-INFO), \$(du -sh runtime-$VER | cut -f1)\"
+    sh get-runtime.sh prune default \"\$prev\""

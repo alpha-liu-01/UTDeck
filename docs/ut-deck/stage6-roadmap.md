@@ -97,9 +97,9 @@ the cap.
 | **6.3 Per-GPU driver choices** | F5 and F6, through a device profile (the GPU family read at start): DXVK 3.2 the default on Adreno 7xx (the maintainer), with 2.7.1 an optional download there (a per-game fallback, through `get-runtime.sh`'s checked downloads); Adreno 6xx keeps 2.7.1 (no 16-bit storage for DXVK 3); a newer Mesa base (Turnip's changes on Mesa's main branch since 26.2.5) measured against 26.2.5 on the a7xx; patch 0002 limited to the GPUs that need it; F12, zink's frame callback wait, a patch (stage 1.4's finding) | Stray, Tales of Arise and a Direct3D 12 game before and after each change; stone's games still run (its profile unchanged) |
 | **6.4 Synchronization** | F4: fsync on Proton's base when `futex_waitv` works (`WINEFSYNC=1`, with its `/dev/shm` files cleaned at the end); both runtimes built with `linux/ntsync.h`, so they use `/dev/ntsync` by themselves when the port's module exists; `syncbench` and `wineserver-cost.sh` on two games per base; which base is the default on this phone decided from the numbers | Round-trip and wineserver numbers with and without fsync; a game measured on both bases; NTSync ready (a runtime that finds `/dev/ntsync`) |
 | **6.5 The translators** | F8: Box64 against FEX for 32-bit code on this CPU (Need for Speed, Goat Simulator, Celeste), and FEX's and Box64's newest releases; the default per CPU features, not per phone | A table per game and translator; the default chosen |
-| **6.6 Placement and the size of the boost** | F3 and F7, by `cpu_capacity`, never by phone name, in three steps from the smallest change to the largest, each measured on its own: (1) UTDeck's helpers (sampler, boost, pause, keep-awake) and hidden Steam onto the smallest cores while a game runs (the maintainer: Steam's downloads and cloud save slower then is fine); (2) the game and its wineserver off them (affinity), only where the cores left are enough (stone keeps all: its two big cores alone are too few); (3) the floor sized to the clusters (the A720s' size for the game's threads, the biggest core for its busiest one or two), since 1024 for all keeps the X4 for every thread and heats the phone sooner, judged at each game's thermal level from 6.9. Each measured with the port's commit latency (cool phone) and with the frame rate over 10 minutes (throttling on) | Before and after on Stray and one CPU-bound game (Need for Speed): frame rate, its spread, temperatures over 10 minutes; kept only what measures better |
+| **6.6 Placement and the size of the boost** | F3 and F7, by `cpu_capacity`, never by phone name, in three steps first planned from the smallest change to the largest: (1) UTDeck's helpers (sampler, pause, keep-awake) and hidden Steam onto the smallest cores while a game runs (the maintainer: Steam's downloads and cloud save slower then is fine); (2) the game and its wineserver off them (affinity); (3) the floor sized to the clusters. Reviewed 2026-12-01 against 6.9 (below, "6.6 and 6.8 reviewed"): step 3 settled by 6.9 (no floor under a clock profile, and the floor's size did not change the power or the throttled frame rate), step 2 dropped (the maintainer, 2026-12-01; the scheduler already keeps the game's threads off the A520s: 2-5 % of a core in play), step 1 done 2026-12-01 (the app's setup check under the game and the sampler's `ps` cut, hidden Steam on the smallest cores while a game runs): **6.6 done** | One 10-minute Stray run: the CPU time of the game's scope against Steam's and the app's groups and `game-run.sh`'s helpers; step 1 tried only if the others take more than a few percent of a core, and kept only if the frame times and the sound measure better |
 | **6.7 The display choices in the app** | F9 and F10: the frame cap list from `DisplayTiming1` when a phone offers it (its modes and the even caps, 90 and 120 included; uneven ones marked), the old list elsewhere; the resolution list from the panel's own size and shape | The app on this phone offers the service's even caps and this panel's resolutions; on stone the lists as before |
-| **6.8 What was parked, on this phone** | 4.10's game round (each game's numbers with the overlay), stage 5's 5.4 (other losses: the sampler's own cost first, a shell loop starting processes every 2 s on the cores the game needs), the rest of 5.5 (more than one finger, touch messages), stage 5's and stage 4's exit runs | As in [stage4.10-game-round.md](stage4.10-game-round.md) and [stage5-roadmap.md](stage5-roadmap.md), on this phone |
+| **6.8 What was parked, on this phone** | 4.10's game round (each game's numbers with the overlay) with stage 3's leftovers for it, stage 5's 5.4 (other losses) and the rest of 5.5 (more than one finger, touch messages), stage 4's and stage 5's exit runs. Reviewed 2026-12-01 item by item (below): what stage 6 already did is marked there. Done: the old runtimes (two kept per base, about 8 GB freed); Steam's Linux runtimes kept for the general roadmap's new stage 7. Left: runtime updates from the app, the sampler's own cost (with 6.6's run), the round's remaining games and items, stage 4's exit run (touch: done, the maintainer) | Each left item done, or given a reason it stays, as in [stage4.10-game-round.md](stage4.10-game-round.md) and [stage5-roadmap.md](stage5-roadmap.md); stage 4's exit run by the maintainer on this phone |
 | **6.9 Thermal balance per game** | F13, the maintainer's idea (2026-11-28): one "performance" choice per game in its settings page, with a default per game from its measurements. Replanned 2026-11-30 after Stray's and Tales of Arise's runs (below, and [stage6.9-thermal-levels.md](stage6.9-thermal-levels.md)): at a skin limit the phone can spend a fixed power, and the five levels only decide who loses it, landing by accident of step counts on mixes like the X4 at 3.3 GHz with the A720s at 499 MHz. So the mix is chosen instead: (1) a frame cap first, since a lower cap needs less of everything and lasts longer before throttling; (2) a clock profile per game, the ceilings of the X4, the A720s and the GPU set when the game starts (for example the X4 2.5 GHz, cpu2-4 2.0 GHz, the GPU 500 MHz), so the phone settles there instead of throttling into a worse mix, as the Steam Deck's power and GPU clock limits do; the thermal levels stay underneath as the safety net; (3) the boost sized with the cap, since a floor of 1024 keeps each core at its ceiling even when a cap leaves it idle half the time. UTDeck's part: `game-run.sh` asks for the cap, the level and the profile and logs them; a power reading (the phone's whole draw, on the charger too); the app's setting. The port's part (its P1): the clock profile in `Hold`, the skin stages at 62/66 °C with a guard on the battery's temperature | Stray and Tales of Arise, then Ys IX, over 10 minutes at their best level: with a frame cap, with the boost at 1024 and smaller, then with a clock profile; frame rate, hitches, temperatures (the battery's too) and the phone's power; each game's default the cap, level and profile that measure best; no ceiling, floor or set point outside the vendor's values |
 
 Later, once the port has its parts: the port's `Performance1` interface (its list, item P1) called by
@@ -148,6 +148,8 @@ each of them.
    level), each with a cool-phone run (the port's swap-to-commit latency) and a 10-minute run with
    throttling on (the floor changes the heat most).
 6. **6.7** any time (app choices only, nothing changes in a running game); **6.8** last.
+   Reviewed 2026-12-01 (below): of 6.6 only step 1 is left, and its measuring run also gives 6.8's
+   sampler cost, so the two are done together.
 
 ## Rules for this stage
 
@@ -209,6 +211,144 @@ each of them.
 2. Stray's profile stays in its settings on the phone but is not a default yet: first a run without it
    (the GPU's `AHB bus error`, seen only in the profile runs so far), then the GPU one step higher at the
    usual spot, then Tales of Arise and Ys IX with the recipe.
+
+## 6.6 and 6.8 reviewed (2026-12-01)
+
+Both read again after 6.9, against what 6.2-6.9 found on the OnePlus Ace 5. What stage 6 already did is
+said with where; what is left is marked **to do**. The drop and the order agreed by the maintainer the same day.
+
+### 6.6 Placement and the size of the boost
+
+| Step | State | Why |
+| --- | --- | --- |
+| (3) the floor sized to the clusters | **settled by 6.9, nothing left** | Under a clock profile the boost is off (6.9's step 5). Without a profile it does not decide the power either: Stray at 30 fps ran at the same full clocks and 10 W with the boost at 1024 and off (the governor spends the power, not the floor), and once throttled 512 and 1024 gave the same frame rate (22.9 and 23.4 fps). Games without a recommendation keep `defaults.env`'s 1024 (the maintainer's choice, 2026-11-30) |
+| (2) the game off the small cores | **dropped** (the maintainer, 2026-12-01) | It was raised because the recipe caps the A520s at 672 MHz. Measured with `thread-load.py` under the recipe: in play, the game's threads spent 2-5 % of one core on the A520s in Stray (out of about 282 %), 2 % in Tales of Arise and 4 % in Ys IX; only Stray's shader loading used them (28 % in its first 10 s). The scheduler already keeps the game off them, so pinning gains nothing measurable and would leave a loading game fewer cores. Reopened if `thread-load.py` shows a game's busy thread there |
+| (1) Steam and UTDeck's helpers on the small cores | **done 2026-12-01** (below): the waste cut first (the app, the sampler), then hidden Steam on the smallest cores during a game, in `game-run.sh` | Not measured on this phone: what hidden Steam, the app and `game-run.sh`'s helpers (the sampler, the pause and keep-awake watchers, the memory step) take while a game runs. Since 6.2 they share the CPU with the game's scope as groups. Under the recipe the A520s run at most 672 MHz and already carry the display path (Lomiri, Mir, the composer, PulseAudio), so more work there can cost frames or sound instead of saving them. One run: each group's CPU time (`cpu.stat` of the game's scope, Steam's unit, the app) over 10 minutes of Stray; if the others take more than a few percent of a core, they are tried on the A520s with the frame times and `thread-load.py --audio` watched; if not, step 1 is dropped too |
+
+Step 1's measuring run (2026-12-01, 09:48-10:00, `group-cpu.py 60`): Stray at the usual spot with its
+recommendation (30 fps, `auto`, level 4), the Full overlay, 12.4 minutes: 29.9 fps on average, 1.2 hitches
+a minute. The average of the 11 minutes after the first, in % of one core:
+
+| Group | % of a core | Its threads' clusters |
+| --- | --- | --- |
+| Stray (Wine) | 259 | A720s about 55 %, the X4 about 33 %, cpu5-6 about 12 %, the A520s 1-2 % |
+| PulseAudio | 21 | the A520s about 90 % |
+| Lomiri | 15 | the A720s mostly |
+| `lightdm.service` (the system compositor under Lomiri) | about 10 | |
+| UTDeck's app | 8.0 | the A720s about 60 %, the rest cpu5-6 and the X4 |
+| hidden Steam | 6.7 | the A720s about 70 %, cpu5-6 about 20 %, the X4 about 10 % |
+| `game-run.sh`'s helpers | 2.8 | the sampler 2.0-2.2 (its `ps` reads every process every 2 s), `utdeck-pause.py` 0.7, the rest under 0.05 |
+| Steam's X screen | 0.1 | |
+| outside every group (kernel threads, interrupts) | 75 | |
+
+So Steam, the app and the helpers take about 17.5 % of a core together, nearly all on the A720s and the
+X4, about 7 % of what the game uses: more than "a few percent", so step 1 goes on. Two of them look like
+waste rather than work: the app took 1.1 % with no game (20 s read right after) and 8 % during the game,
+while its window is hidden (its controller poll is bound to an active window, so not that; which thread
+it is needs a look during a game); and the sampler costs twice what it did in the test without a game.
+Hidden Steam took 4.7 % with no game, mostly its main process and one `steamwebhelper`. Next, in this
+order: (a) the app's 8 % found and cut; (b) the sampler without `ps` (only the game's own processes'
+memory); (c) then hidden Steam and its screen kept on the A520s during a game, one run with the frame
+times and `thread-load.py --audio` (PulseAudio already runs there).
+
+Step 1's second run (2026-12-01, 10:28-10:37, app 0.3.71 and the sampler without `ps`): hidden Steam and
+its X screen moved by hand onto the A520s (`taskset -a -p 03` on every process of `utdeck-steam.service`
+and `utdeck-xvfb.service` but the game's launch chain, `sh`, `pw-audio-namespace` and `reaper`; their own
+masks restored after: `ff`, and `7c` for Steam's web helpers, which Steam sets itself), Stray at the usual
+spot, 8.2 minutes, `group-cpu.py` and `thread-load.py --audio`. Against the first run (minutes after the
+first, in % of one core):
+
+| | Steam on its own cores (09:48) | Steam on the A520s (10:28) |
+| --- | --- | --- |
+| UTDeck's app | 8.0 | 1.0 (0.3.71) |
+| `game-run.sh`'s helpers | 2.8 (the sampler 2.0-2.2) | 1.2 (the sampler 0.3-0.4, `utdeck-pause.py` 0.7-0.8) |
+| hidden Steam | 6.7, the A720s and the X4 | 17.5, 99 % on the A520s |
+| PulseAudio | 21.0, 93 % on the A520s | 21.4, 84 % on the A520s |
+| Lomiri | 15.0, no A520 | 14.6, no A520 |
+| frame rate, hitches | 29.9 fps; 13 hitches in minute 1 (loading), 2 later | 29.9 fps; 16 in minute 1, none later |
+| the phone's power after minute 1 | 6.46 W | 6.32 W (with the app's and the sampler's fixes) |
+
+The sound: the game's main stream held 35 ms of buffer on average (as with `PULSE_LATENCY_MSEC=60`
+before), two short low readings on a second stream, no gaps heard (the maintainer). So the big cores
+lost about 15 % of a core of other work (17.5 to about 2.2: the app, the sampler and Steam) at no cost to
+the frames or the sound; Steam's 6.7 % became 17.5 % of a slow core, as expected at the A520s' clocks.
+The power change is too small to give to Steam alone.
+
+### 6.8 What was parked
+
+From 4.10 (the game round) and stage 4:
+- Each game's numbers with the overlay: done on this phone for Stray, Tales of Arise, Ys IX, Need for
+  Speed Most Wanted and Celeste (6.1's baseline, 6.9) and Goat Simulator (6.4, 6.5). Aperture Desk Job:
+  installed here as its Linux build, kept for the new stage 7 (above, Steam's downloads), so its
+  Windows build's Direct3D 11 lock-up from stage 3.9 is not checked in this round. Ys: Memories
+  of Celceta, ATRI, Plants vs. Zombies: Replanted and Stardew Valley are not installed here (Celceta and
+  ATRI ran on stone in 6.4); whether to add them is the maintainer's choice.
+- A keyboard and a mouse in each game: done in 4.10 with UTDeck's test programs (its item 2).
+- **To do: stage 4's exit run** by the maintainer, on this phone: from a fresh install (4.9's uninstall
+  first), add a game, start it, play with a gamepad, quit back to the library.
+
+From stage 3's leftovers for a game round ([stage3-roadmap.md](stage3-roadmap.md)):
+- Box64 or FEX for 32-bit games: done (6.5, FEX the default).
+- Measured again with the boost, battery drain and 30-minute runs: done by 6.9 (the power reading, runs
+  of 21-33 minutes).
+- Fill on Proton's base: done (4.10, (B)).
+- Stray on Direct3D 12: parked in 6.3 (Turnip's UBWC spots).
+- The Ys IX crash: parked 2026-12-01 ([lessons-learned.md](../lessons-learned.md): Galaxy's network
+  thread after `GetQueuedCompletionStatus`; the next tests written there).
+- Lomiri's crashes: the flashing fixed in the ports (S1); other crashes watched (a core dump armed on stone).
+- **To do, in the round**: shader stutter in new areas (K8), DirectShow's window renderer (K10, needs a
+  game with movies), `-force-d3d12` for Unity games (needs a second Unity game), Goat Simulator's level
+  load, a long pause (an hour in a pocket) and Steam's view of it, and Lomiri's fullscreen state with the
+  phone upright on Proton's base.
+- Smaller prefixes (K5) and Steam's install script at every start (K4): still parked (Wine changes first).
+
+From 5.4 (other losses, [stage5-roadmap.md](stage5-roadmap.md)):
+- Steam's `/dev/shm` leftovers: done (`steam-run.sh` clears them when Steam is not running).
+- Old runtimes: done 2026-12-01. The Ace 5 held 11 runtime folders, about 13 GB (six of the default base
+  at 1.3 GB, five of Proton's at 1.1 GB), since every install kept every older version. Now each install
+  (`get-runtime.sh`, and `runtime-push.sh` for the default base) keeps two per base, the one in use and the
+  one it replaced, and `get-runtime.sh prune` does the same on a phone that already has more; a version a
+  running program still uses stays until the next time. Tested on the PC (a stand-in folder: the keep
+  rule, a busy version, an install), then pushed and run on the Ace 5 (the maintainer's OK): 7 removed,
+  about 8 GB freed (82 to 90 GB free); kept the default base's 20261129.8 (in use) and .7, Proton's
+  20261129.2 (in use) and 20261129. The app's setup gets the new script with its next build
+  (`home-files.sh` carries it).
+- **To do: runtime updates from the app**: not built; a new runtime still comes through
+  `runtime-push.sh` or `get-runtime.sh` by hand.
+- Steam's downloads UTDeck does not use: looked at 2026-12-01 and **kept** (the maintainer). Steam Linux
+  Runtime 1.0 (223 MB), 2.0 (677 MB) and Steam's FEX tool (25 MB) came on 2026-11-28 for Aperture Desk
+  Job, which Steam installed as its Linux build (`linuxsteamrt64`; Steam's compatibility log: "AppID
+  1902490 depends on AppID 1070560 - installing", the other two at its first start). That build ended
+  within 2 s at each of its three starts, and the game is not mapped to UTDeck's tool (Goat Simulator
+  and Celeste are). The maintainer: no change, Linux x86-64, Windows ARM64 and Linux ARM64 games come
+  next as stage 7 of [feasibility-and-roadmap.md](feasibility-and-roadmap.md), and Aperture Desk Job's
+  Linux build is its first test. The Steamworks Common Redistributables (371 MB, DirectX and Visual
+  C++ installers for Windows games) stay in any case.
+- **To do: the sampler's own cost**: since 5.1 one awk process that starts three small processes every
+  2 s (`sleep`, `date`, and `ps`, which reads every process). Measured in 6.6's run (2026-12-01): 2.0-2.2 %
+  of a core during Stray, on the A720s and the X4; the fix is in 6.6's list above, (b).
+- Debug leftovers: the game's Wine log level stays `err+all,fixme-all` (stage 3: no measurable cost).
+  **To check**: our patches' own log lines in a run's log.
+- Defaults checked game by game: 6.9's recommendations do it for three games; the rest with the round.
+- **To check**: FEX's Linux-side library (`libarm64ecfex.so`: its statistics for the overlay). Its
+  control of transparent huge pages needs nothing here: the Ace 5's kernel has them `always`.
+
+From 5.5 (touch in games):
+- Done: the maintainer (2026-12-01) found touch working since the keyboard and mouse work (4.10's item 2,
+  Wine patches 0025-0027); nothing left here.
+
+From stage 5's exit run: met on this phone by stage 6's runs (Steam's memory given back in 6.2, the
+frame limit and the overlay from the app); its stone part goes with the stone checks.
+
+Not 6.8's, but left by stage 6 on stone, for one session with that phone: 6.2's check and a CPU-bound
+game with the floor, 6.7's lists, the sound with `PULSE_LATENCY_MSEC=60` (after its runtime push), the
+overlay's patch 0006 (stone's battery current is in mA too), hidden Steam on stone's small cores (its six
+A55s; `game-run.sh`'s log line "steam cores"), and stage 5's exit run.
+
+The order (agreed by the maintainer, 2026-12-01; touch dropped out, done): (1) the old runtimes and
+Steam's unused downloads (space, no risk to the games); (2) 6.6's measuring run with the sampler's cost;
+(3) the round's items; (4) stage 4's exit run last, since it starts
+from a fresh install.
 
 ## Status
 
@@ -386,3 +526,56 @@ each of them.
   percentage (it showed 0 % on the Ace 5) and the phone's whole power, the sampler's `power_mW`, on a
   charger too. Checked with Stray: 100 %, 6.1-6.7 W against the sampler's 6.0-6.7 W. On the Ace 5 as a
   test layer in runtime 11.16-20261129.8; it ships with the next runtime build.
+- 2026-12-01: 6.6 and 6.8 reviewed (above): 6.6's step 3 settled by 6.9, step 2 proposed dropped (the
+  game's threads already stay off the A520s), step 1 left with one measuring run; 6.8's items sorted into
+  done, parked and to do, with a proposed order.
+- 2026-12-01 (the maintainer): 6.6's step 2 dropped and 6.8's order agreed; touch in games (5.5) done
+  already (it works since the keyboard and mouse work). 6.8 starts with the old runtimes.
+- 2026-12-01: 6.8's first item done: old runtimes pruned (two kept per base; `get-runtime.sh` `0846a0b0...`
+  on the Ace 5, about 8 GB freed). Next: Steam's downloads UTDeck does not use.
+- 2026-12-01: 6.8's second item: Steam's Linux runtimes kept (the maintainer): they serve Aperture Desk
+  Job's Linux build, and Linux x86-64, Windows ARM64 and Linux ARM64 games are now the general roadmap's
+  stage 7, right after stage 6 (later stages renumbered 8-11). Next: 6.6's measuring run with the
+  sampler's cost.
+- 2026-12-01: the maintainer's answers for the general roadmap's stage 7 (the order of builds: Linux ARM64,
+  Windows ARM64, Linux x86-64, Windows x86-64; Android left to Waydroid; wiliwili in all four builds and
+  Aperture Desk Job's Linux build as the test programs). 6.6's measuring run prepared:
+  `tools/ut-probe/group-cpu.py` (each group's CPU time, the helpers apart from Wine, each group's
+  clusters), checked on the Ace 5 with a stand-in game in a scope of the same name (two runs; the first
+  found the user's services one level deeper than searched). Idle hidden Steam already took 2.7 % of a
+  core there, on the A720s and the X4, none on the A520s.
+- 2026-12-01: 6.6's step 1 measured (`group-cpu.py`, Stray 12.4 minutes at 30 fps): Steam 6.7 %, UTDeck's app
+  8.0 % (1.1 % with no game) and the helpers 2.8 % of a core (the sampler 2.0-2.2), nearly all on the A720s
+  and the X4. Next: the app's 8 % and the sampler's `ps` cut, then Steam on the A520s.
+- 2026-12-01: 6.6's (a): the app's 8 % was its "starting" page re-running the setup check (`utdeck-setup.sh`,
+  two Python runs) every 5 s under the game; its threads took 0.4 %. App 0.3.71 stops that timer once the
+  game runs; installed on the Ace 5 the same day.
+- 2026-12-01: 6.6's (b) prepared: `game-run.sh`'s sampler takes the game's memory from the game's scope
+  (`cgroup.procs`, each process's `/proc/<pid>/status`) instead of `ps` over every process, which leaves two
+  small processes a sample (`sleep`, `date`); `ps` stays where a game has no scope. Tested on the PC with
+  `mawk` and stand-in processes named as in a game's scope (the game's counted, Wine's services,
+  wineserver and the shells not). Not pushed yet; the last Stray run's figure with `ps`, about 1945 MB,
+  is the one to compare.
+- 2026-12-01: `game-run.sh` `ae8e2816...` on the Ace 5 (the sampler's memory from the scope). Stray, 6.1
+  minutes at 29.8 fps: the game's memory read 1834-1955 MB from the scope (about 1945 with `ps` before), the
+  sensor log's header says where it came from; the app's group used 7.5 s of CPU in its first 7.9 minutes,
+  start and game included (at most 1.6 % of a core, 8 % before 0.3.71). The sampler's own CPU was not
+  measured: `group-cpu.py` ended with Steam's short scope of its own before the game; it now follows one
+  scope after another (checked with two test scopes).
+- 2026-12-01: 6.6's (c) measured: hidden Steam on the A520s during Stray (by hand), no cost to the frames or
+  the sound; with (a) and (b) the big cores carry about 2 % of a core of other work instead of 17.5 %.
+- 2026-12-01: 6.6's (c) built into `game-run.sh` (not pushed yet): hidden Steam's group and its X screen
+  on the smallest cores (the policy with the lowest `cpu_capacity`) while the game runs, every thread
+  (`taskset -a`), but this script's own ancestors (the launch chain); each process's own CPU list kept in
+  `$B.steam-cores` and given back when the game's process ends (and in the signal trap), processes Steam
+  started meanwhile back on every core; only where the game has its own scope and the cores differ in
+  size; `UTDECK_STEAM_CORES=0` per game. Tested on the Ace 5 with its hidden Steam and no game: 13
+  processes and all 79 of the client's threads on cpu 0,1, then each back on its own list (0-7, the web
+  helpers 2-6).
+- 2026-12-01: `game-run.sh` with Steam's move pushed and checked with Stray. The first version left out this
+  script's ancestors (meant for the launch chain), and Steam's client is one of them, so only 11 processes
+  moved and the log named the wrong cores; Stray was closed after a minute, fixed (every process of
+  Steam's group moves: a process's CPU list reaches only what it starts later) and pushed as `028d0f02...`.
+  Stray then, 5 minutes: 16 processes on cpu 0,1 for the game and back on their own lists at its end; Steam
+  17.0 %, the app 1.1 %, the helpers 1.1 % of a core; no hitch after loading but one 662 ms frame as the game
+  closed. **6.6 done.** 6.8 goes on with the game round's items.

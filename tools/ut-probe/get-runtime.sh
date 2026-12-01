@@ -7,16 +7,55 @@
 #   get-runtime.sh KIND FILE        install from a file already on the phone (runtime-push.sh proton
 #                                   pushes one from the PC); checked against FILE.sha256 if present,
 #                                   else against runtimes.list
+#   get-runtime.sh prune [KIND [PREV]]  remove older versions (below); without KIND both kinds
 #
 # KIND: proton (Proton 11's base, on request), or default (the default runtime; stage 4.2: the
 # app's first-time setup installs it this way, with no PC).
 # runtimes.list (next to this script), one line per runtime: KIND VERSION SHA256 URL.
 # Installs into wine/runtime-<version>/ and points wine/runtime (default) or wine/runtime-proton
-# (proton) at it; older versions stay, for going back (ln -sfn runtime-<old> runtime). Touches no
-# prefix.
+# (proton) at it. Touches no prefix.
+# Older versions (stage 6.8): each kind keeps two, the one in use and the one to go back to (the one
+# in use before this install; for a plain prune, the newest of the others), so going back stays one
+# command (ln -sfn runtime-<old> runtime). The rest are removed after each install: a runtime is
+# 1.1-1.3 GB, and the OnePlus Ace 5 had gathered 11 of them (about 13 GB) by 2026-12-01. A version a
+# running program still uses (its files mapped, as a game's are) is left for the next time. Only
+# folders named like a release are touched (runtime-<digit>... for the default, runtime-proton<...>
+# for Proton's), never a test build such as runtime-p13 or a half-unpacked .new folder.
 set -eu
 W=/home/phablet/utdeck-probe/wine
 HERE=$(cd "$(dirname "$0")" && pwd)
+
+prune() {
+    kind=$1 prev=${2:-}
+    case "$kind" in
+    default) link=runtime pat='runtime-[0-9]*' ;;
+    proton) link=runtime-proton pat='runtime-proton?*' ;;
+    *) echo "prune: unknown kind $kind" >&2; return 1 ;;
+    esac
+    cur=$(readlink "$W/$link" 2>/dev/null || true)
+    [ -n "$cur" ] && [ -d "$W/$cur" ] || { echo "$kind: no runtime in use, nothing removed"; return 0; }
+    others=$(cd "$W" && for d in $pat; do
+        [ -d "$d" ] && [ ! -L "$d" ] && [ "$d" != "$cur" ] && case "$d" in *.new) ;; *) echo "$d" ;; esac
+    done | sort -V)
+    if [ -z "$prev" ] || [ "$prev" = "$cur" ] || [ ! -d "$W/$prev" ]; then
+        prev=$(echo "$others" | tail -1)
+    fi
+    n=0
+    for d in $others; do
+        [ "$d" = "$prev" ] && continue
+        if grep -qsF "$W/$d/" /proc/[0-9]*/maps; then
+            echo "$kind: $d left, a running program uses it"
+            continue
+        fi
+        rm -rf "${W:?}/$d" && n=$((n + 1)) && echo "$kind: removed $d"
+    done
+    echo "$kind: in use $cur, kept for going back ${prev:-none}, $n removed"
+}
+
+if [ "${1:-}" = prune ]; then
+    if [ -n "${2:-}" ]; then prune "$2" "${3:-}"; else prune default && prune proton; fi
+    exit 0
+fi
 KIND=${1:-}
 case "$KIND" in proton) LINK=runtime-proton ;; default) LINK=runtime ;; *) echo "usage: $0 default|proton [FILE]" >&2; exit 2 ;; esac
 FILE=${2:-}
@@ -58,6 +97,8 @@ cd "$W"
 rm -rf "$D.new"; mkdir "$D.new"
 tar -C "$D.new" -xJf "$FILE"
 rm -rf "$D"; mv "$D.new/utdeck-runtime" "$D"; rmdir "$D.new"
+PREV=$(readlink "$LINK" 2>/dev/null || true)
 ln -sfn "$D" "$LINK"
 case "$FILE" in "$W"/dl/*) rm -f "$FILE" "$FILE.sha256" ;; esac   # a download or a file left there is not kept; a pushed file is removed by runtime-push.sh
 echo "installed: $(head -1 "$LINK/BUILD-INFO"), $(du -sh "$D" | cut -f1)"
+prune "$KIND" "$PREV"

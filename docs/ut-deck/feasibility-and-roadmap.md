@@ -73,7 +73,7 @@ What turned out differently from the plan above:
 | Touch and controllers through `/dev/uinput` | `/dev/uinput` belongs to an Android system user (stage 0): no virtual devices, so Steam Input's virtual controller cannot exist; the real controller is passed to games |
 | Lifecycle: survive Lomiri's SIGSTOP | Games started by hidden Steam are not Lomiri apps and were never paused: our own pause helper, with a Wine patch reporting the window's focus (3.6) |
 | CPU boost as in Dolphin | Done and on by default (3.5): ATRI +7 %, Goat Simulator 2.4x; heat stayed low (skin 42 °C at most), the vendor's thermal service in charge |
-| Linux builds of games (not planned) | A Linux x86 build has no GPU route here (GLX means Xwayland, software only): **UTDeck runs the Windows build** of games that have both (3.7) |
+| Linux builds of games (not planned) | A Linux x86 build has no GPU route here (GLX means Xwayland, software only): **UTDeck runs the Windows build** of games that have both (3.7). Changed 2026-12-01 (the maintainer): Linux x86-64, Windows ARM64 and Linux ARM64 builds are to be supported (stage 7) |
 | Vulkan games (not planned) | Limited by the GPU, not the runtime: games made for the Steam Deck need features Adreno 6xx has only from its fourth generation (3.9). Direct3D 12 through VKD3D-Proton runs, and was a third faster than Direct3D 11 in one Unity game |
 | Memory | Tight with heavy games: hidden Steam 1.1-1.3 GB, a game 1.5-1.7 GB, 0.6-0.9 GB left on the 8 GB phone |
 
@@ -362,6 +362,12 @@ up one again (8, 9, 10). Stage 5's open items (5.4, the rest of 5.5, its exit ru
 4.10 are parked until stage 6 ends, and measured again on the new phone. Notes written before this
 date use the older numbers.
 
+**Renumbered again 2026-12-01 (the maintainer):** a new **stage 7, games beyond Windows x86** (Linux
+x86-64, Windows ARM64 and Linux ARM64 builds, as Valve's Steam Frame supports them), comes right after
+stage 6, since the support matrix is to be filled soon. Touch controls and the in-game menu, packaging,
+stores and more devices move up one again (8, 9, 10, 11). Notes written before this date use the older
+numbers.
+
 ### Stage 0. Probe and baseline (no code)
 
 Goal: know the ground before building anything.
@@ -592,7 +598,54 @@ UTDeck's namespace; this exit is met there. Stage 6 goes on with UTDeck's own op
 phone: [stage6-roadmap.md](stage6-roadmap.md); the port's share in
 [stage6-port-items-for-giuliac-ut.md](stage6-port-items-for-giuliac-ut.md).
 
-### Stage 7. Touch controls and the in-game menu
+### Stage 7. Games beyond Windows x86: Linux x86-64, Windows ARM64 and Linux ARM64
+
+Added 2026-12-01 (the maintainer): UTDeck fills its support matrix the way Valve's Steam Frame (an ARM64
+headset on SteamOS, with the same Snapdragon 8 Gen 3 as the OnePlus Ace 5) does: every kind of build a
+game ships, not only Windows x86. So far UTDeck runs Windows x86 games through its runtime (Wine on
+ARM64, FEX for the x86 code), and stage 3.7's rule runs the Windows build of a game that has both,
+because a Linux x86 build had no GPU route here.
+
+How Steam Frame does it (Valve's compatibility page for developers, [Steam Frame
+compatibility](https://partner.steamgames.com/doc/steamhardware/steamframe/compatibility), read
+2026-12-01): Windows x86 through Proton and FEX ("for most developers that probably means running
+Windows x86 via Proton and FEX"); x86 code through FEX, which "forwards API calls to native host system
+libraries like OpenGL or Vulkan" (FEX's *thunks*: the emulated program calls the phone's own graphics
+libraries instead of emulated copies); Android ARM64 builds through Lepton, a container; native Arm
+builds as they are. The page names no separate route for Linux x86, Linux ARM64 or Windows ARM64 builds,
+and does not say how Steam picks among a game's builds; Proton 11's ARM64 builds (in beta) are the
+Windows side of it.
+
+| Build | Route on the phone | What UTDeck has already | To solve |
+| --- | --- | --- | --- |
+| Windows x86 and x86-64 | UTDeck's runtime: Wine on ARM64 (ARM64EC), FEX for the x86 code | done (stages 2-6) | |
+| Windows ARM64 | UTDeck's runtime with no translator: its Wine is ARM64 and runs ARM64 Windows programs as they are | the runtime; DXVK 3.2 and VKD3D-Proton are ARM64X (plain ARM64 code inside, stage 6.3); no game tried | a game with an ARM64 Windows build; whether Steam's ARM64 client installs that build for UTDeck's compatibility tool; DXVK 2.7.1 (Adreno 6xx) as plain ARM64 |
+| Linux x86-64 (and x86) | FEX for the whole program, inside Steam Linux Runtime's container, as Steam's ARM64 client chains it (its FEX tool, app 3127680, over Steam Linux Runtime 2.0 and 1.0) | Steam's chain read (3.7); on the OnePlus Ace 5 Steam installed it by itself for Aperture Desk Job's Linux build (2026-11-28), which starts and ends within 2 s; user namespaces for the container are available (stage 0) | FEX starting x86 programs with a root filesystem (3.7: file opens were not redirected into a folder; Steam's own FEX tool may bring what is missing); graphics: Vulkan through FEX's Vulkan thunk to UTDeck's Turnip, while OpenGL has no X server with a GPU here (GLX on Xwayland is software), so OpenGL games need EGL on Wayland through a thunk to UTDeck's Mesa, or a GPU for Xwayland; sound and controllers inside the container |
+| Linux ARM64 | natively, in Steam's ARM64 runtime container (`SteamLinuxRuntime_4-arm64`, seen in ARMDeck's work) or directly on Ubuntu Touch | nothing yet; no game found (3.7) | a game with a Linux ARM64 build (Valve's push for Steam Frame should bring them); the same window and graphics questions as Linux x86-64 without FEX: Vulkan through UTDeck's Turnip, OpenGL through its Mesa, on Lomiri's Wayland |
+
+The maintainer's answers (2026-12-01):
+1. **Which build a game runs when it has several**: Linux ARM64 first, then Windows ARM64, then Linux
+   x86-64, then Windows x86-64. So a native build wins over a translated one, and on the same CPU a
+   Linux build wins over a Windows one. Until this stage builds it, the app's install path keeps stage
+   3.7's rule for new installs (`steam-game.sh`: the Windows build), and games already installed as
+   their Linux build stay so; the Steam Linux Runtimes and FEX tool Steam brought for Aperture Desk Job
+   stay on the phone.
+2. **Android builds: not covered by UTDeck.** Ubuntu Touch already supports Android apps through
+   Waydroid.
+
+Test programs (the maintainer):
+- **wiliwili** (a video client, not a game, but drawn with the GPU), in all four builds: Windows
+  x86-64, Windows ARM64, Linux x86-64 and Linux ARM64. Its Windows x86-64 build already runs through
+  UTDeck as one of the user's own programs (stage 4.6; the flashing hunt in stage 6), so it is the
+  baseline the other three are compared with.
+- **Aperture Desk Job** for Linux x86-64 (installed on the OnePlus Ace 5 as its Linux build, where it
+  ends within 2 s today); the Ace 5 should be fast enough to run it under FEX.
+
+Exit: wiliwili in each of the three new builds and Aperture Desk Job's Linux x86-64 build started from
+UTDeck's library, drawing with the GPU, with sound and a gamepad (wiliwili: its controls), their numbers
+measured with the overlay; a game with several builds runs the one first in the order above.
+
+### Stage 8. Touch controls and the in-game menu
 
 Goal: games are playable with touch only, and the menu works during a game.
 
@@ -633,7 +686,7 @@ Steam's hidden display, marked with the running game's app ID and made the activ
 is in front, so that Steam activates the game's layout. Worth it if Steam accepts it: the community
 layouts, gyro as a mouse, and possibly a base for item 1's virtual controller on phones with `uinput`.
 
-### Stage 8. Packaging and release
+### Stage 9. Packaging and release
 
 1. Click, unconfined, with the justification for the OpenStore review (gamepads, Wine's process
    model).
@@ -651,7 +704,7 @@ Wine base (`get-runtime.sh`: GitHub releases, SHA-256 checked, `runtimes.list`);
 carry the default runtime and Mesa. Hidden Steam, its Xvfb and the per-game helpers run as systemd
 user services today: how they fit a click is part of this stage.
 
-### Stage 9. Stores and Steam
+### Stage 10. Stores and Steam
 
 1. DRM-free first: GOG (offline installers, then a GOG login through an existing open client such
    as gogdl), itch.io.
@@ -673,7 +726,7 @@ moves into stage 3 (stage 3.S), so the compatibility table can use the maintaine
 Status after stage 3 (2026-11-21): step 3 is done the first way (Valve's ARM64 client, hidden). Left
 here: GOG, itch.io and Epic; Steam's overlay (K8) and pipeline cache.
 
-### Stage 10. More devices
+### Stage 11. More devices
 
 1. A device profile file: GPU family, Turnip support, the DXVK pin, known quirks, thermal notes.
 2. The Halium porting guide from stone-ut, linked as "how to bring your phone".

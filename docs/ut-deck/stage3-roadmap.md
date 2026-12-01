@@ -307,6 +307,8 @@ comparison on a device with Adreno 6xx fourth generation or 7xx.
 **Kept for later**: Linux ARM64 games; Windows on ARM games; Linux x86 builds that draw with Vulkan,
 once FEX redirects file opens into a folder root filesystem (3.7; FEX's Ubuntu 24.04 root
 filesystem and Steam Linux Runtime 2.0 stay on the phone for it).
+Moved 2026-12-01 (the maintainer): Linux x86-64, Windows ARM64 and Linux ARM64 games are now stage 7
+of [feasibility-and-roadmap.md](feasibility-and-roadmap.md), right after stage 6.
 
 ## Done: 3.3, two Wine bases (plan 2026-11-19, changed 2026-11-20)
 

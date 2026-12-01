@@ -2019,6 +2019,10 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   -I thread-load.py 60 10 --audio` in one call found its own shell (the start later in the line holds the
   plain name) and so never started the sampler. A check "is it running" and the start belong in separate
   calls too.
+  A fourth on the PC the same day (testing `get-runtime.sh prune`): `pkill -f "[r]untime-.../busy"` at
+  the end of a call that had started `runtime-.../busy` earlier in the same line ended that call's own
+  shell (exit 144). The bracket trick only hides the pattern itself; any plain copy of the name elsewhere
+  in the same command line still matches. Keep the process's pid (`$!`) and stop it by that.
 - **Runs back to back without cooling do not end in the same steady state (stage 6.9, 2026-11-30).**
   Three 10-minute Stray runs, one after another, on the PC's USB port: the battery went 29 to 40 °C in the
   first and 41 to 45 °C in the third, and at the same level (4) the skin settled at 55 °C in the first and
@@ -2330,3 +2334,28 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   with a unit (a charge, a current) is checked against the phone's own figures on
   each new phone, not only on the first one; and an item handed on ("in the next runtime") goes into the
   roadmap's open items, or it is lost.
+- **A page's timer kept running under the game (stage 6.6, 2026-12-01).** `group-cpu.py` showed UTDeck's
+  app at 8 % of a core during Stray (1.1 % with no game), on the A720s and the X4, while its window was
+  hidden. The app's own threads took 0.4 %: the rest was short programs it started, `utdeck-setup.sh`
+  with `set-default.py` (two Python runs), `pgrep`, `grep` and `awk`. The "starting" page reads Steam's
+  state with that check every 5 s, and the page stays open under the game, so the check went on for the
+  whole game, each time also blocking the app's main thread until it finished. Fixed in app 0.3.71: the
+  timer stops once the game's process is seen (it comes back if the game stops right after starting).
+  Lesson: a group's CPU time (its cgroup) and its threads' times can differ by the short processes it
+  starts; measure both before looking for a busy thread. And a timer on a page that stays under a game
+  needs a stop condition.
+- **A new watcher missed what an older one already knew (stage 6.6, 2026-12-01).** `group-cpu.py` waited
+  for the first game scope and ended with it; in its second real run that was Steam's own short run of
+  `game-run.sh` (about 6 s) before Stray, so the run's helper figures were lost. `thread-load.py` had
+  handled this since stage 6.9 (it waits for the next scope), and the stand-in tests used one scope only.
+  Fixed (one log per scope, the next one waited for), then checked with a short and a long test scope.
+  Lesson: a new tool that watches games starts from the loop of the tool before it, and its test copies
+  the real start (Steam's short scope first).
+- **Steam's client is the game's ancestor (stage 6.6, 2026-12-01).** `game-run.sh`'s new step moved every
+  process of hidden Steam's group onto the small cores but this script's own ancestors, to leave the launch
+  chain alone. Steam's client starts every game, so it is an ancestor too, and the largest part of Steam's
+  load stayed on the big cores; the log line also named the wrong cores (read from the client). The phone
+  test without a game could not show it (no game, no chain). Fixed by moving the whole group: a process's
+  CPU list only reaches the processes it starts later, and the game already ran in its own scope. Lesson:
+  an exclusion "to be safe" needs a reason that holds; and a step about a running game is tested with a
+  game running, the first run's log lines read at once (they showed it within seconds).

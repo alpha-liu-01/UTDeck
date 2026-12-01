@@ -141,3 +141,7 @@ every Windows game that also has a Linux build, as `set-default.py --app` does b
   here); FEX does not start x86 programs with a folder root filesystem (file opens not redirected).
 - 2026-11-21: **3.7 closed with the rule** (Windows build through UTDeck); Goat Simulator restored to
   its Windows build; the root filesystem kept.
+- 2026-12-01 (the maintainer): Linux x86-64 builds are to be supported after all, with Windows ARM64
+  and Linux ARM64 builds, as Valve's Steam Frame supports them: stage 7 of
+  [feasibility-and-roadmap.md](feasibility-and-roadmap.md). The rule above stays for new installs
+  through the app until that stage decides which build a game runs.

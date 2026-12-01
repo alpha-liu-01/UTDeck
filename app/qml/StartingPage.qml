@@ -201,11 +201,15 @@ Page {
         title: page.title
     }
 
-    // Steam's state (running, signed in) is read again while the page is open.
+    // Steam's state (running, signed in) is read again while the page waits for the game. Not once the
+    // game runs (stage 6.6, 2026-12-01): the page stays open under the game, and each check starts the
+    // setup script with two Python runs (8 % of a core during Stray, measured with group-cpu.py, on the
+    // big cores) while blocking the app's main thread. A game that stops right after starting clears
+    // gameSeen, so the checks come back for the page's messages.
     Timer {
         interval: 5000
         repeat: true
-        running: true
+        running: !page.gameSeen
         triggeredOnStart: true
         onTriggered: setup.check()
     }

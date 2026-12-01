@@ -469,7 +469,10 @@ K=/sys/class/kgsl/kgsl-3d0
 # missing or not readable (the Nothing Phone (1)'s policy0/scaling_max_freq) gives "?" for that one
 # figure, where the old shell loop's arithmetic on the empty value ended the whole sampler (all 19 of
 # that phone's files were empty). One awk process does it all, so a sample starts 3 small processes
-# (sleep, date, ps) instead of about 25.
+# (sleep, date, ps) instead of about 25. Since stage 6.6 (2026-12-01) 2 where the game has its own scope:
+# ps read every process on the phone every 2 s for the game's memory, 2.0-2.2 % of a core on the big
+# cores during Stray (group-cpu.py); the scope's own list of processes (cgroup.procs) and each one's
+# /proc/<pid>/status give the same figure. Without a scope, ps as before.
 # A line: time; CPU load overall, then per cluster (cpus, load, clock/allowed maximum in MHz: the
 # vendor's thermal service lowers the maximum when it steps in); GPU load and clock/maximum (KGSL);
 # temperatures in °C: the hottest CPU zone, the hottest GPU zone, the skin, the board sensor the
@@ -478,7 +481,7 @@ K=/sys/class/kgsl/kgsl-3d0
 # current in mA (the kernel's unit is µA, but a driver may report mA: the phone's port then says so
 # with the udev property UPOWER_BATTERY_CURRENT_NOW_SCALE, which its UPower reads too, 1000 on the
 # OnePlus Ace 5); the power (stage 6.9, below); free memory, the game's resident memory (all
-# its .exe processes but Wine's own), swap in use; the charging state.
+# its Windows processes but Wine's own services), swap in use; the charging state.
 # The power, in mW: in_mW what the charger input brings (voltage_now times current_now of the USB supply,
 # while it is online), bat_mW what the battery gives (negative while it charges), power_mW their sum: the
 # phone's whole draw, the charger's own loss included. A phone on a charger is not "charging" while a game
@@ -507,8 +510,14 @@ for z in /sys/class/thermal/thermal_zone*; do
 done
 BS=$(udevadm info -q property -p /sys/class/power_supply/battery 2>/dev/null | sed -n 's/^UPOWER_BATTERY_CURRENT_NOW_SCALE=//p')
 case "$BS" in ''|*[!0-9]*) BS=1 ;; esac
-echo "# sampler: clusters ${CL:-none}, $(echo $ZC | wc -w) CPU zones, $(echo $ZG | wc -w) GPU zones, skin ${ZS:-none}, board ${ZQ:-none}, $(echo $ZH | wc -w) surface zones, battery current scale $BS, charger input ${USB:-none}" > $B.sensors
-awk -v CL="$CL" -v ZC="$ZC" -v ZG="$ZG" -v ZS="$ZS" -v ZQ="$ZQ" -v ZH="$ZH" -v BS="$BS" -v K=$K -v CF=$CF -v BAT=$BAT -v USB="$USB" '
+# The game's scope (utdeck-compat's, stage 6.2), for the game's memory: this script runs in it.
+SCG=
+if [ -n "${UTDECK_IN_SCOPE:-}" ]; then
+    c=$(cut -d: -f3 /proc/$$/cgroup 2>/dev/null)
+    case "$c" in */"$UTDECK_IN_SCOPE".scope) [ -r "/sys/fs/cgroup$c/cgroup.procs" ] && SCG=/sys/fs/cgroup$c ;; esac
+fi
+echo "# sampler: clusters ${CL:-none}, $(echo $ZC | wc -w) CPU zones, $(echo $ZG | wc -w) GPU zones, skin ${ZS:-none}, board ${ZQ:-none}, $(echo $ZH | wc -w) surface zones, battery current scale $BS, charger input ${USB:-none}, game memory from ${SCG:+the scope}${SCG:-ps}" > $B.sensors
+awk -v CL="$CL" -v ZC="$ZC" -v ZG="$ZG" -v ZS="$ZS" -v ZQ="$ZQ" -v ZH="$ZH" -v BS="$BS" -v K=$K -v CF=$CF -v BAT=$BAT -v USB="$USB" -v SCG="$SCG" '
 function rd(f,   l, r) { if (f == "") return ""; r = (getline l < f); close(f); return r > 0 ? l : "" }
 function num(f,   v) { v = rd(f); gsub(/[^0-9-]/, "", v); return v }
 function scaled(f, d,   v) { v = num(f); return v == "" ? "?" : int(v / d) }
@@ -536,13 +545,30 @@ function load(keys,   n, k, i, dt, di) {
     for (i = 1; i <= n; i++) if ((k[i] in T) && (k[i] in PT)) { dt += T[k[i]] - PT[k[i]]; di += I[k[i]] - PI[k[i]] }
     return dt > 0 ? int(100 * (dt - di) / dt + 0.5) "%" : "?"
 }
-function rss(   c, l, a, s) {
-    c = "ps -eo rss,args"; s = 0
-    while ((c | getline l) > 0) {
-        if (tolower(l) !~ /[.]exe/ || tolower(l) ~ /services|winedevice|plugplay|svchost|explorer|rpcss|tabtip|conhost/) continue
-        split(l, a, " "); s += a[1]
+function rss(   c, l, a, s, f, p, st, n, v) {
+    s = 0
+    if (SCG == "") {
+        c = "ps -eo rss,args"
+        while ((c | getline l) > 0) {
+            if (tolower(l) !~ /[.]exe/ || tolower(l) ~ /services|winedevice|plugplay|svchost|explorer|rpcss|tabtip|conhost/) continue
+            split(l, a, " "); s += a[1]
+        }
+        close(c); return int(s / 1024)
     }
-    close(c); return int(s / 1024)
+    # the scope: every process but the shells, Python helpers, Steam reaper, Wine itself and its services
+    f = SCG "/cgroup.procs"
+    while ((getline p < f) > 0) {
+        st = "/proc/" p "/status"; n = ""; v = 0
+        while ((getline l < st) > 0) {
+            if (l ~ /^Name:/) { sub(/^Name:[ \t]*/, "", l); n = tolower(l) }
+            else if (l ~ /^VmRSS:/) { split(l, a, " "); v = a[2]; break }
+        }
+        close(st)
+        if (n == "" || n ~ /^(sh|bash|dash|awk|mawk|gawk|python3?|reaper|sleep|date|ps|cat|busctl|timeout|systemd-run|utdeck-compat|wineserver|wine|wine64|wine-preloader|wine64-preloader)$/) continue
+        if (n ~ /[.](sh|py)$/ || n ~ /^(services|winedevice|plugplay|svchost|explorer|rpcss|tabtip|conhost)/) continue
+        s += v
+    }
+    close(f); return int(s / 1024)
 }
 function meminfo(   f, l, a) {
     f = "/proc/meminfo"; MA = "?"; ST = ""; SF = ""
@@ -615,7 +641,7 @@ STATE=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/utdeck
     && mv -f "$STATE/game.tmp" "$STATE/game"
 # Stopped by a signal (stage 4.2: Steam's d3ddriverquery64.exe run, label steam-0, left its file
 # behind), the file goes too; the app also ignores a file whose pid is not a running game-run.sh.
-trap 'read -r _ pid _ < "$STATE/game" 2>/dev/null && [ "$pid" = $$ ] && rm -f "$STATE/game"; exit 143' HUP INT TERM
+trap 'steam_cores_back; read -r _ pid _ < "$STATE/game" 2>/dev/null && [ "$pid" = $$ ] && rm -f "$STATE/game"; exit 143' HUP INT TERM
 # CPU boost (stage 3.5): UTDECK_BOOST=N (0-1024) sets uclamp_min on the game's threads, so the
 # frequency governor picks higher clocks from the CPU's own table; off unless set.
 # Stage 6.2: as one floor on the game's own scope (utdeck-compat's) where the kernel applies it: every
@@ -664,6 +690,65 @@ esac
 STEAM_APP=${SteamAppId:-${SteamGameId:-0}}
 [ -n "$STEAM_X" ] && [ "$STEAM_APP" != 0 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] && [ "${UTDECK_STEAM_FOCUS:-1}" != 0 ] \
     && { python3 -I "$W/utdeck-steamfocus.py" "$STEAM_APP" $$ "$STEAM_X" "$B.log" & FP=$!; }
+# Hidden Steam on the smallest cores while the game runs (stage 6.6, 2026-12-01). Steam's client, its web
+# helpers and its X screen took 6.7 % of a core during Stray on the OnePlus Ace 5, on the A720s and the X4
+# that the game needs; moved onto the A520s by hand, they took 17.5 % of those slow cores instead, with the
+# same frames, no hitch after loading and no sound gap (PulseAudio runs there too; group-cpu.py,
+# docs/ut-deck/stage6-roadmap.md, "6.6 and 6.8 reviewed"). The smallest cores are the cpufreq policy whose
+# cores have the lowest cpu_capacity, never a phone's name; a phone whose cores are all one size keeps
+# Steam where it is. Only where the game runs outside Steam's cgroup (its own scope, stage 6.2), since
+# every process of Steam's group is moved, all their threads (taskset -a), Steam's client and the launch
+# chain it started the game with too: a process's CPU list reaches only the processes it starts later, and
+# the game already runs in its own scope with this script's list (the first version left this script's
+# ancestors out, and so Steam's client, the largest part of Steam's load). Each one's own CPU list is kept in
+# $B.steam-cores and given back when the game ends (Steam's web helpers set their own, the A720s here),
+# before Steam's cloud sync at the end; a process Steam started meanwhile gets every core back.
+# UTDECK_STEAM_CORES=0 (a game's utdeck-env) leaves Steam where it is.
+steam_cores() {
+    [ "${UTDECK_STEAM_CORES:-1}" != 0 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] && command -v taskset > /dev/null || return 0
+    sc_sp=$(pgrep -u "$(id -u)" -x steam | head -1)
+    [ -n "$sc_sp" ] || return 0
+    sc_sg=/sys/fs/cgroup$(cut -d: -f3 "/proc/$sc_sp/cgroup" 2>/dev/null)
+    sc_mg=/sys/fs/cgroup$(cut -d: -f3 /proc/$$/cgroup 2>/dev/null)
+    [ "$sc_sg" != "$sc_mg" ] && [ -r "$sc_sg/cgroup.procs" ] || { echo "steam cores: the game runs in Steam's group, Steam left where it is" >> $B.log; return 0; }
+    sc_small= sc_smallcap= sc_bigcap=0
+    for sc_pol in /sys/devices/system/cpu/cpufreq/policy*; do
+        sc_c=$(cut -d' ' -f1 "$sc_pol/related_cpus" 2>/dev/null)
+        sc_cap=$(cat "/sys/devices/system/cpu/cpu$sc_c/cpu_capacity" 2>/dev/null)
+        [ -n "$sc_cap" ] || continue
+        [ "$sc_cap" -gt "$sc_bigcap" ] && sc_bigcap=$sc_cap
+        if [ -z "$sc_smallcap" ] || [ "$sc_cap" -lt "$sc_smallcap" ]; then
+            sc_smallcap=$sc_cap sc_small=$(tr ' ' ',' < "$sc_pol/related_cpus" | sed 's/,*$//')
+        fi
+    done
+    [ -n "$sc_small" ] && [ "$sc_smallcap" -lt "$sc_bigcap" ] || { echo "steam cores: all cores one size, Steam left where it is" >> $B.log; return 0; }
+    : > $B.steam-cores
+    sc_n=0
+    for sc_p in $(cat "$sc_sg/cgroup.procs") $(pgrep -u "$(id -u)" -x Xvfb); do
+        sc_l=$(taskset -c -p "$sc_p" 2>/dev/null | sed 's/.*: //') || continue
+        [ -n "$sc_l" ] && taskset -a -c -p "$sc_small" "$sc_p" > /dev/null 2>&1 && echo "$sc_p $sc_l" >> $B.steam-cores && sc_n=$((sc_n + 1))
+    done
+    # the small cores as taskset writes them (0-5 for 0,1,2,3,4,5), to know the processes that inherited them
+    STEAM_SMALL=$(taskset -c -p "$sc_sp" 2>/dev/null | sed 's/.*: //')
+    echo "steam cores: $sc_n of hidden Steam's processes and its X screen on cpu ${STEAM_SMALL:-$sc_small} (the smallest cores, capacity $sc_smallcap) for the game" >> $B.log
+    STEAM_SG=$sc_sg
+}
+steam_cores_back() {
+    [ -s "$B.steam-cores" ] || return 0
+    sc_n=0
+    while read -r sc_p sc_l; do
+        [ -d "/proc/$sc_p" ] && taskset -a -c -p "$sc_l" "$sc_p" > /dev/null 2>&1 && sc_n=$((sc_n + 1))
+    done < $B.steam-cores
+    # processes Steam started during the game inherited the small cores: every core for them
+    sc_m=0 sc_all=$(cat /sys/devices/system/cpu/online 2>/dev/null)
+    for sc_p in $(cat "${STEAM_SG:-/nonexistent}/cgroup.procs" 2>/dev/null); do
+        grep -q "^$sc_p " $B.steam-cores && continue
+        [ "$(taskset -c -p "$sc_p" 2>/dev/null | sed 's/.*: //')" = "${STEAM_SMALL:-}" ] && taskset -a -c -p "$sc_all" "$sc_p" > /dev/null 2>&1 && sc_m=$((sc_m + 1))
+    done
+    echo "steam cores: $sc_n of Steam's processes back on their own cores$([ $sc_m -gt 0 ] && echo ", $sc_m started during the game on every core")" >> $B.log
+    rm -f $B.steam-cores
+}
+steam_cores
 # Steam's memory during a game (stage 5.3): UTDECK_STEAM_RECLAIM=1 (defaults.env; Settings turns it
 # off) pushes hidden Steam's own processes, its client and its web helper (the Chromium behind its
 # interface, which nobody sees here), out of RAM once the game is up: through /proc/<pid>/reclaim (a
@@ -774,6 +859,7 @@ while next=$(prefix_program); [ -n "$next" ]; do
 done
 # The game's process has ended: the app's library comes back (only if the file is still this run's).
 read -r _ pid _ < "$STATE/game" 2>/dev/null && [ "$pid" = $$ ] && rm -f "$STATE/game"
+steam_cores_back   # before Steam's cloud sync, which starts when this script ends
 [ -n "${AP:-}" ] && kill $AP 2>/dev/null   # the screen's own timeout applies again
 [ -n "${RP:-}" ] && kill $RP 2>/dev/null   # Steam's memory helper, if it still waits
 [ -n "${FP:-}" ] && kill $FP 2>/dev/null   # Steam back to its desktop layout (the helper logs it)
