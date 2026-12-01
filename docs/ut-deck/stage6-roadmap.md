@@ -422,8 +422,14 @@ From 5.4 (other losses, [stage5-roadmap.md](stage5-roadmap.md)):
   `wine/runtime` points at it, 20261129.8 kept for going back, 20261129.7 removed, the download folder
   emptied, Proton's base untouched and offered nothing. Test file, server and test line removed
   afterwards (the list back as the click's). Games use it from their next start (`utdeck-compat`
-  updates a prefix to a new runtime then). Left to the maintainer: a GitHub release of `11.16-20261201`
-  and the repository's `runtimes.list` pointing at it, so the next click offers it to other phones.
+  updates a prefix to a new runtime then). Released the same day (the maintainer's OK) as the
+  pre-release [`runtime-11.16-20261201`](https://github.com/alpha-liu-01/UTDeck/releases/tag/runtime-11.16-20261201),
+  tagged on commit 548441c; `runtimes.list`'s `default` line points at it, so the next click offers it
+  to phones with an older default runtime. Its notes list everything new against the last release,
+  `11.16-20261128` (the 20261129 builds were never published): Wine 0028-0032, Mesa 26.3.1 with its
+  patches 0000 and 0007, DXVK 3.2 beside 2.7.1, Box64's patch 0002, MangoHud 0005 and 0006. Proton's
+  line still names `proton11.0-20261124`; the Ace 5's Proton base is a newer hand-pushed build
+  (`proton11.0-20261129.2`), not yet released.
 - Steam's downloads UTDeck does not use: looked at 2026-12-01 and **kept** (the maintainer). Steam Linux
   Runtime 1.0 (223 MB), 2.0 (677 MB) and Steam's FEX tool (25 MB) came on 2026-11-28 for Aperture Desk
   Job, which Steam installed as its Linux build (`linuxsteamrt64`; Steam's compatibility log: "AppID
