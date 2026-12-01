@@ -12,7 +12,17 @@ Page {
 
     readonly property var overlayLevels: ["off", "fps", "frametime", "full"]
     readonly property var overlayPositions: ["top-left", "top-center", "top-right"]
-    readonly property var fpsLimits: ["off", "28", "30", "40", "45", "48", "60"]
+    // Stage 6.7: from the display service's modes where the phone has it (uneven ones marked), the old
+    // list elsewhere; a stored limit not among them is added when the page loads.
+    readonly property var fpsInfo: gameSettings.fpsLimitChoices()
+    property var fpsLimits: ["off"].concat(fpsInfo.caps.map(function(c) { return c.value }))
+    function fpsLimitName(limit) {
+        if (limit === "off")
+            return i18n.tr("Off")
+        const cap = page.fpsInfo.caps.filter(function(c) { return c.value === limit })[0]
+        return page.fpsInfo.service && (!cap || !cap.even) ? i18n.tr("%1 fps (uneven on this screen)").arg(limit)
+                                                          : i18n.tr("%1 fps").arg(limit)
+    }
     readonly property var scales: ["fit", "stretch", "center"]
     // Set once the selectors show the saved values: a change before that is the page filling them in.
     property bool overlayReady: false
@@ -41,6 +51,8 @@ Page {
         const g = gameSettings.loadGlobal()
         overlaySelector.selectedIndex = Math.max(0, page.overlayLevels.indexOf(g.overlay))
         positionSelector.selectedIndex = Math.max(0, page.overlayPositions.indexOf(g.overlayPosition))
+        if (g.fpsLimit && page.fpsLimits.indexOf(g.fpsLimit) < 0)
+            page.fpsLimits = page.fpsLimits.concat([g.fpsLimit])
         fpsLimitSelector.selectedIndex = Math.max(0, page.fpsLimits.indexOf(g.fpsLimit))
         steamReclaimSwitch.checked = g.steamReclaim
         scaleSelector.selectedIndex = Math.max(0, page.scales.indexOf(g.scale))
@@ -118,8 +130,7 @@ Page {
                 id: fpsLimitSelector
 
                 text: i18n.tr("For all games")
-                model: [i18n.tr("Off"), i18n.tr("%1 fps").arg(28), i18n.tr("%1 fps").arg(30), i18n.tr("%1 fps").arg(40),
-                        i18n.tr("%1 fps").arg(45), i18n.tr("%1 fps").arg(48), i18n.tr("%1 fps").arg(60)]
+                model: page.fpsLimits.map(page.fpsLimitName)
                 onSelectedIndexChanged: page.saveOverlay()
             }
 
@@ -127,7 +138,9 @@ Page {
                 width: parent.width
                 wrapMode: Text.Wrap
                 color: theme.palette.normal.backgroundSecondaryText
-                text: i18n.tr("Games draw no more pictures a second than this, from their next start: steadier frame times, a cooler phone, a longer battery. 30 and 60 match the screen's 60 Hz exactly. A game's own settings page can choose another limit.")
+                text: page.fpsInfo.service
+                      ? i18n.tr("Games draw no more pictures a second than this, from their next start: steadier frame times, a cooler phone, a longer battery. While a game runs, the screen switches to a refresh rate the limit divides (45 on 90 Hz), so every picture stays on the screen equally long; a limit marked uneven fits none of this screen's rates. A game's own settings page can choose another limit.")
+                      : i18n.tr("Games draw no more pictures a second than this, from their next start: steadier frame times, a cooler phone, a longer battery. 30 and 60 match the screen's 60 Hz exactly. A game's own settings page can choose another limit.")
             }
 
             Label {

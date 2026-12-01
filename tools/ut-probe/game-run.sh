@@ -32,7 +32,41 @@ for v in ${GAME_ENV:-}; do export "$v"; done
 # Before them, the user's own choices for all games (stage 5.1), from user.env, which the app's
 # Settings page writes (defaults.env is replaced with each app update, user.env stays): only UTDeck's
 # own names (UTDECK_*). So: the game's own setting, then the user's, then the defaults.
-DEFAULTS= USERSET=
+# Stage 6.9 (step 5, the maintainer's design of 2026-12-01): between the game's own settings and the
+# user's, the game's measured recommendation from game-defaults.env, one line per game: this script's
+# label, then NAME=value words (a # starts a comment), e.g.
+#   steam-1332010 UTDECK_FPS_LIMIT=30 UTDECK_CLOCKS=auto UTDECK_THERMAL_LEVEL=4
+# It wins over the user's frame cap for all games (it was measured for this game) and is replaced with
+# each app update, like defaults.env. Its lines apply only where they were measured: where the port
+# offers Performance1 version 2 with its clock tables (a frame cap measured at 90 or 120 Hz would not
+# divide a 60 Hz panel, and the clock profile needs the service); elsewhere the game runs as before.
+DEFAULTS= USERSET= GAMEDEF= GAMEOWN=
+if [ -f $W/game-defaults.env ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ]; then
+    rec=$(awk -v l="$LABEL" '$1 == l { sub(/[ \t]*#.*/, ""); sub(/^[^ \t]+[ \t]*/, ""); print; exit }' $W/game-defaults.env)
+    if [ -n "$rec" ]; then
+        PF=io.github.alphaliu01.utdeck.Performance1
+        PFO=/io/github/alphaliu01/utdeck/Performance1
+        v=$(busctl --system get-property $PF $PFO $PF Version 2> /dev/null | cut -d' ' -f2)
+        t=$(busctl --system get-property $PF $PFO $PF Tables 2> /dev/null | cut -d' ' -f2)
+        if [ "${v:-0}" -ge 2 ] 2> /dev/null && [ "${t:-0}" -gt 0 ] 2> /dev/null; then
+            set -f
+            for kv in $rec; do
+                n=${kv%%=*}
+                case "$kv" in *=*) ;; *) continue ;; esac
+                case "$n" in '' | [!A-Z_]* | *[!A-Z0-9_]*) continue ;; esac   # a plain name only: it goes through eval
+                if eval "[ -z \"\${$n+x}\" ]"; then export "$kv"; GAMEDEF="$GAMEDEF $kv"; else GAMEOWN="$GAMEOWN $kv"; fi
+            done
+            set +f
+            [ -n "$GAMEOWN" ] && GAMEDEF="$GAMEDEF (the game's own settings instead of:$GAMEOWN)"
+        else
+            GAMEDEF=" (none: the port offers no Performance1 version 2 with clock tables)"
+        fi
+    fi
+fi
+# The game's page's "As in Settings" for the frame cap where the game has a recommendation
+# (UTDECK_FPS_LIMIT=settings): the recommendation's cap is left out above, and the user's own for all
+# games (user.env, below) or none applies.
+[ "${UTDECK_FPS_LIMIT:-}" = settings ] && unset UTDECK_FPS_LIMIT
 if [ -f $W/user.env ]; then
     while IFS= read -r line; do
         case "$line" in
@@ -88,6 +122,7 @@ if [ ! -d "$WINEPREFIX/drive_c" ]; then
 fi
 { printf 'game: %s, in %s: %s %s\n' "$LABEL" "$DIR" "$EXE" "$*"; echo "runtime: $(command -v wine), prefix $WINEPREFIX";
   echo "overrides: $WINEDLLOVERRIDES"; echo "extra: ${GAME_ENV:-}"; echo "defaults:$DEFAULTS";
+  [ -n "$GAMEDEF" ] && echo "recommended for this game:$GAMEDEF"
   [ -n "$USERSET" ] && echo "user settings:$USERSET"
   echo "app: ${UTDECK_APP_ID:-none (UTDeck not running)}"
   case "$HODLL" in   # env.sh's default (stage 6.5) or the game's own choice
@@ -104,8 +139,9 @@ echo "dxvk: $($W/prefix-dlls.sh --choice 2>/dev/null)" >> $B.log
 # The performance overlay (stage 5.1) and the frame rate limit (stage 5.2), both MangoHud's, from the
 # game's settings or the user's (user.env):
 #   UTDECK_OVERLAY = off, fps, frametime or full; UTDECK_OVERLAY_POSITION = top-left, top-center or
-#   top-right; UTDECK_FPS_LIMIT = off, 28, 30, 40, 45, 48 or 60 (each divides a refresh rate phones'
-#   panels offer: 144/5, 60/2, 120/3, 90/2, 144/3, 60).
+#   top-right; UTDECK_FPS_LIMIT = off or 15 to 240 (stage 6.7). The app offers what divides the panel's
+#   modes where the display service lists them; elsewhere 28, 30, 40, 45, 48 or 60 (each divides a
+#   refresh rate phones' panels offer: 144/5, 60/2, 120/3, 90/2, 144/3, 60).
 # Either one on: the runtime's MangoHud layer (lib/gpu/layers, listed by env.sh) is enabled by name,
 # with a settings file for this run next to its logs ($B.overlay.conf; it replaces one a game's own
 # settings may name). legacy_layout=0 shows exactly the listed items, in that order. A limit without
@@ -122,7 +158,13 @@ echo "dxvk: $($W/prefix-dlls.sh --choice 2>/dev/null)" >> $B.log
 overlay=${UTDECK_OVERLAY:-off} limit=${UTDECK_FPS_LIMIT:-off}
 [ "${UTDECK_SETUP_RUN:-0}" = 1 ] && overlay=off limit=off
 case "$overlay" in fps|frametime|full|off) ;; *) echo "overlay: unknown setting \"$overlay\", left off" >> $B.log; overlay=off ;; esac
-case "$limit" in 28|30|40|45|48|60|off) ;; *) echo "frame rate limit: unknown setting \"$limit\", left off" >> $B.log; limit=off ;; esac
+# The limit (stage 6.7): off or a whole number of frames a second, 15 to 240 (the app offers the ones
+# the display service's modes divide, 90 and 120 among them where the panel has them).
+case "$limit" in
+off) ;;
+''|*[!0-9]*) echo "frame rate limit: unknown setting \"$limit\", left off" >> $B.log; limit=off ;;
+*) [ "$limit" -ge 15 ] && [ "$limit" -le 240 ] || { echo "frame rate limit: $limit is outside 15-240, left off" >> $B.log; limit=off; } ;;
+esac
 # The panel for the limit (stage 5.2, with giuliac-ut's stage 3 item 17): where the phone's display
 # service offers io.github.alphaliu01.utdeck.DisplayTiming1, the limit is asked for there. The
 # service sets the panel to its lowest mode that is a whole multiple of the limit, for as long as
@@ -142,6 +184,174 @@ if [ "$limit" != off ] && command -v busctl > /dev/null; then
         [ -n "$timing" ] && export UTDECK_DISPLAY_TIMING=$timing
         echo "display: limit $limit as $fps fps at $(echo "$r" | cut -d' ' -f3) Hz (request $(echo "$r" | cut -d' ' -f5)), timing ${timing:-none}" >> $B.log
     fi
+fi
+# The game in front (stage 6.9, with giuliac-ut's item 12, UTDeck's port item P1): where the phone offers
+# io.github.alphaliu01.utdeck.Performance1, this script holds it for as long as it runs (it waits for the
+# game), as it holds the panel above. The port then lifts the vendor's clock caps (on the OnePlus Ace 5
+# the A520s and A720s are held below their top clocks until a game asks, as Android's performance HAL
+# would) and sets the thermal balance level: which parts give way first when the phone is hot (the
+# temperature limits stay the same at every level). UTDECK_THERMAL_LEVEL (the game's settings or the
+# user's): 0 or unset = the port's default, 1-5 = a level from the port's Levels list (on the Ace 5:
+# 1 cpu-max, 2 cpu, 3 balanced, 4 gpu, 5 gpu-max), off = no hold (the vendor's caps and the boot's rules,
+# for comparisons). No service (other phones): nothing.
+# UTDECK_CLOCKS (stage 6.9's clock profile, the game's settings): ceilings for the hold, as
+# device:kHz pairs separated by commas, the devices and clocks from the service's Tables property (on
+# the Ace 5 policy0 the A520s, policy2 and policy5 the A720s, policy7 the X4, gpu), for example
+# UTDECK_CLOCKS=policy7:1939200,policy2:1920000,gpu:578000. The port rounds each down to an entry of
+# the device's table and never above its top, so a ceiling only lowers a clock; the thermal rules stay
+# underneath. Empty or unset = no ceilings (a plain hold). Needs the service's version 2 (HoldProfile).
+# UTDECK_CLOCKS=auto (or auto among pairs, e.g. auto,gpu:680000; a pair replaces auto's value for its
+# device): the ceilings worked out from the service's Tables and the cores' sizes (cpu_capacity), by
+# role, never by phone name: the biggest core (big) at 60 % of its top clock, the next largest cluster
+# (mid) at the same clock, the smallest cores (little) at 30 % of theirs, any cluster in between (other)
+# at 37 %, the GPU at 70 %, each rounded down to an entry of its table. A role with a percentage replaces
+# auto's rule for it (stage 6.9's step 5, so that a recommendation means the same on any phone):
+# auto,big:70 = the biggest core at 70 % of its top (on the Ace 5 2304000, Ys IX's measured value);
+# big, mid, other and little take 1-100, and gpu takes 1-100 as a percentage, more as kHz.
+# UTDECK_CLOCKS=off: no ceilings, a plain hold (the game's page's "Full speed"; it also keeps a
+# recommendation's profile away). Stage 6.9's recipe (the maintainer: the big core and three
+# middle cores at a middle clock, the GPU at a middle clock), measured on the OnePlus Ace 5 in Stray at
+# 30 fps, where it gives policy7 1939200, policy2 1920000, policy5 1075200, policy0 672000, gpu 629000.
+level=${UTDECK_THERMAL_LEVEL:-0}
+[ "${UTDECK_SETUP_RUN:-0}" = 1 ] && level=off
+case "$level" in
+off) ;;
+[0-9]) ;;
+*) echo "performance: unknown thermal level \"$level\", the port's default used" >> $B.log; level=0 ;;
+esac
+# the game's pairs ("dev kHz dev kHz ...") and whether it asks for auto; a malformed pair is left out
+# and logged
+clocks_auto=0 clocks_pairs= clocks_roles=
+for c in $(echo "${UTDECK_CLOCKS:-}" | tr ',' ' '); do
+    case "$c" in
+    auto) clocks_auto=1 ;;
+    off) ;;   # no profile (the game's page's "Full speed", also over a recommendation)
+    big:* | mid:* | other:* | little:* | gpu:*)
+        pct=${c#*:}
+        case "$pct" in
+        '' | *[!0-9]*) echo "performance: clock ceiling \"$c\" not understood (role:percent), left out" >> $B.log ;;
+        *)
+            if [ "$pct" -ge 1 ] && [ "$pct" -le 100 ]; then
+                clocks_roles="$clocks_roles ${c%%:*}=$pct"
+            elif [ "${c%%:*}" = gpu ]; then
+                clocks_pairs="$clocks_pairs gpu $pct"   # kHz for the device called gpu
+            else
+                echo "performance: clock ceiling \"$c\" not understood (a role takes 1-100 %), left out" >> $B.log
+            fi ;;
+        esac ;;
+    *[!a-z0-9:]* | :* | *: | *:*:*) echo "performance: clock ceiling \"$c\" not understood (device:kHz), left out" >> $B.log ;;
+    [a-z]*:[0-9]*)
+        case "${c#*:}" in
+        *[!0-9]*) echo "performance: clock ceiling \"$c\" not understood (device:kHz), left out" >> $B.log ;;
+        *) clocks_pairs="$clocks_pairs ${c%%:*} ${c#*:}" ;;
+        esac ;;
+    *) echo "performance: clock ceiling \"$c\" not understood (device:kHz), left out" >> $B.log ;;
+    esac
+done
+# auto's ceilings as "dev kHz" lines, from the service's Tables ("a(sau) N dev count kHz ... dev ...")
+# and each CPU policy's core size; nothing when the service has no Tables (its version 1)
+cpu_sys=/sys/devices/system/cpu
+clocks_auto_ceilings() {
+    sizes=$(for p in $cpu_sys/cpufreq/policy*; do
+        [ -r $p/related_cpus ] || continue
+        echo "${p##*/} $(cat $cpu_sys/cpu$(cut -d' ' -f1 $p/related_cpus)/cpu_capacity 2> /dev/null)"
+    done)
+    busctl --system get-property $PF $PFO $PF Tables 2> /dev/null | tr -d '"' | awk -v sizes="$sizes" -v roles="$clocks_roles" '
+        function down(d, v,   j, r) {   # the highest entry not above v, else the lowest entry
+            r = -1
+            for (j = 1; j <= cnt[d]; j++) if (tab[d, j] <= v && tab[d, j] > r) r = tab[d, j]
+            if (r < 0) for (j = 1; j <= cnt[d]; j++) if (r < 0 || tab[d, j] < r) r = tab[d, j]
+            return r
+        }
+        function top(d,   j, m) { m = 0; for (j = 1; j <= cnt[d]; j++) if (tab[d, j] > m) m = tab[d, j]; return m }
+        BEGIN {
+            n = split(sizes, L, "\n"); for (i = 1; i <= n; i++) { split(L[i], f, " "); size[f[1]] = f[2] + 0 }
+            n = split(roles, R, " "); for (i = 1; i <= n; i++) { split(R[i], f, "="); pct[f[1]] = f[2] / 100 }
+        }
+        $1 == "a(sau)" {
+            i = 3
+            while (i < NF) {
+                d = $i; k = $(i + 1) + 0; dev[++nd] = d; cnt[d] = k
+                for (j = 1; j <= k; j++) tab[d, j] = $(i + 1 + j) + 0
+                i += k + 2
+            }
+        }
+        END {
+            for (i = 1; i <= nd; i++) if (dev[i] ~ /^policy/ && size[dev[i]] > 0) c[++nc] = dev[i]
+            for (i = 2; i <= nc; i++) {   # biggest cores first
+                x = c[i]
+                for (j = i - 1; j >= 1 && size[c[j]] < size[x]; j--) c[j + 1] = c[j]
+                c[j + 1] = x
+            }
+            # each role: its percentage if given, else the rule above (mid: the big core at 60 %, its clock)
+            if (nc >= 1) {
+                big60 = down(c[1], top(c[1]) * 0.60)
+                print c[1], ("big" in pct ? down(c[1], top(c[1]) * pct["big"]) : big60)
+            }
+            if (nc >= 3) print c[2], ("mid" in pct ? down(c[2], top(c[2]) * pct["mid"]) : down(c[2], big60))
+            for (i = 3; i < nc; i++) print c[i], down(c[i], top(c[i]) * ("other" in pct ? pct["other"] : 0.37))
+            if (nc >= 2) print c[nc], down(c[nc], top(c[nc]) * ("little" in pct ? pct["little"] : 0.30))
+            if (cnt["gpu"] > 0) print "gpu", down("gpu", top("gpu") * ("gpu" in pct ? pct["gpu"] : 0.70))
+        }'
+}
+if [ "$level" != off ] && command -v busctl > /dev/null; then
+    PF=io.github.alphaliu01.utdeck.Performance1
+    PFO=/io/github/alphaliu01/utdeck/Performance1
+    set_ceil= auto=
+    [ $clocks_auto = 0 ] && [ -n "$clocks_roles" ] &&
+        echo "performance: clock ceilings by role ($clocks_roles ) need auto in UTDECK_CLOCKS, left out" >> $B.log
+    if [ $clocks_auto = 1 ]; then
+        auto=$(clocks_auto_ceilings)
+        if [ -n "$auto" ]; then
+            echo "performance: clock profile auto (kHz) $(echo "$auto" | paste -sd, - | sed 's/,/, /g')" >> $B.log
+        else
+            echo "performance: clock profile auto left out (the port offers no clock tables or core sizes)" >> $B.log
+        fi
+    fi
+    # the ceilings as busctl arguments ("N dev kHz ..."): auto's first, the game's pairs after, the last
+    # one for a device kept
+    ceil_args=$(echo $auto $clocks_pairs | awk '{
+        for (i = 1; i < NF; i += 2) { if (!($i in v)) o[++n] = $i; v[$i] = $(i + 1) }
+        for (j = 1; j <= n; j++) printf " %s %s", o[j], v[o[j]] }')
+    ceil_n=$(echo $ceil_args | awk '{ print NF / 2 }')
+    if [ $ceil_n -gt 0 ]; then
+        # "ua(su) ID N dev kHz ...": the ceilings as the port set them
+        if r=$(busctl --system call $PF $PFO $PF HoldProfile "ua(su)u" "$level" $ceil_n $ceil_args $$ 2>&1); then
+            set_ceil=$(echo "$r" | tr -d '"' | awk '{ s = ""; for (i = 4; i < NF; i += 2) s = s (s == "" ? "" : ", ") $i " " $(i + 1); print s }')
+            r="u $(echo "$r" | cut -d' ' -f2)"
+        else
+            echo "performance: the clock profile was refused ($(echo "$r" | tail -1)), a plain hold instead" >> $B.log
+            r=$(busctl --system call $PF $PFO $PF Hold uu "$level" $$ 2>&1)
+        fi
+    else
+        r=$(busctl --system call $PF $PFO $PF Hold uu "$level" $$ 2>&1)
+    fi
+    case "$r" in
+    "u "*)
+        # "u ID"; the level in force and its name from the service's own properties
+        now=$(busctl --system get-property $PF $PFO $PF Level 2> /dev/null | cut -d' ' -f2)
+        name=$(busctl --system get-property $PF $PFO $PF Levels 2> /dev/null | tr -d '"' |
+            awk -v l="$now" '{ for (i = 3; i < NF; i += 2) if ($i == l) print $(i + 1) }')
+        echo "performance: held (hold ${r#u }), thermal level ${now:-?} ${name:-}, the clock caps lifted" >> $B.log
+        [ -n "$set_ceil" ] && echo "performance: clock ceilings (kHz) $set_ceil" >> $B.log
+        # Stage 6.9: under a clock profile the boost only pins each core at its ceiling while the frame
+        # cap leaves it idle part of each frame (Stray: the same frame rate, more power), so it is off
+        # unless the game's own settings or its recommendation set it.
+        if [ -n "$set_ceil" ]; then
+            case " $DEFAULTS $USERSET " in
+            *" UTDECK_BOOST="*)
+                if [ "${UTDECK_BOOST:-0}" != 0 ]; then
+                    UTDECK_BOOST=0
+                    echo "performance: the CPU boost off under the clock profile (a game's UTDECK_BOOST would keep it)" >> $B.log
+                fi ;;
+            esac
+        fi
+        ;;
+    *)
+        if busctl --system status $PF > /dev/null 2>&1 || busctl --system list --activatable 2> /dev/null | grep -q "^$PF "; then
+            echo "performance: the hold was refused: $(echo "$r" | tail -1)" >> $B.log
+        fi ;;
+    esac
 fi
 if [ "$overlay" != off ] || [ "$limit" != off ]; then
     if [ -f $W/runtime/lib/gpu/layers/MangoHud.json ]; then
@@ -267,9 +477,22 @@ K=/sys/class/kgsl/kgsl-3d0
 # the surface (shell_*, from its horae service) where there is one, the battery; the battery's
 # current in mA (the kernel's unit is µA, but a driver may report mA: the phone's port then says so
 # with the udev property UPOWER_BATTERY_CURRENT_NOW_SCALE, which its UPower reads too, 1000 on the
-# OnePlus Ace 5); free memory, the game's resident memory (all
+# OnePlus Ace 5); the power (stage 6.9, below); free memory, the game's resident memory (all
 # its .exe processes but Wine's own), swap in use; the charging state.
+# The power, in mW: in_mW what the charger input brings (voltage_now times current_now of the USB supply,
+# while it is online), bat_mW what the battery gives (negative while it charges), power_mW their sum: the
+# phone's whole draw, the charger's own loss included. A phone on a charger is not "charging" while a game
+# runs: on the OnePlus Ace 5 a PC's port gives 500 mA and the battery discharged about 850 mA beside it.
+# The sign of the battery's current_now differs between drivers (the OnePlus Ace 5 reports a discharge as
+# positive), and the battery's status cannot tell it: on a charger it says "Charging" while a game drains
+# the battery (seen 2026-11-30: "Charging" at +2003 mA). So the sign is learnt from the first sample that
+# can only be a discharge: no charger input, or more power through the battery than the input brings
+# (a battery cannot charge with more than comes in). Until then, no battery or total figure.
 CF=/sys/devices/system/cpu/cpufreq BAT=/sys/class/power_supply/battery
+USB=
+for p in /sys/class/power_supply/usb /sys/class/power_supply/*; do
+    case "$(cat $p/type 2>/dev/null)" in USB*|Mains) [ -f $p/current_now ] && [ -f $p/voltage_now ] && { USB=$p; break; } ;; esac
+done
 CL= ZC= ZG= ZS= ZQ= ZH=
 for p in $CF/policy*; do [ -d "$p" ] && CL="$CL${p##*/}:$(cat $p/related_cpus 2>/dev/null);"; done
 for z in /sys/class/thermal/thermal_zone*; do
@@ -284,8 +507,8 @@ for z in /sys/class/thermal/thermal_zone*; do
 done
 BS=$(udevadm info -q property -p /sys/class/power_supply/battery 2>/dev/null | sed -n 's/^UPOWER_BATTERY_CURRENT_NOW_SCALE=//p')
 case "$BS" in ''|*[!0-9]*) BS=1 ;; esac
-echo "# sampler: clusters ${CL:-none}, $(echo $ZC | wc -w) CPU zones, $(echo $ZG | wc -w) GPU zones, skin ${ZS:-none}, board ${ZQ:-none}, $(echo $ZH | wc -w) surface zones, battery current scale $BS" > $B.sensors
-awk -v CL="$CL" -v ZC="$ZC" -v ZG="$ZG" -v ZS="$ZS" -v ZQ="$ZQ" -v ZH="$ZH" -v BS="$BS" -v K=$K -v CF=$CF -v BAT=$BAT '
+echo "# sampler: clusters ${CL:-none}, $(echo $ZC | wc -w) CPU zones, $(echo $ZG | wc -w) GPU zones, skin ${ZS:-none}, board ${ZQ:-none}, $(echo $ZH | wc -w) surface zones, battery current scale $BS, charger input ${USB:-none}" > $B.sensors
+awk -v CL="$CL" -v ZC="$ZC" -v ZG="$ZG" -v ZS="$ZS" -v ZQ="$ZQ" -v ZH="$ZH" -v BS="$BS" -v K=$K -v CF=$CF -v BAT=$BAT -v USB="$USB" '
 function rd(f,   l, r) { if (f == "") return ""; r = (getline l < f); close(f); return r > 0 ? l : "" }
 function num(f,   v) { v = rd(f); gsub(/[^0-9-]/, "", v); return v }
 function scaled(f, d,   v) { v = num(f); return v == "" ? "?" : int(v / d) }
@@ -352,6 +575,23 @@ BEGIN {
         line = line " cpu=" temp(ZC) " gpu=" temp(ZG) " skin=" temp(ZS) (ZQ == "" ? "" : " board=" temp(ZQ)) (ZH == "" ? "" : " surface=" temp(ZH))
         bc = num(BAT "/current_now")
         bt = num(BAT "/temp"); line = line " bat=" (bt == "" ? "?" : int(bt / 10)) " bat_mA=" (bc == "" ? "?" : int(bc * BS / 1000))
+        # the power: µV times µA (the battery current through its scale) is pW; mW is that / 1e9
+        pin = ""
+        if (USB != "") {
+            if (num(USB "/online") == "0") pin = 0
+            else { uv = num(USB "/voltage_now"); ui = num(USB "/current_now"); if (uv != "" && ui != "") pin = int(uv * ui / 1e9 + 0.5) }
+        }
+        bv = num(BAT "/voltage_now"); pb = ""
+        if (BD == 0 && bv != "" && bc != "" && bc != 0) {
+            # learn the sign of a discharge (see above): no input, or more through the battery than comes in
+            pa = bv * (bc < 0 ? -bc : bc) * BS / 1e9
+            if (pin == 0 || (pin != "" && pa > pin * 1.1 + 100)) {
+                BD = bc > 0 ? 1 : -1
+                print "# battery: a discharge reads " (BD > 0 ? "positive" : "negative") " here (learnt at " now ")"
+            }
+        }
+        if (BD != 0 && bv != "" && bc != "") pb = int(BD * bv * bc * BS / 1e9 + 0.5)
+        line = line " in_mW=" (pin == "" ? "?" : pin) " bat_mW=" (pb == "" ? "?" : pb) " power_mW=" (pin == "" || pb == "" ? "?" : pin + pb)
         meminfo()
         line = line " mem_avail=" MA "MB game_rss=" rss() "MB swap_used=" (ST == "" || SF == "" ? "?" : int((ST - SF) / 1024)) "MB"
         st = rd(BAT "/status"); gsub(/ /, "_", st); line = line " " (st == "" ? "?" : tolower(st))

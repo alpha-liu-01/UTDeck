@@ -6,7 +6,8 @@
 #
 # Default: unpacks build/runtime/utdeck-runtime-<version>.tar.xz into wine/runtime-<version>/ on the
 # phone and points wine/runtime at it (older versions stay, for going back); installs env.sh (from
-# wine-env.sh), prefix-dlls.sh, get-runtime.sh, game-run.sh and defaults.env (stage 3.4). Proton's: pushes
+# wine-env.sh), prefix-dlls.sh, get-runtime.sh, game-run.sh, defaults.env (stage 3.4) and game-defaults.env
+# (stage 6.9). Proton's: pushes
 # build/runtime-proton/utdeck-runtime-proton<version>.tar.xz with its checksum and installs it with
 # get-runtime.sh, the same script that downloads it on request (stage 3.3, step 5.5). Does not
 # touch any prefix.
@@ -19,7 +20,7 @@ free=$(adb shell "df -m /home/phablet | awk 'NR == 2 {print \$4}'" | tr -d '\r\n
 [ "${free:-0}" -ge 1600 ] || { echo "not enough space on the phone: ${free:-?} MB free, 1600 MB needed; nothing was changed" >&2; exit 1; }
 adb push -q "$REPO_DIR/tools/ut-probe/wine-env.sh" "$W/env.sh" > /dev/null
 adb push -q "$REPO_DIR/tools/ut-probe/prefix-dlls.sh" "$W/prefix-dlls.sh" > /dev/null
-adb push -q "$REPO_DIR/tools/ut-probe/get-runtime.sh" "$REPO_DIR/tools/ut-probe/runtimes.list" "$REPO_DIR/tools/ut-probe/defaults.env" "$REPO_DIR/tools/ut-probe/game-run.sh" "$REPO_DIR/tools/ut-probe/utdeck-boost.py" "$REPO_DIR/tools/ut-probe/uclamp-show.py" "$REPO_DIR/tools/ut-probe/utdeck-pause.py" "$REPO_DIR/tools/ut-probe/utdeck-awake.py" "$REPO_DIR/tools/ut-probe/utdeck-steamfocus.py" "$REPO_DIR/tools/ut-probe/utdeck-setupwatch.py" "$REPO_DIR/tools/ut-probe/lifecycle-watch.sh" "$REPO_DIR/tools/ut-probe/controllers.reg" "$REPO_DIR/tools/ut-probe/controllers-hidraw-off.reg" "$REPO_DIR/tools/ut-probe/padlayout.py" "$REPO_DIR/tools/ut-probe/frametimes.py" "$REPO_DIR/tools/ut-probe/own-run.sh" "$REPO_DIR/tools/ut-probe/steam-compat/utdeck-profile.py" "$W/" > /dev/null
+adb push -q "$REPO_DIR/tools/ut-probe/get-runtime.sh" "$REPO_DIR/tools/ut-probe/runtimes.list" "$REPO_DIR/tools/ut-probe/defaults.env" "$REPO_DIR/tools/ut-probe/game-defaults.env" "$REPO_DIR/tools/ut-probe/game-run.sh" "$REPO_DIR/tools/ut-probe/utdeck-boost.py" "$REPO_DIR/tools/ut-probe/uclamp-show.py" "$REPO_DIR/tools/ut-probe/utdeck-pause.py" "$REPO_DIR/tools/ut-probe/utdeck-awake.py" "$REPO_DIR/tools/ut-probe/utdeck-steamfocus.py" "$REPO_DIR/tools/ut-probe/utdeck-setupwatch.py" "$REPO_DIR/tools/ut-probe/lifecycle-watch.sh" "$REPO_DIR/tools/ut-probe/controllers.reg" "$REPO_DIR/tools/ut-probe/controllers-hidraw-off.reg" "$REPO_DIR/tools/ut-probe/padlayout.py" "$REPO_DIR/tools/ut-probe/frametimes.py" "$REPO_DIR/tools/ut-probe/own-run.sh" "$REPO_DIR/tools/ut-probe/steam-compat/utdeck-profile.py" "$W/" > /dev/null
 adb shell "chmod +x $W/prefix-dlls.sh $W/get-runtime.sh $W/game-run.sh $W/own-run.sh"
 
 if [ "${1:-}" = proton ]; then

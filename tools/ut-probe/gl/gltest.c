@@ -13,6 +13,10 @@
  *                             plain grey shared-memory buffer, and the GL picture goes into a
  *                             subsurface on top of it (desync, at 0,0, the window's size). Grey on
  *                             screen means the compositor does not show the subsurface.
+ *   gltest ... --buffer WxH   (wayland, 2026-11-30) draw into buffers of this size whatever size the
+ *                             compositor configures, as Wine does when its buffers do not match the
+ *                             window (wiliwili's 2400x1081 for a 2400x1080 screen), so the compositor
+ *                             has to scale them
  *   The window mode prints the distribution of the time between frames at the end.
  *
  * Uses the system's glvnd libEGL.so.1 / libOpenGL.so.0 / libGLESv2.so.2; which EGL vendor answers
@@ -45,6 +49,7 @@ static int flush_first;     /* --flush: glFlush before eglSwapBuffers */
 static double limit_fps;     /* --limit FPS: app-side frame limiter */
 static int windowed;         /* --windowed: no xdg_toplevel_set_fullscreen */
 static int use_subsurface;   /* --subsurface: GL into a subsurface over a grey shm buffer */
+static int buf_w, buf_h;     /* --buffer WxH: a fixed buffer size, not the configured one */
 
 /* GL entry points are fetched through EGL, so the same code drives desktop GL and GLES. */
 #define GLF(ret, name, args) static ret (*p_##name) args
@@ -309,6 +314,10 @@ static int window(int frames)
         gl_surf = child;
         printf("subsurface: GL into a child surface, a grey %dx%d buffer under it\n", w, h);
     }
+    if (buf_w > 0) {
+        printf("buffer: %dx%d whatever the window's size (configured %dx%d)\n", buf_w, buf_h, w, h);
+        w = buf_w; h = buf_h;
+    }
     struct wl_egl_window *ew = wl_egl_window_create(gl_surf, w, h);
 
     EGLDisplay dpy = eglGetPlatformDisplay(EGL_PLATFORM_WAYLAND_KHR, wd, NULL);
@@ -339,7 +348,7 @@ static int window(int frames)
     GLint tu = p_glGetUniformLocation(prog, "t");
     for (int f = 0; f < frames; f++) {
         wl_display_dispatch_pending(wd);
-        if (cfg_w && (cfg_w != w || cfg_h != h)) {
+        if (!buf_w && cfg_w && (cfg_w != w || cfg_h != h)) {
             w = cfg_w; h = cfg_h; wl_egl_window_resize(ew, w, h, 0, 0);
             if (use_subsurface) {
                 if (grey) wl_buffer_destroy(grey);
@@ -397,10 +406,11 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--limit") && i + 1 < argc) limit_fps = atof(argv[++i]);
         else if (!strcmp(argv[i], "--windowed")) windowed = 1;
         else if (!strcmp(argv[i], "--subsurface")) use_subsurface = 1;
+        else if (!strcmp(argv[i], "--buffer") && i + 1 < argc && sscanf(argv[i + 1], "%dx%d", &buf_w, &buf_h) == 2) i++;
         else frames = atoi(argv[i]);
     }
     if (!strcmp(mode, "headless")) return headless();
     if (!strcmp(mode, "wayland")) return window(frames);
-    fprintf(stderr, "usage: gltest headless|wayland [FRAMES] [--gles] [--interval N] [--flush] [--limit FPS] [--windowed] [--subsurface]\n");
+    fprintf(stderr, "usage: gltest headless|wayland [FRAMES] [--gles] [--interval N] [--flush] [--limit FPS] [--windowed] [--subsurface] [--buffer WxH]\n");
     return 2;
 }

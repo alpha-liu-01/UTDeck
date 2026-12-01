@@ -28,7 +28,9 @@ Page {
         return kb >= 1024 ? i18n.tr("%1 MB").arg((kb / 1024).toFixed(1)) : i18n.tr("%1 KB").arg(kb)
     }
 
-    readonly property var resolutions: ["native", "1200x540", "1600x720", "1920x864", "2000x900"]
+    // The resolutions (stage 6.7): native, then Wine's screen-shaped modes for this screen (patch 0008);
+    // a stored size not among them is added in apply(), so it is not lost.
+    property var resolutions: gameSettings.resolutionChoices()
     // The performance overlay (stage 5.1): "" is the level set for all games in Settings.
     readonly property var overlayLevels: ["", "off", "fps", "frametime", "full"]
     readonly property var overlayNames: ({off: i18n.tr("Off"), fps: i18n.tr("Frame rate"),
@@ -36,10 +38,49 @@ Page {
     // How a smaller picture is scaled (stage 4.10): "" is the choice set for all games in Settings.
     readonly property var scales: ["", "fit", "stretch", "center"]
     readonly property var scaleNames: ({fit: i18n.tr("Fit"), stretch: i18n.tr("Stretch"), center: i18n.tr("Centered (1:1)")})
-    // The frame rate limit (stage 5.2): "" is the limit set for all games in Settings.
-    readonly property var fpsLimits: ["", "off", "28", "30", "40", "45", "48", "60"]
+    // The frame rate limit (stage 5.2): "" is the limit set for all games in Settings. Stage 6.7: the
+    // limits from the display service's modes where the phone has it (uneven ones marked), the old list
+    // elsewhere; a stored limit not among them is added in apply().
+    readonly property var fpsInfo: gameSettings.fpsLimitChoices()
+    // Stage 6.9: the game's measured recommendation (game-defaults.env) where the port offers clock
+    // profiles: "" is then the recommended cap, and "settings" the one in Settings.
+    readonly property var rec: page.s.recommended || ({})
+    readonly property bool recFps: !!page.rec.fpsLimit
+    property var fpsLimits: (page.recFps ? ["", "settings"] : [""]).concat(["off"])
+                            .concat(fpsInfo.caps.map(function(c) { return c.value }))
     function fpsLimitName(limit) {
-        return limit === "off" ? i18n.tr("Off") : i18n.tr("%1 fps").arg(limit)
+        if (limit === "off")
+            return i18n.tr("Off")
+        if (limit === "settings")
+            return i18n.tr("As in Settings (%1)").arg(page.fpsLimitName(gameSettings.loadGlobal().fpsLimit))
+        const cap = page.fpsInfo.caps.filter(function(c) { return c.value === limit })[0]
+        return page.fpsInfo.service && (!cap || !cap.even) ? i18n.tr("%1 fps (uneven on this screen)").arg(limit)
+                                                          : i18n.tr("%1 fps").arg(limit)
+    }
+    // The clock profile (stage 6.9): "" is the recommendation's (or none), "auto" Balanced, "off" Full
+    // speed, "custom" the text below. Shown only where the port offers clock profiles.
+    readonly property var perfValues: page.rec.clocks ? ["", "auto", "off", "custom"] : ["", "auto", "custom"]
+    readonly property string perfChoice: page.perfValues[performanceSelector.selectedIndex] || ""
+    // Whether the game will run under a clock profile (then the CPU boost is off, game-run.sh).
+    readonly property bool profileActive: !!page.s.performanceService
+        && (page.perfChoice === "" ? !!page.rec.clocks && page.rec.clocks !== "off"
+            : page.perfChoice === "custom" ? clocksField.text.trim() !== "" && clocksField.text.trim() !== "off"
+            : page.perfChoice === "auto")
+    // A profile in words: auto, then its roles and devices (big:70 -> the big core at 70 %).
+    function clocksName(clocks) {
+        const roles = {big: i18n.tr("the big core"), mid: i18n.tr("the middle cores"), other: i18n.tr("the other cores"),
+                       little: i18n.tr("the small cores"), gpu: i18n.tr("the GPU")}
+        const parts = []
+        for (const p of clocks.split(",")) {
+            const kv = p.split(":")
+            if (p === "auto")
+                parts.unshift(i18n.tr("balanced clocks"))
+            else if (kv.length === 2 && roles[kv[0]] && Number(kv[1]) <= 100)
+                parts.push(i18n.tr("%1 at %2 %").arg(roles[kv[0]]).arg(kv[1]))
+            else if (kv.length === 2)
+                parts.push(i18n.tr("%1 at %2 MHz").arg(kv[0]).arg(Math.round(Number(kv[1]) / 1000)))
+        }
+        return parts.join(", ")
     }
     readonly property var switchRows: [
         {id: "boost", title: i18n.tr("CPU boost"), subtitle: i18n.tr("Higher CPU clocks for the game: a few frames per second more, a little warmer.")},
@@ -58,7 +99,10 @@ Page {
             overlay: page.overlayLevels[overlaySelector.selectedIndex],
             fpsLimit: page.fpsLimits[fpsLimitSelector.selectedIndex],
             scale: page.scales[scaleSelector.selectedIndex],
+            performance: page.perfChoice,
+            clocks: clocksField.text,
             boost: switches.boost,
+            boostValue: page.s.boostValue,
             pause: switches.pause,
             awake: switches.awake,
             x87: switches.x87,
@@ -72,11 +116,17 @@ Page {
     function apply(settings) {
         page.s = settings
         runtimeSelector.selectedIndex = settings.runtime === "proton" ? 1 : 0
+        if (settings.resolution && page.resolutions.indexOf(settings.resolution) < 0)
+            page.resolutions = page.resolutions.concat([settings.resolution])
+        if (settings.fpsLimit && page.fpsLimits.indexOf(settings.fpsLimit) < 0)
+            page.fpsLimits = page.fpsLimits.concat([settings.fpsLimit])
         resolutionSelector.selectedIndex = Math.max(0, page.resolutions.indexOf(settings.resolution))
         translatorSelector.selectedIndex = Math.max(0, ["auto", "box64", "fex"].indexOf(settings.translator))
         overlaySelector.selectedIndex = Math.max(0, page.overlayLevels.indexOf(settings.overlay || ""))
         fpsLimitSelector.selectedIndex = Math.max(0, page.fpsLimits.indexOf(settings.fpsLimit || ""))
         scaleSelector.selectedIndex = Math.max(0, page.scales.indexOf(settings.scale || ""))
+        performanceSelector.selectedIndex = Math.max(0, page.perfValues.indexOf(settings.performance || ""))
+        clocksField.text = settings.clocks || ""
         switches.boost = !!settings.boost
         switches.pause = !!settings.pause
         switches.awake = !!settings.awake
@@ -86,7 +136,9 @@ Page {
         advancedArea.text = settings.advanced || ""
         // The switch rows made again: a tapped switch no longer follows its binding.
         switchRepeater.model = []
-        switchRepeater.model = page.switchRows
+        switchRepeater.model = Qt.binding(function() {
+            return page.switchRows.filter(function(r) { return r.id !== "boost" || !page.profileActive })
+        })
     }
 
     Component.onCompleted: {
@@ -186,7 +238,7 @@ Page {
                 id: resolutionSelector
 
                 text: i18n.tr("Resolution")
-                model: [i18n.tr("Native (the game's own choice)"), "1200x540", "1600x720", "1920x864", "2000x900"]
+                model: [i18n.tr("Native (the game's own choice)")].concat(page.resolutions.slice(1))
             }
 
             Label {
@@ -248,7 +300,8 @@ Page {
                 id: fpsLimitSelector
 
                 text: i18n.tr("Frame rate limit")
-                model: [i18n.tr("As in Settings (%1)").arg(page.fpsLimitName(gameSettings.loadGlobal().fpsLimit))]
+                model: [page.recFps ? i18n.tr("Recommended (%1)").arg(page.fpsLimitName(page.rec.fpsLimit))
+                                    : i18n.tr("As in Settings (%1)").arg(page.fpsLimitName(gameSettings.loadGlobal().fpsLimit))]
                        .concat(page.fpsLimits.slice(1).map(page.fpsLimitName))
             }
 
@@ -256,14 +309,64 @@ Page {
                 width: parent.width
                 wrapMode: Text.Wrap
                 color: theme.palette.normal.backgroundSecondaryText
-                text: i18n.tr("The game draws no more pictures a second than this: steadier frame times, a cooler phone, a longer battery. 30 and 60 match the screen's 60 Hz exactly.")
+                text: page.fpsInfo.service
+                      ? i18n.tr("The game draws no more pictures a second than this: steadier frame times, a cooler phone, a longer battery. While it runs, the screen switches to a refresh rate the limit divides (45 on 90 Hz), so every picture stays on the screen equally long. A limit marked uneven fits none of this screen's rates.")
+                      : i18n.tr("The game draws no more pictures a second than this: steadier frame times, a cooler phone, a longer battery. 30 and 60 match the screen's 60 Hz exactly.")
+            }
+
+            Label {
+                width: parent.width
+                visible: page.recFps
+                wrapMode: Text.Wrap
+                color: theme.palette.normal.backgroundSecondaryText
+                text: i18n.tr("Recommended: measured for this game on phones like this one, so that it holds its frame rate without the phone throttling. It replaces the limit in Settings for this game.")
+            }
+
+            // --- The clock profile (stage 6.9) ---
+            OptionSelector {
+                id: performanceSelector
+
+                visible: !!page.s.performanceService
+                text: i18n.tr("Performance")
+                model: (page.rec.clocks ? [i18n.tr("Recommended (%1)").arg(page.clocksName(page.rec.clocks))]
+                                        : [i18n.tr("Full speed (the default)")])
+                       .concat([i18n.tr("Balanced")])
+                       .concat(page.rec.clocks ? [i18n.tr("Full speed")] : [])
+                       .concat([i18n.tr("Custom")])
+            }
+
+            Label {
+                width: parent.width
+                visible: !!page.s.performanceService
+                wrapMode: Text.Wrap
+                color: theme.palette.normal.backgroundSecondaryText
+                text: i18n.tr("How fast the CPU and GPU may run. Balanced keeps the big core and the middle cores at a middle clock, the small cores and the GPU lower: with a frame rate limit the phone then stays cool instead of running at its top and slowing down when hot. Full speed lets every part run at its top until the phone's temperature limits step in. The CPU boost is off under a profile.")
+            }
+
+            TextField {
+                id: clocksField
+
+                width: parent.width
+                visible: !!page.s.performanceService && page.perfChoice === "custom"
+                placeholderText: i18n.tr("for example auto,big:70 or auto,gpu:680000")
+                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+            }
+
+            Label {
+                width: parent.width
+                visible: clocksField.visible
+                wrapMode: Text.Wrap
+                color: theme.palette.normal.backgroundSecondaryText
+                text: i18n.tr("auto is Balanced; after it, a role at a share of its top clock (big, mid, other, little or gpu, 1-100) or a device at a clock in kHz, separated by commas.")
             }
 
             // --- Switches ---
             Repeater {
                 id: switchRepeater
 
-                model: page.switchRows
+                // The CPU boost's row is left out while a clock profile is set (it is off then); its state
+                // stays in switches, so nothing is lost when the row comes back.
+                model: page.switchRows.filter(function(r) { return r.id !== "boost" || !page.profileActive })
 
                 delegate: ListItem {
                     required property var modelData

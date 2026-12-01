@@ -36,7 +36,7 @@ cp "$T/wine-env.sh" "$P/wine/env.sh"
 # The Controllers page's check in Wine (stage 4.4): gptest.exe (tools/ut-probe/win/build.sh).
 mkdir -p "$P/wine/padprobe"
 cp "$REPO_DIR/build/win/gptest.exe" "$P/wine/padprobe/"
-for f in prefix-dlls.sh get-runtime.sh runtimes.list defaults.env game-run.sh utdeck-boost.py \
+for f in prefix-dlls.sh get-runtime.sh runtimes.list defaults.env game-defaults.env game-run.sh utdeck-boost.py \
          uclamp-show.py utdeck-pause.py utdeck-awake.py utdeck-steamfocus.py utdeck-setupwatch.py lifecycle-watch.sh controllers.reg controllers-hidraw-off.reg padlayout.py frametimes.py own-run.sh gamecheck.py; do
     cp "$T/$f" "$P/wine/"
 done

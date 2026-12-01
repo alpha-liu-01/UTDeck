@@ -1973,4 +1973,360 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   our Wine, a game Box64's list knows still gets Box64's defaults; when a game hangs or breaks on Box64,
   look it up in `system/box64.box64rc` and set the variables in its `utdeck-env`, or use FEX. Also found
   in this stage: Box64 v0.4.4 read FlagM wrong under Wine (Box64 patch 0002, from upstream).
-
+- **A resolution chosen in the app did nothing on the OnePlus Ace 5 (stage 6.7, 2026-11-30).** The app's
+  list (1200x540, 1600x720, 1920x864, 2000x900) was written for stone's 2400x1080 panel; Wine makes its
+  screen-shaped modes from the panel it runs on (patch 0008), so on the Ace 5's 2780x1264 they are
+  1184x540, 1576x720, 1896x864 and 1976x900, and `setmode.exe` answered "no 1600x720 mode" to the old
+  sizes. Nothing showed it: the game simply kept the native size. Now the app computes the list with
+  patch 0008's own formula from the screen Qt reports. Lesson: a list that must match what another
+  program computes is computed the same way, from the same input, not copied from one phone; and a
+  setting that cannot be applied should say so where it is chosen.
+- **A low GPU clock is not the governor's choice until its allowed maximum says so (stage 6, port item
+  P3, 2026-11-30).** UTDeck's request for P3 read "the GPU 80-93 % busy at 310-578 of 903 MHz" in stages
+  6.3 to 6.5 as the governor holding GPU-bound games back. The port measured it: at the vendor's
+  `mod_percent` the governor already reaches 903 MHz under a GPU-bound load, and in a game the clock sat
+  at the maximum the 55 °C thermal rule allowed, which fell to 231 MHz within a minute or two. Our own
+  `.sensors` logs had shown it all along ("231/231MHz": current and allowed equal). Lesson: before
+  blaming a governor, put the clock beside its allowed maximum (`devfreq/max_freq`, the log's
+  "cur/max"); where they are equal, the limit is thermal, and the fix is in the thermal rules (P1's
+  levels), not the governor.
+- **A pid passed into Android's container means nothing there (stage 6.9, port item P1, 2026-11-30).**
+  The port's `Performance1` lifted the vendor's clock caps through the perf HAL, and its tests passed,
+  but in UTDeck's first game the caps were never lifted while the lock was still "held". The HAL checks
+  that each lock's client process exists (`/proc/<pid>/status`); Android's container on Halium has a pid
+  namespace of its own, and the service passed its pid from outside it, so the HAL removed the lock at its
+  next check, 6-10 s after it was taken. The tests had read the caps within the first 10-15 s. Lessons:
+  anything that hands a pid or tid to a vendor service in the container must hand one that exists inside
+  it (`NSpid` in `/proc/<pid>/status` gives both); and a "held until released" state is tested over
+  minutes, not seconds, read once a second.
+- **A watcher that stops with the first matching process can miss the one that matters (stage 6.9,
+  2026-11-30).** The first caps sampler waited for a `game-run.sh`, sampled while it ran and stopped when
+  it ended. Steam started a short `game-run.sh` of its own (6 s) before the game, so the sampler logged
+  those 6 s and quit, and the game's first minute (the climb to 55 °C) had to be read from the coarser
+  `.sensors` log. Lesson: a watcher started before a launch keeps waiting for the next match until an
+  idle timeout, and writes one log per match (`tools/ut-probe/caps-watch.sh` does).
+- **The bracket trick does not help when the plain name is elsewhere in the same command (stage 6.9,
+  2026-11-30).** `pkill -f "[t]hread-load.py"; ... python3 -I /tmp/thread-load.py ...`, sent as one
+  `adb shell` line, matched the shell running that line: the bracket keeps the pattern from matching
+  itself, but the same command line also held `/tmp/thread-load.py` as plain text later on. The adb
+  session hung and had to be killed, and the sampler was not started. Lesson: stop a process by its pid,
+  or match something only the target's command line has (`"python3 -I /tmp/thread-loa[d]"`), or send the
+  stop and the start as two separate `adb shell` calls.
+  The same mistake again on 2026-12-01 at 00:54 (`pkill -f "[k]msg-watch"; ... sh kmsg-watch.sh 45` in one
+  call): the shell stopped itself and the log keeper was started 1 minute late, by a second call. The
+  rule holds: stop and start in two calls.
+  And a third form on 2026-12-01 at 02:06: `pgrep -f "[t]hread-load.py 60 10 --audio" || setsid ... python3
+  -I thread-load.py 60 10 --audio` in one call found its own shell (the start later in the line holds the
+  plain name) and so never started the sampler. A check "is it running" and the start belong in separate
+  calls too.
+- **Runs back to back without cooling do not end in the same steady state (stage 6.9, 2026-11-30).**
+  Three 10-minute Stray runs, one after another, on the PC's USB port: the battery went 29 to 40 °C in the
+  first and 41 to 45 °C in the third, and at the same level (4) the skin settled at 55 °C in the first and
+  58-59 °C in the third, because on the warmer phone the 55 °C rules ran out of clock to cut. The frame
+  rates matched only because the CPU sat at its lowest in both. Lesson: record the battery's temperature
+  with every run and compare runs with the same starting battery temperature; where they differ, say so
+  beside the numbers.
+- **"Charging" was not charging (stage 6.9, 2026-11-30).** Every 6.9 run was described as "on a PC's USB
+  3 port, 5 V at 0.9 A, a small extra heat". The phone's own files said otherwise: `usb/input_current_limit`
+  500 mA, and during the games `battery/current_now` about +850 mA (positive while it discharges, on this
+  phone's charger), so the phone ran mostly on its battery and the charger added little heat; the
+  `.sensors` log's "charging" is only the battery's status text. Lesson: a measuring condition is read
+  from the phone (the input limit, the battery's current and its sign), not taken from how it was
+  plugged in.
+- **An apostrophe in a comment broke the sampler's awk program (stage 6.9, 2026-11-30).** `game-run.sh`'s
+  sampler is one awk program inside single quotes; a new comment in it said "the battery's current", and
+  its apostrophe ended the quoted program there, so `sh -n` failed ("Syntax error: ')' unexpected"). Caught
+  before the push. Lesson: inside a single-quoted program (awk, `sh -c`), comments and strings carry no
+  apostrophe; `sh -n` after every edit of `game-run.sh`, and the changed block run once on the phone.
+- **A battery's status is not the direction of its current (stage 6.9, 2026-11-30).** The new power reading
+  took the sign of the battery's current from its status at the sampler's start; the status said
+  "Charging" while a loading game already drew 2003 mA from the battery beside the 500 mA charger, so the
+  first run logged the battery's power and the total with the wrong sign (the raw readings were right, and
+  the run was corrected afterwards). On a weak charger "Charging" only means the charger is connected.
+  Lesson: decide such a sign from a reading that can only mean one thing (no input, or more power through
+  the battery than comes in), and test a new reading under load, not only at idle.
+- **A background job started over adb held the adb call open (stage 6.9, 2026-11-30).** The samplers had
+  timed out (30 minutes with no game) before the next run, so they were restarted 1.5 minutes into it. The
+  restart was `adb shell 'setsid nohup sh caps-watch.sh >/dev/null 2>&1 &'`: the job's stdin was still the
+  adb session, so adb never returned and the second sampler in the same command never started. Fixed with
+  `</dev/null` as well, each sampler in its own adb call. Lessons: a job left running over adb gets stdin,
+  stdout and stderr all away from the session; and the samplers are started right before the maintainer
+  starts the game, not long before (their 30-minute wait ran out between two runs).
+  It happened again on 2026-11-30 at 21:58 with `</dev/null` on the adb call too: the job started but adb
+  never returned, so the second sampler in the same command started 2 minutes late. What worked: `adb
+  shell -T` (no terminal on the phone's side) inside `timeout 10`, one job per call.
+- **The screen flashing to Lomiri's wallpaper, found in Stray (stage 6.9, 2026-11-30, fixed in the ports).** In the
+  first run with a clock profile (`UTDECK_CLOCKS`, the GPU's ceiling 578 MHz), the maintainer saw the
+  whole screen flash while the game held 30 fps, as wiliwili's did on the Nothing Phone (1) (stage 5.1's
+  lesson above). The kernel log held `kgsl kgsl-3d0: CP: AHB bus error, CP_RL_ERROR_DETAILS_0:0x10008e07
+  CP_RL_ERROR_DETAILS_1:0x12144` (the GPU's command processor failing a register access) about 300 times
+  a second (10 per frame), from the moment the game drew until it stopped drawing (not with the hold
+  itself, which began 50 s earlier and ended 9 s later); none since. The GPU's memory went back after
+  the game (2.35 GB to 378 MB), Lomiri's stayed at 263-281 MB, and Lomiri logged nothing at the flashes.
+  Whether the errors are new with the profile is not known: the kernel's log buffer on this phone holds
+  only about 4 minutes (the charger driver writes several lines a second), so the earlier runs' lines
+  were gone, and `dmesg -w` cannot follow the log as phablet (`/dev/kmsg` is root's; it prints the
+  buffer and exits). Done: `kmsg-watch.sh` keeps the log for a whole run; the next run is the same
+  settings without the profile. Lessons: on a phone with a short kernel log, start a log keeper before
+  a test run, not after a symptom; and a stage 5.1 note "the kernel logged nothing" may only mean the
+  buffer had already wrapped.
+  Then (17:10, no game running) the maintainer saw the same flashing in UTDeck's main menu when moving
+  between games, with no GPU error in the kept log (the last at 17:04:29, when Stray stopped drawing).
+  So the flashing does not need a game or those errors; the errors are a separate question. State then
+  (no baseline yet): Lomiri up since 14:48 (RSS 385 MB, 158 open files, 26 dma-buf files, GPU 263 MB),
+  UTDeck's app since 14:53 (RSS 134 MB, 58 files, 6 dma-buf, GPU 54 MB); Lomiri's log silent at the
+  flashes. UTDeck closed and reopened: still flashing, each flash showing Lomiri's wallpaper (Lomiri draws a
+  frame without the app's picture), so the problem is in Lomiri or below it, not in the app. The
+  flashing grew worse until the screen stayed on the wallpaper (17:14). Captured then, read-only:
+  Lomiri asleep, every thread waiting (its main render thread and the app's in `futex_wait`), 2 ticks of
+  CPU in 5 s, nothing in Lomiri's log since 17:12 and nothing in the kernel's: Lomiri was not hung or
+  busy, it simply drew no app. No Wine process left over; Lomiri's sessions all closed after each game
+  (45 started, 39 stopped, the 6 left its usual helpers); 3,310 memory maps (447 of them GPU), 56
+  threads. The maintainer then found the key: **it flashes only while something moves on screen**; a still
+  picture never flashes, and any input (a controller press) brings a stuck screen back. So each new
+  frame of the app has a chance of being composed by Lomiri without the app's picture; with no new
+  frame after a bad one, the wallpaper stays. The chance grew without any game running (17:04-17:16),
+  yet Lomiri's maps, GPU maps, open files and dma-buf files stayed flat across 4 minutes of menu use
+  (3,310 to 3,315; 447 to 450; 158; 26), so it is not a resource leak those counters show. Lomiri's
+  seven render threads looked like a leak (one per display change) but all started at its launch
+  (14:48:52): a pool, not a leak; checked against the thread start times before it was written down. Then the maintainer found that **no other installed app flashes** (the web browser, scrolling,
+  never did). The difference: the other apps are Qt 5 and reach Lomiri through Mir's own client protocol
+  (`ubuntumirclient`), while UTDeck's app is Qt 6 and drops that platform on purpose (`main.cpp`), so it
+  draws through **Wayland**, as Wine's games (Stray, wiliwili) do. Every client that flashed is a
+  Wayland client. The wallpaper (not the app's own opaque background) means Lomiri composed a frame
+  whose pixels were fully transparent, as an unwritten or released buffer is. Confirmed the same evening without UTDeck: `gltest wayland` (our plain EGL Wayland window, the
+  vendor's GLES through libhybris, a changing triangle each frame, 120 fps) flashed to the wallpaper as
+  well (17:26). Its Wayland traffic logged (`WAYLAND_DEBUG=client`, 600 frames, 17:27): Lomiri
+  allocates the buffers itself (`android_wlegl.get_server_buffer_handle`, three per window size), the
+  client never attached a buffer Lomiri still held, and every buffer came back 14.6-19.3 ms after its
+  attach (two frames): the protocol is clean, so the missing pictures are lost inside Lomiri (the
+  buffer's import or sampling in its renderer), not in what the client sends. Restarting Lomiri alone
+  (`systemctl --user restart lomiri-full-greeter.service`, the maintainer's OK, 17:28) cleared it: the
+  same `gltest` right after the unlock (17:28:58) did not flash. So the fault builds up inside Lomiri
+  over its lifetime. The fresh Lomiri against the bad one: GPU maps 200 against 447-450, GPU memory
+  115 against 228-281 MB, memory maps 2,848 against 3,310, dma-buf files 20 against 26; so Lomiri's GPU
+  mappings more than doubled over 2 h 40 min with six game runs. `lomiri-watch.sh` now records those
+  every 30 s, so the activity that makes them grow (menu use, a game, a display mode change) can be
+  found, with `gltest` as the check after each step. Lessons: when a symptom grows with time, restart
+  the smallest part first (here Lomiri, not the phone) and compare its counters fresh against bad; and
+  test with a minimal client of our own (`gltest`) to take our app out of the question in one step. Steps since the restart: opening UTDeck raised Lomiri's GPU maps
+  from 200 to 307 at once (its buffers), and 4 minutes of menu use left them at 306-310, with `gltest`
+  clean after it; then 28 minutes of Stray with the clock profile (17:38-18:06, the maintainer playing
+  through the game, not standing still) left them at 304-308 (GPU memory 153 to 168 MB during the game
+  and back to 153 after), and the maintainer saw no flash in the game. So neither the menu nor that game
+  run grew what the bad Lomiri had more of; what did is still open. The maintainer's note: wiliwili
+  flashed on a still page and Stray at the 17:00 run was standing still; playing through Stray did not
+  flash. Next, stone (Adreno 619), where wiliwili on a still page flashes after about 20 minutes (the
+  maintainer): before that test, stone's Lomiri (up 20.5 h) had 553 GPU maps, more than the Ace 5's
+  bad Lomiri, and `gltest` did not flash on it (18:13). So the number of Lomiri's GPU maps is not the
+  trigger by itself. Then wiliwili on a still page (18:13:59; about 75 fps uncapped, `mailbox`, the GPU 90 % busy at its
+  700 MHz top): after 2 min 55 s, with the maintainer away from the phone and no flash seen before,
+  **Lomiri crashed** (`lomiri-full-greeter.service: Main process exited, code=killed, status=11/SEGV`,
+  18:16:54); systemd restarted it, and wiliwili ("Failed to read events from the compositor"), UTDeck
+  and the other apps ended with it. Lomiri logged nothing before the crash but the usual per-frame
+  `wl_subsurface.visiblity` warnings (about 74 a second, one per wiliwili frame, to the end), and the
+  kept kernel log has no fault and no display event at that moment. Its GPU maps were flat until
+  then (514-515). As on the Nothing Phone (1) in stage 5.1 (a Lomiri crash with a glibc mutex
+  assertion during wiliwili), the crash may be related to the flashing; the maintainer judges it a
+  different issue, parked for now (no crash dump: the core size limit is 0 for Lomiri (`core_pattern` is
+  `core`, so a dump would go to its working folder `/home/phablet`)). wiliwili was restarted on the
+  new Lomiri (18:20:30) for the flashing test; UTDeck keeps the phone awake while a game runs. Lomiri crashed again after 7 min 25 s (18:27:55), this time aborting
+  (`status=6/ABRT`) right after logging glibc's "The futex facility returned an unexpected error
+  code.": a lock (mutex) whose memory was freed or overwritten, the same kind of fault as the Nothing
+  Phone (1)'s `pthread_mutex_lock` assertion in stage 5.1. While wiliwili ran, Lomiri's memory grew by
+  about 9 MB a minute (267 to 322 MB in 6 minutes) with its GPU maps flat (455-456). Two crashes in a
+  row in the same test (2 min 55 s, then 7 min 25 s) make it reproducible enough for a crash dump. Set
+  up with the maintainer's OK (18:31): a user-level override for Lomiri's service on stone,
+  `~/.config/systemd/user/lomiri-full-greeter.service.d/utdeck-coredump.conf` with
+  `LimitCORE=infinity` (delete it to undo), and Lomiri restarted; its core size limit then read
+  unlimited and its working folder `/home/phablet`, where `core_pattern` (`core`, no pid suffix) puts
+  the dump (9.7 GB free; the SD card's 59 GB as the fallback). The dump stays on the phone (it can hold
+  typed text). wiliwili on a still page again (18:33:02, this Lomiri since 18:31:37): no
+  crash this time, and **the flashing began at exactly 20 minutes** (18:53, the maintainer). Captured
+  while it flashed (read-only): Lomiri's GPU maps flat (367) since the game's start; its memory flat at
+  327 MB until 18:39, then growing about 1.6 MB a minute to 352 MB; its `Mir/Wayland` thread (which takes
+  in the clients' frames) 42 % of a core, its render threads 30 %, 17 % and 15 %; wiliwili at 78-80 fps.
+  Lomiri's own log: `WARNING: MirGlBuffer::~MirGlBuffer: no context. This should not happen!` at
+  18:33:05, as wiliwili's first frames came (a client buffer's GPU side destroyed without Lomiri's GL
+  context, so it cannot be freed cleanly), and four `[PERFORMANCE]: Last frame took 32-49 ms to render`
+  from 18:44 on; nothing at 18:53; nothing in the system journal or the kernel log at 18:53 either. A
+  timer, not wear, fits "exactly 20 minutes" better: in every flashing case nobody had touched the phone
+  for about that long (wiliwili on a still page; Stray standing still), and the 28 minutes of Stray
+  played actively never flashed. No 20-minute setting found yet (Lomiri's screen dim and off timeouts
+  are 50 and 60 s, overridden by UTDeck's `keepDisplayOn`; the session's idle delay is 300 s). `gltest`
+  on stone's flashing Lomiri (18:57:29, wiliwili still running behind it) flashed too: the same state
+  as the Ace 5's, on a different GPU (Adreno 619 against 750), so it is in Lomiri's Wayland path, not
+  one phone's driver. Lomiri restarted (18:57:42) for the next test: wiliwili on a still page with a
+  controller button pressed every 5 minutes (input Lomiri sees: it lists the pad as an input device),
+  to tell "20 minutes without input" from "20 minutes of a client's frames". No second controller pairs with stone, so the
+  input is a screen touch every 5 minutes instead (wiliwili from 18:58:35). The `MirGlBuffer ... no
+  context` warning came again as wiliwili's frames began: it comes with each start. **It flashed anyway**
+  (the maintainer, still flashing at 19:24): the trigger is about 20 minutes of a client's frames, not
+  20 minutes without input. Lomiri's memory grew steadily from the game's start (318 to 352 MB at 1.7
+  MB a minute; both flashing runs on stone were at about 350 MB at 20 minutes), all of it in one
+  anonymous region (a glibc malloc arena at `7ec0000000`, 50 MB). `heap-types.py` (new, read-only: it
+  counts the words of a heap region that point into a library's read-only data, which for C++ objects
+  is their class's vtable, and prints only counts and library offsets, never the memory's contents)
+  found that region full of **objects of the vendor's GLES driver**: 61,460 at 19:23:58 and 63,131 at
+  19:24:56 (about 29 a second, with wiliwili at 80 fps), each with two pointers into
+  `libGLESv2_adreno.so`'s read-only data (`0x41ce80`, `0x41cf30`), about 800 bytes each; next, 4,205 Qt
+  Quick objects, nothing else close. The driver has no type information and its mini symbol table's
+  names are hashes, so the class is not named; its objects are CPU-side (Lomiri's GPU maps stayed
+  flat). With `MirGlBuffer ... no context` at each client's start, the picture is: Lomiri (qtmir)
+  leaves a driver object behind for about every other frame of a Wayland client and never frees it;
+  after about 20 minutes (60,000-100,000 of them) its drawing of client buffers starts to fail. Then
+  the rate per client, with wiliwili closed (19:26-19:30, counting before and after each run): idle
+  20 s, 0; `gltest` 900 and 1,800 frames (the vendor's GLES), 0 and 1; `gltest --subsurface` 1,800
+  frames (drawn into a child surface, as Wine does), 0; `vkcube-wayland` on the runtime's own Turnip
+  (wiliwili's driver), 1,800 frames FIFO and 1,800 `mailbox`, 0 and 0. So **none of the plain clients
+  leaks**: not the vendor's GLES, not a subsurface, not our Turnip's presentation. The objects come
+  from something else wiliwili (Wine's Wayland driver) does each frame; and `gltest` flashed on the bad
+  Lomiri only as a victim of the leak that wiliwili and Stray had left. Further runs on the same Lomiri (19:32-19:42,
+  counting the driver objects before and after each): wiliwili 1 minute with `WAYLAND_DEBUG=client`
+  (5,803 frames, +1,035 objects, its per-frame requests exactly `gltest`'s: `attach`, `damage_buffer`,
+  `frame`, `commit`; its buffers 2400x1081 in RGBX); `gltest --interval 0` (224 fps, frames dropped
+  by the compositor), 0; `gltest --buffer 2400x1081` and `--buffer 1280x720` (a new option: buffers
+  that do not match the window, so Lomiri scales them), 0 and 0; `vkcube` used RGBX too. So neither
+  dropped frames nor the buffer's size or format explains it. Then wiliwili started from adb without
+  the app (`own-run.sh` as a user unit, 19:38-19:40; the maintainer stopped the command, which had run
+  to its end). **Then the end** (19:41-19:42): many of the system's icons drew corrupted (the
+  maintainer's screenshots), Lomiri logged `QOpenGLFramebufferObject: Framebuffer incomplete, missing
+  attachment` (19:41:29, 19:42:05), a screenshot failed to save, and Lomiri was killed
+  (`status=9/KILL`, 19:42:10; a killed process writes no core dump). The kept kernel log shows why:
+  **GPU page faults in Lomiri's own GPU context** (`GPU PAGE FAULT ... name=lomiri`, `FAULTING BLOCK:
+  CCU`, the colour unit writing a picture) from about 19:33, more at 19:41:29, among them `premature
+  free: [4008D60000-4008DD1000] (texture) was already freed by pid 407866`, then `CP opcode error`,
+  `GPU hang detected` and `lomiri[407866]: gpu failed ctx 10`. So Lomiri's GPU kept drawing into and
+  reading from textures that Lomiri had already freed: a use-after-free of GPU textures, which explains
+  the transparent client pictures (the flashing), the corrupted icons and the end. With the
+  `MirGlBuffer::~MirGlBuffer: no context` warning (a client buffer's GL side destroyed without a GL
+  context) and the driver objects that pile up, it points at qtmir's handling of client buffers'
+  textures; for the port (giuliac-ut and stone), with this recipe: wiliwili on a still page, about 20
+  minutes.
+  Fixed in the ports (the maintainer, 2026-11-30, stone-ut
+  `26564e65d4a93c1509016b2d4e31344fb1854b92`, giuliac-ut the same): qtmir rebuilt with two patches, no
+  longer deleting textures that belong to Mir's buffers and no longer rebinding the previous texture, and
+  shipped as the port's own `libqtmirapplicationplugin.so`. Lessons: a fault that needs 20 minutes is
+  found by counting what grows (the driver's objects in Lomiri's heap) and by comparing clients one at a
+  time on one Lomiri, not by waiting for the symptom; and a kernel log keeper belongs in every long run.
+- **The GPU's `AHB bus error` is not the clock profile's (stage 6.9, 2026-11-30).** Both runs with a
+  profile had logged `kgsl kgsl-3d0: CP: AHB bus error`, and no run without one had been logged (the
+  Ace 5's kernel log holds about 4 minutes). Stray at 30 fps, level 4, boost off and a plain hold (no
+  `UTDECK_CLOCKS`), with `kmsg-watch.sh` running: the first such line 5 s after the game started
+  (21:56:46), then about 125 a minute for the 16-minute run (2,002), the same rate as the 28-minute
+  profile run (3,437, about 123 a minute). So the profile does not cause it, and it does not block making a
+  profile a default. Still open: what it is (the GPU's command processor failing a register access, in
+  every Stray run logged so far). Lesson: a "new" error seen only in the runs that were logged needs one
+  logged run without the change before it is pinned on the change.
+- **Short silences in Stray's and Tales of Arise's sound (stage 6.9, 2026-11-30, solved with a bigger
+  PulseAudio buffer for every game).** The maintainer heard the sound drop out for a moment and come back, as in Need for Speed Most
+  Wanted before its fix, in Stray and Tales of Arise, not in Celeste. What the two have in common and the
+  others not: a clock profile (`UTDECK_CLOCKS`), which caps the A520s at 672 MHz (they ran at 600-650 MHz,
+  against 900-1200 MHz in Stray without one), and cpu5-6 at 1075 MHz. Read on the phone the same night:
+  PulseAudio's output thread (`droid-sink-prim`, real-time `SCHED_RR`) and its other threads were on cpu0-1
+  (A520s), the vendor's audio service is a separate process, and `sched_util_clamp_min_rt_default` is 0,
+  so a real-time thread gets no automatic clock boost. Neither game logged anything about sound; no
+  recording stream was open after the games. Suspected, not shown: the sound path's threads too slow on
+  the capped small cores. To check: the same game with only the A520s' ceiling lifted
+  (`UTDECK_CLOCKS=auto,policy0:2265600`), PulseAudio's buffer sampled as for Need for Speed, and whether
+  run 1 without a profile (Stray, 21:56) had the silences.
+  Ruled out by the maintainer's answer the same night: the silences come in every setup, with or without
+  a profile (so not the A520s' cap), and only in some scenes of a game. What the two games share and
+  Celeste does not: both are Unreal Engine 4 games, whose sound is mixed by one thread,
+  `AudioMixerRenderThread`, about 18-31 % of a core in Stray's runs, running on the X4 and cpu2-4 next to
+  the game's busiest threads (the X4 89-98 % busy at the heavy spot). On Windows the engine runs that
+  thread at a high priority; here it cannot: Steam's processes have `Max nice priority 0` and
+  `Max realtime priority 0`, so Wine has no way to raise it above the game's other threads. Suspected now:
+  in heavier scenes the mixer thread waits for a core, finishes a buffer late, and the sound runs dry for
+  a moment. To check (no A/B run for now, the maintainer): the mixer thread's time spent waiting for a
+  core (`/proc/<pid>/task/<tid>/schedstat`) next to PulseAudio's buffer, at the moments the maintainer
+  hears a silence. Lesson: a symptom shared by two games and absent in a third is first compared on what
+  the games are (engine, threads), not only on the settings tried last.
+  The check is `thread-load.py --audio` (2026-11-30): every 0.25 s for the whole game, PulseAudio's buffer
+  for the game's streams and each audio thread's wait for a core. Tested on the PC with a stand-in scope
+  (a named busy process: its run and wait times right; `paplay`'s stream found by its process, its buffer
+  read as 0 because the PC's PipeWire does not report it; the phone's PulseAudio does).
+  First run with it (Stray, 2026-12-01 00:00, about 1.5 minutes of play; the maintainer: one or two brief
+  silences every second or few seconds, no pops or clicks): the game plays two streams, fed by Wine's
+  XAudio2 (FAudio, four threads) from Unreal's mixer. **The mixer thread is not it**: its waits for a core
+  were the same when a buffer ran low and when not (16 against 15 ms per 0.25 s, the longest single wait
+  7 against 6.5 ms). **The buffer is**: PulseAudio held only 0.2-30 ms of each stream, 17 ms on average,
+  in 2 ms steps (Need for Speed after its fix: 29.7 ms on average, 13 ms at least), under 5 ms in 13 of
+  311 samples of each stream, often both streams at once. So Wine's XAudio2 path asks for a very small
+  buffer, and on this phone's output (the droid sink, `low_latency` and `media_latency` set) a few ms of
+  lateness anywhere empties it. Next: a bigger buffer for the game's streams; libpulse reads
+  `PULSE_LATENCY_MSEC` from the environment and asks the server for that much (a fix known from Proton
+  games with crackling sound), so a test is the line `PULSE_LATENCY_MSEC=60` in the game's `utdeck-env`.
+  Tested the same night (the maintainer's OK; Stray's `utdeck-env` with `PULSE_LATENCY_MSEC=60`, the game's
+  process carrying it, from 00:05): the maintainer heard no silence at all. In 7.5 minutes of play the
+  buffer held 34 ms of each stream on average (before: 17), 51 ms at most, under 5 ms in 3 of about 3,200
+  samples (before: 26 of 619), the lowest right after the streams opened. Wine still hands over only
+  what it has, so the buffer stays under the 60 ms asked for. Made the default for every game the same
+  night (the maintainer): `PULSE_LATENCY_MSEC=60` in `defaults.env` (a game's own value wins), pushed to
+  the Ace 5 (`212801ec...`), Stray's own line removed. Tales of Arise checked the same night (00:18-00:27,
+  the default reaching the game's process): three streams, 33-36 ms on average, 51 ms at most, under 5 ms
+  in 2 of about 5,900 samples (single dips at 00:19:43 and 00:20:12, early in the run). Still to check: a
+  game on stone (the stage's rule for a change on every phone).
+- **Ys IX quits by itself after some minutes of play (seen before stage 6.9, 2026-12-01, open).** The
+  maintainer: it happens all the time, in any setup. In the 45 fps run with `auto` it ended at 00:45:48
+  after 8 minutes, `exit 5`, with nothing in Wine's error log (no exception) or the kernel's log (no GPU
+  fault, no kill). Parked; not tied to the clock profiles. To look at when Ys IX's turn comes: Wine's log
+  with `+seh` for the moment it ends.
+  Again at 01:17:46 the same night, 3.4 minutes into the 40 fps run, `exit 5`, nothing in either log; the
+  run in between (7.5 minutes) closed normally. Two crashes in three runs: it now limits how long Ys IX
+  can be measured.
+  Looked at the same night. `exit 5` is the low byte of `0xC0000005` (an access violation; Unix keeps 8
+  bits of a Windows exit code), and the frame log showed 40 fps up to the last second: no freeze. The game
+  writes its own crash dumps (`AppData/Local/Temp/Ys9/1.1.4-<date>-<time>-...dmp`, one at 00:45:27, one
+  at 01:17:32, one from 2026-11-28), so Wine logged nothing (the game's own handler ended it). Read on
+  the phone with the new `tools/ut-probe/minidump-info.py` (it prints only codes, module + offset pairs
+  and module names, never memory: a dump holds stacks, which can hold account data, so it stays on the
+  phone). All three: an **execute** access violation at an address in no module (`0x7f...`), on a
+  thread whose stack is all `Galaxy64.dll` (GOG Galaxy's SDK, which this Steam copy ships and `ys9.exe`
+  imports: `galaxy::api::Init`, `ProcessData`, listeners), with the same stack offsets every time, and
+  two `kernelbase.dll` addresses that are ARM64EC entry thunks (`$ientry_thunk$cdecl$...`, the steps from
+  translated x86 code into Wine's ARM code). So Galaxy's own thread, translated by FEX, jumps to a pointer
+  with no code behind it. No such crash is reported on x86 (Proton, the Steam Deck), which points at
+  the translation. Suspected: memory ordering. x86 guarantees that other threads see stores in order
+  (TSO); FEX keeps that for ordinary loads and stores but by default not for vector ones
+  (`VectorTSOEnabled` false) nor for memcpy-like ones (`MemcpySetTSOEnabled` false), for speed, so a
+  pointer another thread publishes with them can be read half-updated. FEX's ARM64EC module reads its
+  settings from `FEX_*` environment variables, so a test is `FEX_VECTORTSOENABLED=1` and
+  `FEX_MEMCPYSETTSOENABLED=1` in Ys IX's `utdeck-env`, with runs long enough to tell (the crash came after
+  3.4 and 8 minutes, one run of 7.5 minutes had none). Lesson: a game that dies without a word in Wine's
+  log may have written its own crash dump; look in its prefix's Temp and AppData before adding logging.
+  Tested at 02:07 (the maintainer's OK): with `FEX_VECTORTSOENABLED=1` and `FEX_MEMCPYSETTSOENABLED=1` (the
+  game's process carrying both) Ys IX crashed again after 7 minutes (02:14:41), the dump the same down to
+  the stack offsets, and the frame rate fell from 40 to 31-36 fps. **Not memory ordering.** Then the
+  return addresses in a copy of `Galaxy64.dll` (a game file, `llvm-objdump`): the first frame is a call
+  through the import slot of **`KERNEL32!GetQueuedCompletionStatus`** (a handle and two pointers to its
+  own variables, the 5-argument ARM64EC entry thunk), the wait of a network library on an I/O completion
+  port: it returns the finished operation's pointer, and the library then calls the code that operation
+  points to. So a completion arrives for an operation whose memory is already gone. A known kind of
+  difference: a program can ask that an operation finishing at once posts no completion
+  (`FILE_SKIP_COMPLETION_PORT_ON_SUCCESS`), handles and frees it itself, and crashes if a completion comes
+  anyway; or a completion is posted twice, or after a cancel. Both Wine trees (ours, Proton's) handle the
+  flag in the same places of `server/async.c` and `server/fd.c`, so no difference shows at a glance.
+  Next tests: the same game on Proton's Wine base (the same FEX, another Wine: a Wine difference shows),
+  and the phone's network off during play (whether the crash needs Galaxy's network traffic).
+  Parked the same day by the maintainer: the two `FEX_*TSO*` lines taken out again (Ys IX's `utdeck-env`
+  empty, so it runs on its recommendation alone), the two tests skipped for now. Ys IX still ends after
+  3-8 minutes; the tests above are where to pick it up.
+- **The overlay's battery showed 0 % and no power on a charger (stage 6.9, 2026-12-01).** On the OnePlus
+  Ace 5 MangoHud's battery line read 0 %. MangoHud divides `charge_now` by `charge_full`, and this phone
+  reports them in different units: `charge_now` 4801 (mAh), `charge_full` 6415000 (µAh), so 0.07 %. The
+  port already says so to UPower with the udev property `UPOWER_BATTERY_IGNORE_CHARGE_NOW=1` (UPower then
+  uses `capacity`), but MangoHud does not read udev. Its power figure had two more faults: it read the
+  battery current as µA where this phone's driver reports mA (1000 times too low, noted in stage 6.1 and
+  handed on, never fixed), and it showed the battery's discharge only, nothing while the status said
+  "Charging" or "Full", so on a charger the line was gone. MangoHud patch 0006: the kernel's `capacity`
+  first (the phone's own figure), and the power as the sampler's `power_mW`, the phone's whole draw (the
+  charger input plus the battery, the current's unit from udev's `UPOWER_BATTERY_CURRENT_NOW_SCALE`, read
+  from `/run/udev/data/+power_supply:battery`, and the sign of a discharge learnt as the sampler learns
+  it). Checked the same day with Stray on the PC's USB port (the layer swapped into runtime
+  11.16-20261129.8 for the test, the old one kept in the phone's `/tmp`): the overlay showed 100 % and
+  6.1-6.7 W, the sampler 6.0-6.7 W (2.1 W from the port, 3.9-4.6 W from the battery while its status said
+  "Full"); MangoHud learnt the sign of a discharge (positive) a minute into the game. Lesson: a value
+  with a unit (a charge, a current) is checked against the phone's own figures on
+  each new phone, not only on the first one; and an item handed on ("in the next runtime") goes into the
+  roadmap's open items, or it is lost.

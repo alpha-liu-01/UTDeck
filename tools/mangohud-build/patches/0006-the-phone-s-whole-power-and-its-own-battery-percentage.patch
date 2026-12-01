@@ -1,0 +1,243 @@
+UTDeck (stage 6.9): the phone's whole power, on a charger too, and the battery percentage the phone shows.
+
+The percentage: MangoHud divides charge_now by charge_full where they exist. On the OnePlus Ace 5 they
+are in different units (charge_now 4801, mAh; charge_full 6415000, µAh; its port marks charge_now with
+the udev property UPOWER_BATTERY_IGNORE_CHARGE_NOW), so the overlay showed 0 %. The kernel's capacity,
+the phone's own percentage (what its battery indicator shows), now comes first.
+
+The power: MangoHud showed the battery's discharge only, and nothing while the status said "Charging" or
+"Full". Stage 6.9 sets each game's clock profile by the phone's whole draw, which UTDeck's sampler logs
+(game-run.sh's power_mW); the overlay now shows the same figure: the charger input's voltage times its
+current (the supply "usb", else the first of type USB or Mains, 0 while it is offline) plus the
+battery's voltage times its current, negative while it charges. The battery current's unit comes from
+udev's UPOWER_BATTERY_CURRENT_NOW_SCALE where the port sets it (1000 on the Ace 5 and on stone, whose
+drivers report mA; MangoHud took µA, so the figure was 1000 times too low). The sign of a discharge
+differs between drivers and the status cannot tell it (the Ace 5 said "Charging" at +2003 mA under a
+game on a PC's port), so it is learnt as the sampler learns it: from the first reading with no charger
+input, or with more power through the battery than comes in. Until then the line is not drawn. A
+battery without a current reading keeps MangoHud's own figure (power_now while discharging). The
+remaining time (battery_time) is unchanged; UTDeck's overlay does not show it.
+
+--- a/src/battery.h
++++ b/src/battery.h
+@@ -17,6 +17,10 @@
+         int batt_count=0;
+         bool batt_check = false;
+         std::vector<float> current_now_vec = {};
++        // UTDeck: the phone's whole draw (getPower)
++        std::string inputPath;      // the charger input's supply, "" without one
++        float battScale = 1.0f;     // the battery current's unit in µA (1000: the driver reports mA)
++        int dischargeSign = 0;      // the sign of a discharge in current_now, 0 until learnt
+ };
+ 
+ extern BatteryStats Battery_Stats;
+--- a/src/battery.cpp
++++ b/src/battery.cpp
+@@ -2,10 +2,36 @@
+ #include <filesystem.h>
+ #include "battery.h"
+ #include "file_utils.h"
++#include <algorithm>
+ 
+ namespace fs = ghc::filesystem;
+ using namespace std;
+ 
++// UTDeck: one number from a sysfs file, false if it is missing or not a number.
++static bool read_num(const string& file, float& value) {
++    std::ifstream input(file);
++    std::string line;
++    if (!std::getline(input, line))
++        return false;
++    try {
++        value = stof(line);
++    } catch (...) {
++        return false;
++    }
++    return true;
++}
++
++// UTDeck: a property udev keeps for a power supply (/run/udev/data/+power_supply:NAME, lines
++// "E:KEY=VALUE"), where a phone's port says what its driver reports differently.
++static string udev_property(const string& supply, const string& key) {
++    std::ifstream input("/run/udev/data/+power_supply:" + supply);
++    std::string line, prefix = "E:" + key + "=";
++    while (std::getline(input, line))
++        if (line.compare(0, prefix.size(), prefix) == 0)
++            return line.substr(prefix.size());
++    return "";
++}
++
+ void BatteryStats::numBattery() {
+     int batteryCount = 0;
+     if (!fs::exists("/sys/class/power_supply/")) {
+@@ -26,6 +52,32 @@
+     }
+     batt_count = batteryCount;
+     batt_check = true;
++
++    // UTDeck: the charger input, as UTDeck's sampler takes it: the supply "usb", else the first (by
++    // name) of type USB or Mains with a current and a voltage.
++    vector<string> names = {"usb"};
++    for (auto& p : fs::directory_iterator(path))
++        names.push_back(p.path().filename());
++    sort(names.begin() + 1, names.end());
++    for (auto& name : names) {
++        string p = path.string() + name;
++        string type = read_line(p + "/type");
++        if ((type.rfind("USB", 0) == 0 || type == "Mains") &&
++            fs::exists(p + "/current_now") && fs::exists(p + "/voltage_now")) {
++            inputPath = p;
++            break;
++        }
++    }
++    // The battery current's unit: the kernel's is µA, a driver that reports mA has its port set
++    // UPOWER_BATTERY_CURRENT_NOW_SCALE=1000 (UPower reads it too).
++    if (batt_count > 0) {
++        float scale = 0;
++        string s = udev_property(fs::path(battPath[0]).filename(), "UPOWER_BATTERY_CURRENT_NOW_SCALE");
++        try { scale = s.empty() ? 0 : stof(s); } catch (...) {}
++        battScale = scale > 0 ? scale : 1.0f;
++    }
++    SPDLOG_INFO("battery: {}, current scale {}, charger input {}", batt_count > 0 ? battPath[0] : "none",
++                battScale, inputPath.empty() ? "none" : inputPath);
+ }
+ 
+ void BatteryStats::update() {
+@@ -55,6 +107,17 @@
+         string energy_full = syspath + "/energy_full";
+         string capacity = syspath + "/capacity";
+ 
++        // UTDeck: the kernel's capacity first, the phone's own percentage (what its battery
++        // indicator shows). A phone's charge_now and charge_full can be in different units: the
++        // OnePlus Ace 5 reports charge_now 4801 (mAh) against charge_full 6415000 (µAh), so the
++        // overlay showed 0 % (its port marks it with UPOWER_BATTERY_IGNORE_CHARGE_NOW).
++        float cap;
++        if (read_num(capacity, cap)) {
++            charge_n += cap / 100;
++            charge_f += 1;
++            continue;
++        }
++
+         if (fs::exists(charge_now)) {
+             std::ifstream input(charge_now);
+             std::string line;
+@@ -93,66 +156,64 @@
+     return (charge_n / charge_f) * 100;
+ }
+ 
++// UTDeck: the phone's whole draw, the same figure as UTDeck's sampler (game-run.sh, power_mW): what
++// the charger input brings plus what the battery gives (negative while it charges). So it shows on a
++// charger too: a phone on a charger is not "charging" while a game runs (the OnePlus Ace 5 on a PC's
++// port took 500 mA from it and about 850 mA from its battery), and the clock profiles are set by this
++// figure. MangoHud's own figure was the battery's discharge only, 0 whenever the status said
++// "Charging" or "Full".
++// The sign of current_now differs between drivers (the Ace 5 reports a discharge as positive) and
++// the status cannot tell it ("Charging" at +2003 mA under a game on a PC's port), so it is learnt
++// from the first reading that can only be a discharge: no charger input, or more power through the
++// battery than comes in (a battery cannot charge with more than comes in). Until then the line is
++// not drawn (0). One battery (a phone's); without a battery current, MangoHud's own figure.
+ float BatteryStats::getPower() {
+-    float power_w = 0.0f;
+-
+     for (int i = 0; i < batt_count; i++) {
+-        string syspath = battPath[i];
+-        string current_now = syspath + "/current_now";
+-        string voltage_now = syspath + "/voltage_now";
+-        string power_now = syspath + "/power_now";
+-        string status = syspath + "/status";
+-
+-        {
+-            std::ifstream input(status);
+-            std::string line;
+-            if (std::getline(input, line)) {
+-                current_status = line;
+-                state[i] = current_status;
+-            }
+-        }
+-
+-        if (state[i] == "Charging" || state[i] == "Unknown" || state[i] == "Full") {
+-            // TODO if we have multiple batteries, we will return 0 if just one of them is charging
+-            return 0.0f;
+-        }
+-
+-        // UTDeck: current times voltage first, power_now (µW) only without them: a phone's
+-        // power_now can be in another unit (the Nothing Phone (1) reported 67.5 W while charging
+-        // at 0.35 A and 4.28 V, which is 1.5 W).
+-        if (!(fs::exists(current_now) && fs::exists(voltage_now)) && fs::exists(power_now)) {
+-            std::ifstream input(power_now);
+-            std::string line;
+-            if (std::getline(input, line)) {
+-                power_w += std::fabs(stof(line)) / 1000000.0f;
+-            }
+-            continue;
+-        }
+-
+-        if (fs::exists(current_now) && fs::exists(voltage_now)) {
+-            float i_ua = 0.0f;
+-            float v_uv = 0.0f;
+-
+-            {
+-                std::ifstream input(current_now);
+-                std::string line;
+-                if (std::getline(input, line)) {
+-                    i_ua = stof(line);
+-                }
+-            }
+-            {
+-                std::ifstream input(voltage_now);
+-                std::string line;
+-                if (std::getline(input, line)) {
+-                    v_uv = stof(line);
+-                }
+-            }
+-
+-            power_w += (std::fabs(i_ua) * std::fabs(v_uv)) * 1e-12f;
++        std::ifstream input(battPath[i] + "/status");
++        std::string line;
++        if (std::getline(input, line)) {
++            current_status = line;
++            state[i] = current_status;
++        }
++    }
++    if (batt_count == 0)
++        return 0.0f;
++
++    const string bat = battPath[0];
++    float bv, bc;
++    if (!read_num(bat + "/voltage_now", bv) || !read_num(bat + "/current_now", bc)) {
++        float pw;
++        if (state[0] == "Discharging" && read_num(bat + "/power_now", pw))
++            return std::fabs(pw) / 1000000.0f;
++        return 0.0f;
++    }
++
++    // The charger input in W (µV times µA is pW), -1 while it cannot be read.
++    float pin = -1.0f;
++    if (!inputPath.empty()) {
++        float online, uv, ui;
++        if (read_num(inputPath + "/online", online) && online == 0)
++            pin = 0.0f;
++        else if (read_num(inputPath + "/voltage_now", uv) && read_num(inputPath + "/current_now", ui))
++            pin = uv * ui * 1e-12f;
++    } else if (state[0] == "Discharging") {
++        pin = 0.0f;   // no charger input to read: the status is the only sign of none
++    }
++    if (pin < 0)
++        return 0.0f;
++
++    if (dischargeSign == 0 && bc != 0) {
++        float pa = std::fabs(bv * bc) * battScale * 1e-12f;
++        if (pin == 0 || pa > pin * 1.1f + 0.1f) {
++            dischargeSign = bc > 0 ? 1 : -1;
++            SPDLOG_INFO("battery: a discharge reads {} here", dischargeSign > 0 ? "positive" : "negative");
+         }
+     }
++    if (dischargeSign == 0)
++        return 0.0f;
+ 
+-    return power_w;
++    float total = pin + dischargeSign * bv * bc * battScale * 1e-12f;
++    return total > 0 ? total : 0.0f;
+ }
+ 
+ float BatteryStats::getTimeRemaining() {

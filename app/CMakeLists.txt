@@ -1,13 +1,13 @@
 # UTDeck's app (stage 4, docs/ut-deck/stage4-roadmap.md): a Qt 6 QML frontend in Lomiri's native
 # look. Built in the utdeck-app-cross container by tools/app-build/build.sh.
 cmake_minimum_required(VERSION 3.25)
-project(utdeck VERSION 0.3.68 LANGUAGES CXX)
+project(utdeck VERSION 0.3.70 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core DBus Gui Qml Quick)
 # Stage 4.2, the sign-in: hidden Steam's screen captured with libX11, the QR code read and drawn
 # with ZXing-C++.
 find_package(X11 REQUIRED)
@@ -65,6 +65,6 @@ qt_add_qml_module(utdeck
 )
 
 target_compile_definitions(utdeck PRIVATE UTDECK_VERSION="${PROJECT_VERSION}")
-target_link_libraries(utdeck PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick X11::X11 X11::Xtst ZXing::ZXing ${CMAKE_DL_LIBS})
+target_link_libraries(utdeck PRIVATE Qt6::Core Qt6::DBus Qt6::Gui Qt6::Qml Qt6::Quick X11::X11 X11::Xtst ZXing::ZXing ${CMAKE_DL_LIBS})
 
 install(TARGETS utdeck RUNTIME DESTINATION .)

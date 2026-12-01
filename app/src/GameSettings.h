@@ -12,12 +12,18 @@
 // load() gives the settings the page shows: runtime ("utdeck" or "proton"), args, resolution ("native"
 // or WxH), translator ("auto", "box64" or "fex", for 32-bit code), overlay (the performance overlay's level,
 // stage 5.1: "off", "fps", "frametime", "full", or "" for the one in Settings), fpsLimit (the frame
-// rate limit, stage 5.2: "off", "28", "30", "40", "45", "48", "60", or "" for the one in Settings),
+// rate limit, stage 5.2: "off", a whole number from 15 to 240 (stage 6.7: fpsLimitChoices() lists them), or
+// "" for the one in Settings),
 // scale (a picture smaller than the screen, stage 4.10: "fit", "stretch", "center", or "" for the one
 // in Settings), and the switches
 // boost, pause, x87, fill (true = on; the default comes from defaults.env, so a switch at its default
-// writes no line), plus
-// advanced: the file's other NAME=value lines as text. save() writes them back: comments and blank lines
+// writes no line; boostValue keeps the boost's number, 1-1024), plus
+// advanced: the file's other NAME=value lines as text.
+// Stage 6.9: fpsLimit may also be "settings" (the cap in Settings over the game's recommendation);
+// recommended {fpsLimit, clocks, level} is the game's measured recommendation (game-defaults.env, the
+// same line game-run.sh reads), empty without one or where the port offers no clock profiles
+// (performanceService false); performance is the clock profile: "" (the recommendation's, or none;
+// no line), "auto" (Balanced), "off" (Full speed), "custom" (clocks: the UTDECK_CLOCKS text). save() writes them back: comments and blank lines
 // stay where they were, a setting's line is replaced in place (or dropped at its default), and the
 // advanced lines follow at the end. Written to a new file renamed over the old one.
 //
@@ -43,12 +49,20 @@ public:
   // The settings for all games (stage 5.1), in wine/user.env, which game-run.sh reads between a
   // game's own settings and defaults.env (defaults.env is replaced with each app update, user.env
   // stays): overlay ("off", "fps", "frametime" or "full"), overlayPosition ("top-left",
-  // "top-center" or "top-right"), fpsLimit ("off", "28", "30", "40", "45", "48" or "60") and
+  // "top-center" or "top-right"), fpsLimit ("off" or 15 to 240) and
   // steamReclaim (stage 5.3: hidden Steam pushed out of RAM during a game; true unless turned off) and
   // scale ("fit", "stretch" or "center", stage 4.10). A value at its default (off, top-left, fit,
   // defaults.env's) writes no line.
   Q_INVOKABLE QVariantMap loadGlobal() const;
   Q_INVOKABLE bool saveGlobal(const QVariantMap& settings);
+  // The frame rate limits to offer (stage 6.7): {service: whether the display service answered,
+  // caps: [{value, even}]}. With the service, every whole rate one of its modes divides (down to 24)
+  // and the old list's others, even = false where none divides it; without it the old list.
+  Q_INVOKABLE QVariantMap fpsLimitChoices() const;
+  // The resolutions to offer (stage 6.7): "native", then Wine patch 0008's screen-shaped modes for
+  // this screen (heights 540, 720, 864, 900), as Wine computes them; the 2400x1080 list where the
+  // screen cannot be read.
+  Q_INVOKABLE QStringList resolutionChoices() const;
   Q_INVOKABLE bool protonInstalled() const;
   Q_INVOKABLE void downloadProton();
   // The last run's log: {summary, log (its last lines), compat (Steam's utdeck-compat.log, last lines),

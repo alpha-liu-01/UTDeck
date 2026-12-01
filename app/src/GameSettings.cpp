@@ -1,9 +1,17 @@
 #include "GameSettings.h"
 
+#include <algorithm>
+
+#include <QDBusArgument>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusVariant>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QRegularExpression>
+#include <QScreen>
 #include <QSet>
 
 #include "Library.h"
@@ -21,7 +29,7 @@ const QStringList kKnown = {QStringLiteral("UTDECK_RUNTIME"), QStringLiteral("GA
                             QStringLiteral("UTDECK_BOOST"), QStringLiteral("UTDECK_PAUSE"), QStringLiteral("UTDECK_KEEP_AWAKE"),
                             QStringLiteral("FEX_X87REDUCEDPRECISION"), QStringLiteral("UTDECK_FILL"),
                             QStringLiteral("UTDECK_OVERLAY"), QStringLiteral("UTDECK_FPS_LIMIT"),
-                            QStringLiteral("UTDECK_SCALE")};
+                            QStringLiteral("UTDECK_SCALE"), QStringLiteral("UTDECK_CLOCKS")};
 
 // The performance overlay's levels (stage 5.1; game-run.sh turns them into MangoHud's settings) and
 // its places on the screen.
@@ -32,13 +40,146 @@ const QStringList kOverlayPositions = {QStringLiteral("top-left"), QStringLitera
 // How a game's picture smaller than the screen is scaled (stage 4.10; Wine patch 0006, our Wine base):
 // fit (the default: as large as possible, its shape kept), stretch, center (1:1).
 const QStringList kScales = {QStringLiteral("fit"), QStringLiteral("stretch"), QStringLiteral("center")};
-// The frame rate limits (stage 5.2): each divides a refresh rate phones' panels offer.
-const QStringList kFpsLimits = {QStringLiteral("off"), QStringLiteral("28"), QStringLiteral("30"), QStringLiteral("40"),
+// The frame rate limits (stage 5.2): the list for a phone without the display service (each divides a
+// refresh rate such phones' panels offer). With the service (stage 6.7) the list comes from its modes,
+// fpsLimitChoices(); a stored limit is any whole number game-run.sh takes (15 to 240) or "off".
+const QStringList kFpsLimits = {QStringLiteral("28"), QStringLiteral("30"), QStringLiteral("40"),
                                 QStringLiteral("45"), QStringLiteral("48"), QStringLiteral("60")};
+// Wine patch 0008's screen-shaped modes: these heights, each as wide as the screen's shape makes it,
+// rounded down to a multiple of 8, below the screen's own height and wider than 16:9.
+const int kNativeHeights[] = {540, 720, 864, 900};
+const QString kTimingService = QStringLiteral("io.github.alphaliu01.utdeck.DisplayTiming1");
+const QString kTimingPath = QStringLiteral("/io/github/alphaliu01/utdeck/DisplayTiming1");
+// The port's performance service (stage 6.9): a game's recommendation (game-defaults.env) applies only
+// where it offers version 2 with its clock tables, as game-run.sh checks.
+const QString kPerfService = QStringLiteral("io.github.alphaliu01.utdeck.Performance1");
+const QString kPerfPath = QStringLiteral("/io/github/alphaliu01/utdeck/Performance1");
+// A clock profile as the page writes it (game-run.sh's UTDECK_CLOCKS): auto, off, roles and
+// device:kHz pairs, separated by commas.
+const QRegularExpression kClocks(QStringLiteral("^[a-z0-9:,]{1,200}$"));
+
+// A game's own frame cap may also be "settings" (stage 6.9): the user's cap for all games instead of the
+// game's recommendation (game-run.sh then leaves the recommendation's cap out).
+bool IsFpsLimit(const QString& v);
+bool IsGameFpsLimit(const QString& v)
+{
+  return v == QLatin1String("settings") || IsFpsLimit(v);
+}
+
+// One property of the performance service, or an invalid QVariant without the service.
+QVariant PerfProperty(const QString& name)
+{
+  QDBusMessage call = QDBusMessage::createMethodCall(kPerfService, kPerfPath, QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                     QStringLiteral("Get"));
+  call << kPerfService << name;
+  const QDBusMessage reply = QDBusConnection::systemBus().call(call, QDBus::Block, 1000);
+  if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
+    return {};
+  return reply.arguments().first().value<QDBusVariant>().variant();
+}
+
+// Whether the port offers clock profiles: Performance1 version 2 with at least one clock table.
+bool PerfProfiles()
+{
+  if (PerfProperty(QStringLiteral("Version")).toUInt() < 2)
+    return false;
+  const QVariant tables = PerfProperty(QStringLiteral("Tables"));
+  if (!tables.canConvert<QDBusArgument>())
+    return false;
+  const QDBusArgument arg = tables.value<QDBusArgument>();
+  if (arg.currentType() != QDBusArgument::ArrayType)
+    return false;
+  arg.beginArray();
+  const bool any = !arg.atEnd();
+  arg.endArray();
+  return any;
+}
+
+bool IsFpsLimit(const QString& v)
+{
+  if (v == QLatin1String("off"))
+    return true;
+  bool ok = false;
+  const int fps = v.toInt(&ok);
+  return ok && kDigits.match(v).hasMatch() && fps >= 15 && fps <= 240;
+}
+
+// The display service's modes (their exact refresh rates), or none without the service.
+QList<double> DisplayModes()
+{
+  QList<double> rates;
+  QDBusMessage call = QDBusMessage::createMethodCall(kTimingService, kTimingPath,
+                                                     QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                     QStringLiteral("Get"));
+  call << kTimingService << QStringLiteral("Modes");
+  const QDBusMessage reply = QDBusConnection::systemBus().call(call, QDBus::Block, 1000);
+  if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
+    return rates;
+  const QDBusArgument arg = reply.arguments().first().value<QDBusVariant>().variant().value<QDBusArgument>();
+  if (arg.currentType() != QDBusArgument::ArrayType)
+    return rates;
+  arg.beginArray();
+  while (!arg.atEnd())
+  {
+    double rate = 0;
+    qulonglong period = 0;
+    arg.beginStructure();
+    arg >> rate >> period;
+    arg.endStructure();
+    if (rate > 1)
+      rates << rate;
+  }
+  arg.endArray();
+  return rates;
+}
+
+// Even: the limit divides one of the modes within 1 %, the service's own test (it then sets that mode).
+bool IsEven(int fps, const QList<double>& rates)
+{
+  for (double rate : rates)
+    for (int n = 1; n <= 10 && rate / n >= fps * 0.99; n++)
+      if (qAbs(rate / n - fps) <= fps * 0.01)
+        return true;
+  return false;
+}
 
 QString Wine()
 {
   return QDir::homePath() + QStringLiteral("/utdeck-probe/wine");
+}
+
+// game-run.sh's label for a game: steam-<appid> or own-<id>.
+QString Label(const QString& app_id)
+{
+  return app_id.startsWith(kOwnPrefix) ? QStringLiteral("own-") + app_id.mid(kOwnPrefix.size()) : QStringLiteral("steam-") + app_id;
+}
+
+// The game's recommendation (stage 6.9): game-defaults.env's line for its label, as NAME -> value (the
+// line's first word is the label, then NAME=value words, a # starts a comment).
+QHash<QString, QString> Recommendation(const QString& label)
+{
+  QHash<QString, QString> values;
+  QFile file(Wine() + QStringLiteral("/game-defaults.env"));
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    return values;
+  while (!file.atEnd())
+  {
+    QString line = QString::fromUtf8(file.readLine());
+    const int hash = line.indexOf(QLatin1Char('#'));
+    if (hash >= 0)
+      line.truncate(hash);
+    const QStringList words = line.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    if (words.isEmpty() || words.first() != label)
+      continue;
+    for (const QString& word : words.mid(1))
+    {
+      const int eq = word.indexOf(QLatin1Char('='));
+      if (eq > 0 && !values.contains(word.left(eq)))
+        values.insert(word.left(eq), word.mid(eq + 1));
+    }
+    break;
+  }
+  return values;
 }
 
 // NAME=value lines of a file (the first of each name), comments and blank lines skipped.
@@ -136,7 +277,10 @@ QVariantMap GameSettings::load(const QString& app_id) const
   s[QStringLiteral("translator")] = hodll.contains(QLatin1String("fex"), Qt::CaseInsensitive)     ? QStringLiteral("fex")
                                     : hodll.contains(QLatin1String("box64"), Qt::CaseInsensitive) ? QStringLiteral("box64")
                                                                                                     : QStringLiteral("auto");
-  s[QStringLiteral("boost")] = value(QStringLiteral("UTDECK_BOOST"), QStringLiteral("0")) != QLatin1String("0");
+  // The boost as its number (0-1024; stage 6.9: a value other than 1024 is kept, not turned into on).
+  const QString boost = value(QStringLiteral("UTDECK_BOOST"), QStringLiteral("0"));
+  s[QStringLiteral("boost")] = boost != QLatin1String("0");
+  s[QStringLiteral("boostValue")] = boost;
   s[QStringLiteral("pause")] = value(QStringLiteral("UTDECK_PAUSE"), QStringLiteral("0")) == QLatin1String("1");
   s[QStringLiteral("awake")] = value(QStringLiteral("UTDECK_KEEP_AWAKE"), QStringLiteral("0")) == QLatin1String("1");
   s[QStringLiteral("x87")] = value(QStringLiteral("FEX_X87REDUCEDPRECISION"), QStringLiteral("0")) == QLatin1String("1");
@@ -144,9 +288,33 @@ QVariantMap GameSettings::load(const QString& app_id) const
   // The game's own overlay level, or "" for the one in Settings (user.env).
   const QString overlay = env.value(QStringLiteral("UTDECK_OVERLAY"));
   s[QStringLiteral("overlay")] = kOverlayLevels.contains(overlay) ? overlay : QString();
-  // The game's own frame rate limit, or "" for the one in Settings (user.env).
+  // The game's own frame rate limit, or "" for its recommendation or else the one in Settings (user.env),
+  // or "settings" for the one in Settings over a recommendation (stage 6.9).
   const QString limit = env.value(QStringLiteral("UTDECK_FPS_LIMIT"));
-  s[QStringLiteral("fpsLimit")] = kFpsLimits.contains(limit) ? limit : QString();
+  s[QStringLiteral("fpsLimit")] = IsGameFpsLimit(limit) ? limit : QString();
+  // Stage 6.9: the game's recommendation (game-defaults.env), where the port offers clock profiles:
+  // recommended {fpsLimit, clocks, level}, empty without one; performanceService: whether the port
+  // offers them. performance: "" (the recommendation's profile, or none), "auto" (Balanced), "off" (Full
+  // speed), "custom" (clocks: the game's own UTDECK_CLOCKS text).
+  const bool profiles = PerfProfiles();
+  s[QStringLiteral("performanceService")] = profiles;
+  QVariantMap recommended;
+  if (profiles)
+  {
+    const QHash<QString, QString> rec = Recommendation(Label(app_id));
+    if (IsFpsLimit(rec.value(QStringLiteral("UTDECK_FPS_LIMIT"))))
+      recommended[QStringLiteral("fpsLimit")] = rec.value(QStringLiteral("UTDECK_FPS_LIMIT"));
+    if (kClocks.match(rec.value(QStringLiteral("UTDECK_CLOCKS"))).hasMatch())
+      recommended[QStringLiteral("clocks")] = rec.value(QStringLiteral("UTDECK_CLOCKS"));
+    if (kDigits.match(rec.value(QStringLiteral("UTDECK_THERMAL_LEVEL"))).hasMatch())
+      recommended[QStringLiteral("level")] = rec.value(QStringLiteral("UTDECK_THERMAL_LEVEL"));
+  }
+  s[QStringLiteral("recommended")] = recommended;
+  const QString clocks = env.value(QStringLiteral("UTDECK_CLOCKS"));
+  s[QStringLiteral("performance")] = clocks.isEmpty() || !kClocks.match(clocks).hasMatch() ? QString()
+                                     : clocks == QLatin1String("auto") || clocks == QLatin1String("off") ? clocks
+                                                                                                         : QStringLiteral("custom");
+  s[QStringLiteral("clocks")] = s[QStringLiteral("performance")] == QLatin1String("custom") ? clocks : QString();
   // The game's own scaling, or "" for the one in Settings (user.env).
   const QString scale = env.value(QStringLiteral("UTDECK_SCALE"));
   s[QStringLiteral("scale")] = kScales.contains(scale) ? scale : QString();
@@ -186,7 +354,13 @@ bool GameSettings::save(const QString& app_id, const QVariantMap& s)
   want[QStringLiteral("HODLL")] = translator == QLatin1String("fex")     ? QStringLiteral("libwow64fex.dll")
                                   : translator == QLatin1String("box64") ? QStringLiteral("wowbox64.dll")
                                                                          : QString();
-  unless_default(QStringLiteral("UTDECK_BOOST"), s.value(QStringLiteral("boost")).toBool() ? QStringLiteral("1024") : QStringLiteral("0"), QStringLiteral("0"));
+  // The boost: off = 0; on = the number it had (1-1024; stage 6.9), else 1024.
+  const int boost_value = s.value(QStringLiteral("boostValue")).toString().toInt();
+  unless_default(QStringLiteral("UTDECK_BOOST"),
+                 s.value(QStringLiteral("boost")).toBool()
+                     ? QString::number(boost_value >= 1 && boost_value <= 1024 ? boost_value : 1024)
+                     : QStringLiteral("0"),
+                 QStringLiteral("0"));
   unless_default(QStringLiteral("UTDECK_PAUSE"), s.value(QStringLiteral("pause")).toBool() ? QStringLiteral("1") : QStringLiteral("0"), QStringLiteral("0"));
   unless_default(QStringLiteral("UTDECK_KEEP_AWAKE"), s.value(QStringLiteral("awake")).toBool() ? QStringLiteral("1") : QStringLiteral("0"), QStringLiteral("0"));
   unless_default(QStringLiteral("FEX_X87REDUCEDPRECISION"), s.value(QStringLiteral("x87")).toBool() ? QStringLiteral("1") : QStringLiteral("0"), QStringLiteral("0"));
@@ -194,7 +368,15 @@ bool GameSettings::save(const QString& app_id, const QVariantMap& s)
   const QString overlay = s.value(QStringLiteral("overlay")).toString();
   want[QStringLiteral("UTDECK_OVERLAY")] = kOverlayLevels.contains(overlay) ? overlay : QString();
   const QString limit = s.value(QStringLiteral("fpsLimit")).toString();
-  want[QStringLiteral("UTDECK_FPS_LIMIT")] = kFpsLimits.contains(limit) ? limit : QString();
+  want[QStringLiteral("UTDECK_FPS_LIMIT")] = IsGameFpsLimit(limit) ? limit : QString();
+  // The clock profile (stage 6.9): "" writes no line (the recommendation's, or none), so a better
+  // recommendation in a later UTDeck reaches the game.
+  const QString performance = s.value(QStringLiteral("performance")).toString();
+  const QString clocks = OneLine(s.value(QStringLiteral("clocks")).toString()).remove(QLatin1Char(' ')).toLower();
+  want[QStringLiteral("UTDECK_CLOCKS")] =
+      performance == QLatin1String("auto") || performance == QLatin1String("off") ? performance
+      : performance == QLatin1String("custom") && kClocks.match(clocks).hasMatch() ? clocks
+                                                                                   : QString();
   const QString scale = s.value(QStringLiteral("scale")).toString();
   want[QStringLiteral("UTDECK_SCALE")] = kScales.contains(scale) ? scale : QString();
 
@@ -270,7 +452,7 @@ QVariantMap GameSettings::loadGlobal() const
   QVariantMap g;
   g[QStringLiteral("overlay")] = kOverlayLevels.contains(overlay) ? overlay : QStringLiteral("off");
   g[QStringLiteral("overlayPosition")] = kOverlayPositions.contains(position) ? position : QStringLiteral("top-left");
-  g[QStringLiteral("fpsLimit")] = kFpsLimits.contains(limit) ? limit : QStringLiteral("off");
+  g[QStringLiteral("fpsLimit")] = IsFpsLimit(limit) ? limit : QStringLiteral("off");
   g[QStringLiteral("scale")] = kScales.contains(scale) ? scale : QStringLiteral("fit");
   // Steam's memory pushed out during a game (stage 5.3): on unless user.env or defaults.env says 0.
   g[QStringLiteral("steamReclaim")] =
@@ -292,7 +474,7 @@ bool GameSettings::saveGlobal(const QVariantMap& settings)
     out << QStringLiteral("UTDECK_OVERLAY=") + overlay;
   if (kOverlayPositions.contains(position) && position != QLatin1String("top-left"))
     out << QStringLiteral("UTDECK_OVERLAY_POSITION=") + position;
-  if (kFpsLimits.contains(limit) && limit != QLatin1String("off"))
+  if (IsFpsLimit(limit) && limit != QLatin1String("off"))
     out << QStringLiteral("UTDECK_FPS_LIMIT=") + limit;
   if (kScales.contains(scale) && scale != QLatin1String("fit"))
     out << QStringLiteral("UTDECK_SCALE=") + scale;
@@ -332,8 +514,7 @@ QVariantMap GameSettings::lastRun(const QString& app_id) const
   run[QStringLiteral("log")] = QString();
   run[QStringLiteral("compat")] = QString();
   run[QStringLiteral("file")] = QString();
-  const QString label = app_id.startsWith(kOwnPrefix) ? QStringLiteral("own-") + app_id.mid(kOwnPrefix.size())
-                                                      : QStringLiteral("steam-") + app_id;
+  const QString label = Label(app_id);
   if (envPath(app_id).isEmpty())
     return run;
   // The newest run of the game itself (not one of Steam's install scripts for it).
@@ -369,3 +550,58 @@ QVariantMap GameSettings::lastRun(const QString& app_id) const
         Tail(ReadAll(QFileInfo(envPath(app_id)).path() + QStringLiteral("/utdeck-compat.log"), 1 << 20), 80);
   return run;
 }
+
+QVariantMap GameSettings::fpsLimitChoices() const
+{
+  const QList<double> rates = DisplayModes();
+  QVariantList caps;
+  if (rates.isEmpty())
+  {
+    for (const QString& fps : kFpsLimits)
+      caps << QVariantMap{{QStringLiteral("value"), fps}, {QStringLiteral("even"), true}};
+    return {{QStringLiteral("service"), false}, {QStringLiteral("caps"), caps}};
+  }
+  // Every whole rate a mode divides (within 1 %), down to 24, and the old list's others, marked.
+  QList<int> all;
+  for (double rate : rates)
+    for (int n = 1; n <= 10 && rate / n >= 23.5; n++)
+    {
+      const int fps = qRound(rate / n);
+      if (qAbs(rate / n - fps) <= fps * 0.01 && !all.contains(fps))
+        all << fps;
+    }
+  for (const QString& v : kFpsLimits)
+    if (!all.contains(v.toInt()))
+      all << v.toInt();
+  std::sort(all.begin(), all.end());
+  for (int fps : all)
+    caps << QVariantMap{{QStringLiteral("value"), QString::number(fps)}, {QStringLiteral("even"), IsEven(fps, rates)}};
+  return {{QStringLiteral("service"), true}, {QStringLiteral("caps"), caps}};
+}
+
+QStringList GameSettings::resolutionChoices() const
+{
+  QStringList sizes{QStringLiteral("native")};
+  const QScreen* screen = QGuiApplication::primaryScreen();
+  const QSize logical = screen ? screen->size() : QSize();
+  const qreal ratio = screen ? screen->devicePixelRatio() : 1;
+  // In landscape, as games run: the longer side across.
+  const int w = qRound(qMax(logical.width(), logical.height()) * ratio);
+  const int h = qRound(qMin(logical.width(), logical.height()) * ratio);
+  if (h < 600 || w <= h)
+  {
+    // The screen not readable: the list for 2400x1080, as before stage 6.7.
+    sizes << QStringLiteral("1200x540") << QStringLiteral("1600x720") << QStringLiteral("1920x864")
+          << QStringLiteral("2000x900");
+    return sizes;
+  }
+  for (int height : kNativeHeights)
+  {
+    const int width = int(qint64(height) * w / h) & ~7;
+    if (height >= h || width * 9 <= height * 16)
+      continue;
+    sizes << QStringLiteral("%1x%2").arg(width).arg(height);
+  }
+  return sizes;
+}
+

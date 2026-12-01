@@ -97,10 +97,10 @@ the cap.
 | **6.3 Per-GPU driver choices** | F5 and F6, through a device profile (the GPU family read at start): DXVK 3.2 the default on Adreno 7xx (the maintainer), with 2.7.1 an optional download there (a per-game fallback, through `get-runtime.sh`'s checked downloads); Adreno 6xx keeps 2.7.1 (no 16-bit storage for DXVK 3); a newer Mesa base (Turnip's changes on Mesa's main branch since 26.2.5) measured against 26.2.5 on the a7xx; patch 0002 limited to the GPUs that need it; F12, zink's frame callback wait, a patch (stage 1.4's finding) | Stray, Tales of Arise and a Direct3D 12 game before and after each change; stone's games still run (its profile unchanged) |
 | **6.4 Synchronization** | F4: fsync on Proton's base when `futex_waitv` works (`WINEFSYNC=1`, with its `/dev/shm` files cleaned at the end); both runtimes built with `linux/ntsync.h`, so they use `/dev/ntsync` by themselves when the port's module exists; `syncbench` and `wineserver-cost.sh` on two games per base; which base is the default on this phone decided from the numbers | Round-trip and wineserver numbers with and without fsync; a game measured on both bases; NTSync ready (a runtime that finds `/dev/ntsync`) |
 | **6.5 The translators** | F8: Box64 against FEX for 32-bit code on this CPU (Need for Speed, Goat Simulator, Celeste), and FEX's and Box64's newest releases; the default per CPU features, not per phone | A table per game and translator; the default chosen |
-| **6.6 Placement and the size of the boost** | F3 and F7, by `cpu_capacity`, never by phone name, in three steps from the smallest change to the largest, each measured on its own: (1) UTDeck's helpers (sampler, boost, pause, keep-awake) and hidden Steam onto the smallest cores while a game runs (the maintainer: Steam's downloads and cloud save slower then is fine); (2) the game and its wineserver off them (affinity), only where the cores left are enough (stone keeps all: its two big cores alone are too few); (3) the floor sized to the clusters (the A720s' size for the game's threads, the biggest core for its busiest one or two), since 1024 for all keeps the X4 for every thread and heats the phone sooner. Each measured with the port's commit latency (cool phone) and with the frame rate over 10 minutes (throttling on) | Before and after on Stray and one CPU-bound game (Need for Speed): frame rate, its spread, temperatures over 10 minutes; kept only what measures better |
+| **6.6 Placement and the size of the boost** | F3 and F7, by `cpu_capacity`, never by phone name, in three steps from the smallest change to the largest, each measured on its own: (1) UTDeck's helpers (sampler, boost, pause, keep-awake) and hidden Steam onto the smallest cores while a game runs (the maintainer: Steam's downloads and cloud save slower then is fine); (2) the game and its wineserver off them (affinity), only where the cores left are enough (stone keeps all: its two big cores alone are too few); (3) the floor sized to the clusters (the A720s' size for the game's threads, the biggest core for its busiest one or two), since 1024 for all keeps the X4 for every thread and heats the phone sooner, judged at each game's thermal level from 6.9. Each measured with the port's commit latency (cool phone) and with the frame rate over 10 minutes (throttling on) | Before and after on Stray and one CPU-bound game (Need for Speed): frame rate, its spread, temperatures over 10 minutes; kept only what measures better |
 | **6.7 The display choices in the app** | F9 and F10: the frame cap list from `DisplayTiming1` when a phone offers it (its modes and the even caps, 90 and 120 included; uneven ones marked), the old list elsewhere; the resolution list from the panel's own size and shape | The app on this phone offers the service's even caps and this panel's resolutions; on stone the lists as before |
 | **6.8 What was parked, on this phone** | 4.10's game round (each game's numbers with the overlay), stage 5's 5.4 (other losses: the sampler's own cost first, a shell loop starting processes every 2 s on the cores the game needs), the rest of 5.5 (more than one finger, touch messages), stage 5's and stage 4's exit runs | As in [stage4.10-game-round.md](stage4.10-game-round.md) and [stage5-roadmap.md](stage5-roadmap.md), on this phone |
-| **6.9 Thermal balance per game** | F13, the maintainer's idea (2026-11-28): a "CPU / GPU balance" setting with 5 levels in the game's settings page, as the frame cap is, and a default per game from its measured limit. The levels are the port's (its P1 profiles: the thermal engine's rules need root, and each level is checked there against the vendor's values); UTDeck only stores the level and asks for it while the game is in front. A first shape, to be measured: 1 CPU max (today's rules: the GPU and the A720s first, the X4 last); 2 CPU (the X4 and the A720s at a middle step, the GPU first); 3 balanced (all step together); 4 GPU (the A520s and A720s first, the X4 held at a middle step); 5 GPU max (the GPU last, the X4 first). Each level sets the boost's size too (6.6's step 3), since a floor of 1024 on every thread keeps the X4 for all of them whatever the level. The skin set point and the vendor's own limits are the same at every level: a level shares the heat out, it never adds to it. With it, the frame cap shown as the other half of the same choice (a steady 40 fps may hold for a whole session where 60 falls to 34) | Stray, Tales of Arise and Ys IX over 10 minutes at each level: frame rate after throttling, hitches (F14), temperatures; each game's default the level that measures best; no level above the vendor's values (checked on the port's side) |
+| **6.9 Thermal balance per game** | F13, the maintainer's idea (2026-11-28): one "performance" choice per game in its settings page, with a default per game from its measurements. Replanned 2026-11-30 after Stray's and Tales of Arise's runs (below, and [stage6.9-thermal-levels.md](stage6.9-thermal-levels.md)): at a skin limit the phone can spend a fixed power, and the five levels only decide who loses it, landing by accident of step counts on mixes like the X4 at 3.3 GHz with the A720s at 499 MHz. So the mix is chosen instead: (1) a frame cap first, since a lower cap needs less of everything and lasts longer before throttling; (2) a clock profile per game, the ceilings of the X4, the A720s and the GPU set when the game starts (for example the X4 2.5 GHz, cpu2-4 2.0 GHz, the GPU 500 MHz), so the phone settles there instead of throttling into a worse mix, as the Steam Deck's power and GPU clock limits do; the thermal levels stay underneath as the safety net; (3) the boost sized with the cap, since a floor of 1024 keeps each core at its ceiling even when a cap leaves it idle half the time. UTDeck's part: `game-run.sh` asks for the cap, the level and the profile and logs them; a power reading (the phone's whole draw, on the charger too); the app's setting. The port's part (its P1): the clock profile in `Hold`, the skin stages at 62/66 °C with a guard on the battery's temperature | Stray and Tales of Arise, then Ys IX, over 10 minutes at their best level: with a frame cap, with the boost at 1024 and smaller, then with a clock profile; frame rate, hitches, temperatures (the battery's too) and the phone's power; each game's default the cap, level and profile that measure best; no ceiling, floor or set point outside the vendor's values |
 
 Later, once the port has its parts: the port's `Performance1` interface (its list, item P1) called by
 `game-run.sh` when a game is in front, as the cap is now; and the NPU upscaler's game side (OptiScaler,
@@ -123,15 +123,31 @@ each of them.
    6.6 builds on.
 3. **6.3, 6.4, 6.5**, one at a time, each against the state before it: the GPU driver, then
    synchronization, then the translator (6.3 first because it moves the most CPU work between threads).
-4. **The port's P1** before 6.6 if it comes in time; if not, 6.6 is done with the caps as they are and
-   checked again once P1 lands.
-5. **6.6** last of the CPU work, its three steps in order from the smallest change to the largest (the
-   helpers move, the game moves, the floor changes), each with a cool-phone run (the port's swap-to-commit
-   latency) and a 10-minute run with throttling on (the floor changes the heat most).
-6. **6.9** after 6.6 and the port's P1: its levels are the P1 profiles, and each one sets the boost's
-   size that 6.6 measures; fsync (6.4) before it, because wineserver on a throttled core is one of the
-   likely causes of hitches, and the levels should be judged without it.
-7. **6.7** any time (app choices only, nothing changes in a running game); **6.8** last.
+4. **The port's P1** (done 2026-11-30), then **6.9**: `game-run.sh` holding `Performance1` first (6.9
+   needs it for its levels, 6.6 for the lifted caps), then each game's level measured. Changed
+   2026-11-30 (the maintainer): in every run since 6.3 the thermal rules, not UTDeck's code, set the
+   frame rate from minute 2 or 3 (at level 1 a GPU-bound game ends at 231 MHz), so which part gives way
+   is the bigger lever, and 6.6's 10-minute runs would mostly measure level 1's throttling. fsync and
+   NTSync (6.4) before it, because wineserver on a throttled core is one of the likely causes of hitches.
+   Replanned the same day, after Stray's and Tales of Arise's levels, in this order:
+   1. **A power reading** (UTDeck, read-only): the phone's whole draw from the USB input and the
+      battery, each run's power beside its frame rate, so settings can be compared in minutes and
+      without waiting for the heat.
+   2. **Frame caps and the boost** (UTDeck, no port change): Stray at 30 fps (60 Hz) at level 4 and Tales
+      of Arise at 45 fps (90 Hz) at level 2, each with the boost at 1024 and smaller (512, 0).
+   3. **The port** (giuliac-ut, the maintainer): the skin stages at 62/66 °C with a guard on the
+      battery's temperature, and a clock profile in `Hold` (the ceilings through the kernel's user
+      limits, as the bridge already writes them).
+   4. **Clock profiles** (UTDeck): `game-run.sh` asks for a game's profile; Stray and Tales of Arise
+      measured with a profile and their cap; then Ys IX.
+   5. **The app's setting**: the frame cap, the level and the profile shown as one choice per game,
+      each game's measured default.
+   The boost's size with a cap moves here from 6.6's step 3; 6.6 keeps the placement.
+5. **6.6** last of the CPU work, at each game's level from 6.9, its three steps in order from the
+   smallest change to the largest (the helpers move, the game moves, the floor changes, sized per
+   level), each with a cool-phone run (the port's swap-to-commit latency) and a 10-minute run with
+   throttling on (the floor changes the heat most).
+6. **6.7** any time (app choices only, nothing changes in a running game); **6.8** last.
 
 ## Rules for this stage
 
@@ -156,6 +172,43 @@ each of them.
    as on the frame rate. The baseline's rough count does not show fewer hitches while the X4 holds its
    top clock than before throttling, so whether lowering the X4 brings them back is measured, not
    assumed.
+
+## Answers from the maintainer (2026-11-30)
+
+1. 6.9 before 6.6 (above).
+2. The port's 55 and 62 °C stay: with them the phone already runs hotter than the same phone running any
+   game on Android, so there is no room to raise them.
+3. "Charging" in the measurements is the phone on a PC's USB 3 port (5 V, 0.9 A at most), no fast
+   charging: a small extra heat, the same in every run.
+
+## Answers from the maintainer (2026-11-30, after Stray's and Tales of Arise's levels)
+
+1. Only the device's safety limits the temperatures, not the hand: the phone is held in a controller.
+   So the port may raise its skin stages to 62/66 °C; `skin-msm-therm` reads hotter than the phone's
+   surface (horae's surface estimate is about 11 °C below it). What stays: the vendor's values. Read
+   from the device tree the same day: the battery's charging thresholds -10, 0, 5, 12, 16, 35, 45 and
+   53 °C (above 53 °C the vendor's charger most likely stops charging; to be confirmed in the port),
+   power off at 72 °C (77 °C emergency); the CPUs' own limits at 90 °C, the GPU's at 95 °C. In today's
+   runs the battery reached 46-47 °C, so a higher skin stage needs a guard on the battery.
+2. The CPU/GPU balance is understood well enough; the next lever is choosing the mix (a big core and
+   three medium cores at reasonable clocks, the GPU at a reasonable clock) instead of letting the
+   thermal rules throttle into one, and frame caps matter most (Stray locked at 30 fps would last much
+   longer before throttling than at its first 42). The plan above.
+3. Correction to answer 3 above (read on the phone the same day): the PC's port gives the phone 500 mA
+   (`input_current_limit`), and during the games the battery was discharging about 850 mA: the phone
+   runs mostly on its battery, and the charger adds little heat.
+
+## Answers from the maintainer (2026-11-30, after Stray's profile run)
+
+1. The recipe (the biggest core and three middle cores at a middle clock, the GPU at a middle clock) fits
+   Stray at 30 fps; the plan changes accordingly (the list in
+   [stage6.9-thermal-levels.md](stage6.9-thermal-levels.md), plan): the level leaves the game's choice
+   (cap and profile remain, the level fixed underneath), a shipped profile is described by role and share
+   of each device's table instead of one phone's kHz, the boost is off with a profile (6.6's step 3 mostly
+   drops out), 6.6's step 2 may matter more (the A520s capped low), and the app gets per-game defaults.
+2. Stray's profile stays in its settings on the phone but is not a default yet: first a run without it
+   (the GPU's `AHB bus error`, seen only in the profile runs so far), then the GPU one step higher at the
+   usual spot, then Tales of Arise and Ys IX with the recipe.
 
 ## Status
 
@@ -202,3 +255,134 @@ each of them.
   releases (FEX-2611.1, Box64 v0.4.4 with upstream's FlagM fix, Box64 patch 0002, runtime `.8`); on the
   Ace 5 FEX as fast or faster in Goat Simulator, NFSMW and Celeste, Box64 hanging two of them (memory
   order); FEX the default for 32-bit code on every phone (the maintainer's choice), Box64 per game.
+- 2026-11-30: 6.7 ([stage6.7-display-choices.md](stage6.7-display-choices.md)): the app's frame rate limits
+  from the display service's modes (90 and 120 offered on the Ace 5, uneven ones marked; the old list
+  without the service) and its resolutions from the panel, as Wine patch 0008 makes them (the old list's
+  sizes were no Wine mode on the Ace 5); app 0.3.69, checked on the Ace 5. Left: stone's check.
+- 2026-11-30: the port's P1 done (`Performance1`: the vendor's caps lifted while a game holds it, five
+  thermal levels), checked from UTDeck (stage6-port-items-for-giuliac-ut.md); one follow-up for the port
+  (a level switch on a hot phone resets the throttling for up to a minute). UTDeck's side, `game-run.sh`
+  holding it, comes first in 6.6 (in 6.9 since the reorder the same day).
+- 2026-11-30: the port's P3 (the GPU governor) done with no change: `mod_percent` works and at the
+  vendor's 100 a GPU-bound load already reaches 903 MHz; in Stray the clock was set by the 55 °C rule
+  (903 to 231 MHz within a minute at level 1), not by the governor. UTDeck's own 6.3 to 6.5 logs agree
+  (where the GPU sat at 231 to 366 MHz, its allowed maximum was the same). So for a GPU-bound game the
+  lever is P1's level (4 or 5), which is 6.9's.
+- 2026-11-30: 6.9 moved before 6.6 (the maintainer; the order above), the boost's size per level left in
+  6.6's step 3. 6.9 started ([stage6.9-thermal-levels.md](stage6.9-thermal-levels.md)): `game-run.sh`
+  holds `Performance1` with `UTDECK_THERMAL_LEVEL` (0 or unset the port's default, 1-5 a level, off no
+  hold) for as long as the game runs, and logs the level in force.
+- 2026-11-30: 6.9's hold checked in Stray at level 4: the level worked, the caps did not stay lifted (the
+  port's perf lock dropped after 6-10 s: the perf HAL checks its client's pid inside Android's container,
+  where the service's pid does not exist). A second P1 follow-up for the port; 6.9's measurements wait
+  for it.
+- 2026-11-30: the port fixed the perf lock's client (a keeper process inside the container) and a hot
+  level switch (a bridge through the kernel's user limits), image `7c8a38d7...`. 6.9's step 1 done: in
+  Stray at level 4 the caps stayed lifted for the whole run (562 samples, once a second;
+  `tools/ut-probe/caps-watch.sh`). Step 2's first run, Stray at level 4: the GPU's rule never acted (the
+  skin never reached 62 °C), and Stray turned CPU-bound, the X4 at its 2112 MHz floor and the A720s down
+  to about 500 MHz: 42 fps in minute 1, 22 by minute 9, with more long frames as the A720s fell.
+- 2026-11-30: Stray's levels changed to 1, 4 and 3 (the maintainer). Level 3: every device steps once per
+  5 s, but the GPU has 12 steps and the CPUs about 30, so the GPU fell to about 300 MHz in 2 minutes and
+  held the game at 18 fps (minutes 5-9; level 4: 23.4), while cpu2-4 stayed at 2.2-2.5 GHz. The game's
+  threads (`tools/ut-probe/thread-load.py`): about 2-2.5 cores in all, no thread above two thirds of one.
+- 2026-11-30: Stray at level 4 with `UTDECK_BOOST=512`: 22.9 fps (minutes 5-9; the full boost 23.4). Once
+  throttled, every CPU cluster sat at its lowest clock or its floor, so the boost had nothing to change,
+  and the 55 °C rules had nothing left to cut: the skin settled at 58-59 °C on a phone already warm from
+  two runs (battery 41-45 °C). Level 4's steady state is about all the power 55 °C allows.
+- 2026-11-30: Stray at level 1 with the hold: 13.8 fps (minutes 5-9), the GPU at its lowest step (231 MHz)
+  while the X4 ran at 3.3 GHz, 65-72 % busy. Stray's set done: level 4 23.4 fps, level 3 17.9, level 1
+  13.8; level 4 is Stray's level.
+- 2026-11-30: Tales of Arise at level 1 with the hold: 47.5 fps (minutes 5-9), held by the CPU: the X4 96 %
+  busy at 3.24 GHz, the main thread and RenderThread each about half a core and half of it on A720s at
+  499 MHz, the GPU 67-70 % busy at its lowest step. The skin reached 62 °C (the X4's rule) at minute 9.
+- 2026-11-30: Tales of Arise at level 2: at its own 60 fps cap the whole run (59.8, minutes 5-9; level 1
+  47.5) with almost no long frames, the GPU at its lowest step still enough. But the skin sat at 62 °C
+  from minute 5, the A720s and the X4 being stepped toward their floors there.
+- 2026-11-30: 6.9 replanned (the maintainer's answers above): a power reading, frame caps with smaller
+  boosts, then the port's 62/66 °C stages with a battery guard and a clock profile in `Hold` (asked in
+  [stage6-port-items-for-giuliac-ut.md](stage6-port-items-for-giuliac-ut.md), P1), then profiles per game
+  and the app's setting. Ys IX's and Tales of Arise's remaining levels dropped for now.
+- 2026-11-30: 6.9's power reading: `game-run.sh`'s sampler logs `in_mW`, `bat_mW` and `power_mW` (the phone's
+  whole draw from the charger input and the battery); idle with the screen off, 239-329 mW. Pushed.
+- 2026-11-30: the port's image `23d2818b...`: the skin stages at 62/66 °C with the battery guard at 50 °C on
+  every level, and `Performance1` version 2 with clock ceilings (`HoldProfile`, `Tables`, `Ceilings`);
+  checked from UTDeck (read-only). 6.9's earlier runs were at 55/62 °C and are not compared with later ones.
+  Stray set to 30 fps at level 4 for step 4.
+- 2026-11-30: Stray at 30 fps, level 4, boost 1024 (new stages): 30 fps with no long frames for 9 minutes,
+  then down as the 62 °C rule stepped cpu2-4 below 1.3 GHz. The same 30 fps cost 9.9 W at full clocks and
+  7.5 W throttled: the boost spends about a quarter of the power for nothing under a cap. The battery
+  warmed about 1 °C a minute. The power reading's battery sign fixed (`b20257b1...`).
+- 2026-11-30: Stray at 30 fps, level 4, boost off, 33 minutes: the same full clocks and 10 W as with the
+  boost, so the governor (not the boost) spends the extra power; only clock ceilings take it away. 30 fps
+  for 12 minutes, then a steady state from minute 18: 27.3 fps with a long frame in most seconds, 6.4 W,
+  skin 62-64 °C (stage 2 never acted), battery level at 47 °C (under the guard). 30 fps needed 6.8 W, so a
+  profile has to save about 0.4 W; the first one to measure is in the 6.9 doc. The default boost stays.
+- 2026-11-30: 6.9's step 6 in `game-run.sh`: `UTDECK_CLOCKS` (device:kHz pairs) in a game's `utdeck-env`
+  turns the hold into a `HoldProfile` with those ceilings; tested on the PC and live on the phone, pushed
+  (`7e6e729a...`). Stray set to the maintainer's profile for the next run: the X4 1939200, cpu2-4
+  1920000, cpu5-6 1075200, the A520s 672000, the GPU 578000 kHz, at 30 fps and level 4.
+- 2026-11-30: 6.9's clock profile measured on Stray (28 minutes of play at 30 fps: 4.5 W, skin 48-52 °C,
+  the 62 °C rules never acting). Then the screen flashing to Lomiri's wallpaper, found in the first
+  profile run, hunted down (lessons-learned.md): after about 20 minutes of a Wine game, Lomiri draws
+  with GPU textures it has already freed (the kernel's `premature free`, GPU page faults in Lomiri's
+  context), so client pictures vanish, then the shell's icons break and Lomiri dies; plain clients do not
+  trigger it, Wine's games do. Not UTDeck's code: written up for the port as S1 in
+  [stage6-port-items-for-stone-ut.md](stage6-port-items-for-stone-ut.md) (stone reproduces it in 20
+  minutes; the Ace 5 shows it too).
+- 2026-11-30: the flashing fixed in the ports (qtmir rebuilt with two patches; stone-ut
+  `26564e65d4a93c1509016b2d4e31344fb1854b92`, giuliac-ut the same), S1 closed. 6.9 replanned after the
+  profile run (the answers above): cap and profile as the game's choice, profiles by role and share of
+  each table, the boost off with a profile, per-game defaults in the app. Next: Stray without the profile
+  for the `AHB bus error` question (its `UTDECK_CLOCKS` line removed on the Ace 5).
+- 2026-11-30: 6.9's order, run 1: Stray without the profile, 16 minutes at the usual spot. The GPU's
+  `AHB bus error` came at the same rate as with the profile (about 125 a minute), so it is not the
+  profile's. Without the profile: 9.6-9.8 W at full clocks, the skin at 62 °C from minute 7, 30 fps until
+  the rule took cpu2-4 below 1.3 GHz at minute 15. The GPU needed about 530 MHz of work there, so run 2
+  is the profile with the GPU at 629 MHz.
+- 2026-11-30: 6.9's order, run 2: Stray with the profile and the GPU at 629 MHz, 27 minutes at the usual
+  spot. 30 fps with almost no long frames for 21 minutes (0.9 hitches a minute, as at full clocks: the X4
+  at 1.94 GHz brings no microstutters), 6.4-7.1 W; the skin reached 62 °C at minute 19 and the rule then
+  cut cpu2-4 to about 800 MHz (27 fps). The profile delays throttling at the heaviest spot (minute 22
+  against 15 without it) but does not avoid it: that spot needs more than the 6.3-6.4 W the phone sheds
+  at 62 °C. 629 MHz kept as the GPU's ceiling.
+- 2026-11-30: 6.9's order, step 3: `UTDECK_CLOCKS=auto` in `game-run.sh`, the profile worked out by role
+  from the port's clock tables and the cores' sizes (the biggest core at 60 % of its top, the next cluster
+  at the same clock, the smallest at 30 %, any between at 37 %, the GPU at 70 %); on the Ace 5 it gives
+  the measured profile exactly. Tested on the PC, pushed (`41a4b1d4...`) and checked live on the phone
+  (the port set the five values; all released after).
+- 2026-11-30: 6.9's order, step 4: Tales of Arise at 45 fps, level 2, boost off, `UTDECK_CLOCKS=auto` (it
+  worked end to end), 21 minutes at the usual spot: a steady 45 fps with almost no long frames at 4.2 W,
+  skin at most 49.9 °C, the main thread on the X4 and RenderThread on cpu2-4 at 1.92 GHz, the A520s
+  almost unused by the game (2 % of a core), the GPU at its lowest step. The recipe fits both games
+  measured; Ys IX next, then the app's setting.
+- 2026-12-01: short silences in Unreal Engine games' sound (Stray, Tales of Arise), in every setup:
+  PulseAudio held only 17 ms of their streams on average (Wine's XAudio2 asks for little).
+  `thread-load.py --audio` showed it, ruling out the mixer thread's priority. `PULSE_LATENCY_MSEC=60` made
+  Stray clean (34 ms on average) and is now in `defaults.env` for every game. To check: Tales of Arise,
+  and a game on stone.
+- 2026-12-01: Ys IX with the recipe: `auto` gave 34-40 fps at 45 fps (its MainThread holds the X4 at
+  1.94 GHz); with the X4 at 2.55 GHz 44 fps with dips at 7.3-7.8 W, the skin rising toward the 62 °C rules.
+  The dips are the game's own (one heavy thread, no rule acted). Its cap and X4 ceiling still to choose.
+- 2026-12-01: 6.9's step 5 (the app's setting) designed with the maintainer
+  ([stage6.9-thermal-levels.md](stage6.9-thermal-levels.md), the order's step 5): measured
+  recommendations per game shipped in `game-defaults.env` (read after the game's own file, before the
+  Settings page's choices), clock overrides by role (`auto,big:70`), applied only where the port offers
+  `Performance1` version 2; on the game's page "Recommended" for the frame cap and a Performance choice
+  (Recommended, Balanced, Full speed, Custom), the boost kept as its number and off under a profile.
+- 2026-12-01: 6.9's step 5, `game-run.sh`'s part: `game-defaults.env` (Stray, Tales of Arise, Ys IX),
+  clock overrides by role (`big`, `mid`, `other`, `little`, `gpu`), the boost off under a profile.
+  Tested on the PC, pushed (`6b78adb5...`), checked with Stray on the phone.
+- 2026-12-01: 6.9's step 5, the app's part (0.3.70, built): the game's page shows its recommendation
+  (frame cap and a Performance choice: Recommended, Balanced, Full speed, Custom), the boost kept as its
+  number and hidden under a profile; `game-run.sh` takes `UTDECK_FPS_LIMIT=settings` and
+  `UTDECK_CLOCKS=off` for the page's explicit choices.
+- 2026-12-01: app 0.3.70 and `game-run.sh` `cd805e3e...` on the Ace 5; the game pages checked by the
+  maintainer, all as designed. The three games' hand-made lines then removed, so they follow their
+  recommendations: 6.9's step 5 done.
+- 2026-12-01: Ys IX's crash parked by the maintainer (a Galaxy SDK thread jumps to a freed operation after
+  `GetQueuedCompletionStatus`; the memory ordering ruled out; the next tests in the lesson).
+- 2026-12-01: the overlay's battery line (F11's battery part): MangoHud patch 0006, the phone's own
+  percentage (it showed 0 % on the Ace 5) and the phone's whole power, the sampler's `power_mW`, on a
+  charger too. Checked with Stray: 100 %, 6.1-6.7 W against the sampler's 6.0-6.7 W. On the Ace 5 as a
+  test layer in runtime 11.16-20261129.8; it ships with the next runtime build.
