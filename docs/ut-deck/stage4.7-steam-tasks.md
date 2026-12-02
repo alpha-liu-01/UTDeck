@@ -584,3 +584,26 @@ unrelated cloud log; empty download folders taken for downloads.
   performance.
 - Movies on the Proton base: its `winegstreamer` has Proton's media converter, which needs `MEDIACONV_*`
   and Steam's re-encoded videos (off now with `-noshaders`): a lead for K10.
+
+## Revisited: an install with two dialogs (2026-12-01, UTDeck 0.3.73, found in stage 7)
+
+BeamNG.drive's install could not be finished from the app (the maintainer). Steam's logs and its hidden
+screen (`xwin.py`, the pictures kept only where they show no account) showed two faults:
+
+- **The agreement after the Install dialog was closed away.** Steam showed its Install window (540x480)
+  and, in the same second, brought its main window up; after the Install window was accepted, the
+  publisher's agreement came as a box inside the main window. For a dialog on request (an install) the
+  app looked at windows of their own only, ended the "Steam is asking" page 1.5 s after the Install
+  window went, and then closed Steam's main window, the agreement with it.
+- **A black page on the next try.** With the install still waiting, Steam mapped a new Install window,
+  shut it in the same second ("Applying safe browser shutdown workaround") and drew the dialog in its
+  main window, as a box over the darkened page (seen with the main window open: 548x449). The page
+  showed the dead window, never drawn: black, with nothing to tap.
+
+Fixed in `SteamLaunch::captureDialog` (app 0.3.73): a window of its own that is still black is not
+shown (`MostlyBlack`); without a drawn window of its own, Steam's main window is searched for a box
+(`FindModalBox`, as for an agreement before a start) for an install too, and only the box is shown, at
+its own size; and the page waits about 3 s with no dialog (6 captures) before it ends, so a second
+dialog has time to come. Checked with the logic run on the captured screen (the box found, 548x449),
+then by the maintainer: the Install box showed and was accepted, the agreement came next, sized to
+itself, and the download started (19:09:55, 52.2 GB).

@@ -25,6 +25,21 @@ const qint64 kTail = 64 * 1024;
 // the picture's centre, each edge is the last light pixel before a run of 8 dark ones. It counts
 // only if the box is at least 300x200, leaves room at the sides, and the columns just left and right
 // of it are dark over its whole height (the Store page, with no box, fails this).
+// A window Steam has mapped but not drawn yet: almost every sampled pixel black.
+bool MostlyBlack(const QImage& image)
+{
+  if (image.isNull())
+    return false;
+  int count = 0, black = 0;
+  for (int y = 0; y < image.height(); y += 8)
+    for (int x = 0; x < image.width(); x += 8, ++count)
+    {
+      const QRgb p = image.pixel(x, y);
+      black += qMax(qRed(p), qMax(qGreen(p), qBlue(p))) <= 4 ? 1 : 0;
+    }
+  return count > 0 && black * 100 >= count * 98;
+}
+
 QRect FindModalBox(const QImage& image)
 {
   const int w = image.width(), h = image.height();
@@ -299,35 +314,59 @@ void SteamLaunch::captureDialog()
     const std::vector<XWindowRect> windows = ListXWindows(kSteamDisplay);
     // The dialog: the frontmost window that is neither one of Steam's toasts (283x70, which slide in
     // over it: Ys IX, the Nothing Phone) nor Steam's main window (as large as the screen or more).
-    const XWindowRect* found = nullptr;
-    for (auto it = windows.rbegin(); it != windows.rend() && !found; ++it)
-      if (it->width >= 300 && it->height >= 200 && !(it->width >= 1000 && it->height >= 500))
-        found = &*it;
-    // No dialog window of its own: Steam's main window, which then holds the dialog (an agreement).
-    // Not for a dialog shown on request (showSteamDialog): that one is always a window of its own.
-    for (auto it = windows.rbegin(); it != windows.rend() && !found && !m_manual; ++it)
-      if (it->width >= 1000 && it->height >= 500)
-        found = &*it;
-    const bool none = !found;
-    const bool main_window = found && found->width >= 1000 && found->height >= 500;
-    if (found && CaptureXScreen(kSteamDisplay, &screen))
+    const XWindowRect* own = nullptr;
+    const XWindowRect* main_win = nullptr;
+    for (auto it = windows.rbegin(); it != windows.rend(); ++it)
     {
-      const XWindowRect& w = *found;
+      const bool large = it->width >= 1000 && it->height >= 500;
+      if (!own && !large && it->width >= 300 && it->height >= 200)
+        own = &*it;
+      if (!main_win && large)
+        main_win = &*it;
+    }
+    const bool none = !own && !main_win;
+    if ((own || main_win) && CaptureXScreen(kSteamDisplay, &screen))
+    {
       const QImage whole(screen.pixels.data(), screen.width, screen.height, screen.stride, QImage::Format_RGB32);
-      const QRect rect = QRect(w.x, w.y, w.width, w.height).intersected(whole.rect());
-      if (!rect.isEmpty())
+      const auto crop = [&whole](const XWindowRect& w, QRect* rect) {
+        *rect = QRect(w.x, w.y, w.width, w.height).intersected(whole.rect());
+        return rect->isEmpty() ? QImage() : whole.copy(*rect);
+      };
+      QRect rect;
+      // A window of its own, unless it is still black: Steam maps a dialog's window before it draws it,
+      // and sometimes shuts it at once and draws the dialog in its main window instead (stage 7,
+      // BeamNG.drive's install, 2026-12-01: the page showed the dead window, black).
+      if (own)
       {
-        dialog = whole.copy(rect);
+        dialog = crop(*own, &rect);
+        if (MostlyBlack(dialog))
+          dialog = QImage();
+      }
+      if (!dialog.isNull())
+      {
         x = rect.x();
         y = rect.y();
-        // A box inside the main window (an agreement): only the box, so it is shown larger and
-        // its buttons are easier to hit. Taps and scrolling are placed by the same offsets.
-        const QRect box = main_window ? FindModalBox(dialog) : QRect();
+      }
+      else if (main_win)
+      {
+        // No dialog window of its own: Steam's main window, which then holds the dialog as a box over
+        // its darkened page: an agreement before a start, and, with the main window open, an install's
+        // dialogs and the agreement that follows (stage 7). Only the box, so it is shown larger and its
+        // buttons are easier to hit; taps and scrolling are placed by the same offsets. A start may
+        // also show the whole main window; a dialog on request (an install) only a box.
+        const QImage window = crop(*main_win, &rect);
+        const QRect box = window.isNull() ? QRect() : FindModalBox(window);
         if (!box.isEmpty())
         {
-          dialog = dialog.copy(box);
-          x += box.x();
-          y += box.y();
+          dialog = window.copy(box);
+          x = rect.x() + box.x();
+          y = rect.y() + box.y();
+        }
+        else if (!m_manual && !window.isNull())
+        {
+          dialog = window;
+          x = rect.x();
+          y = rect.y();
         }
       }
     }
@@ -335,14 +374,14 @@ void SteamLaunch::captureDialog()
       m_capturing = false;
       if (m_manual && m_waiting_for_user)
       {
-        // A dialog on request: over when its window has gone (3 captures, about 1.5 s), or when
-        // none came within 90 s.
+        // A dialog on request: over when no dialog has shown for 6 captures (about 3 s: an install's
+        // agreement comes after its Install dialog, stage 7), or when none came within 90 s.
         if (!dialog.isNull())
         {
           m_manual_seen = true;
           m_manual_misses = 0;
         }
-        else if ((m_manual_seen && ++m_manual_misses >= 3) ||
+        else if ((m_manual_seen && ++m_manual_misses >= 6) ||
                  (!m_manual_seen && QDateTime::currentMSecsSinceEpoch() - m_manual_since > 90000))
         {
           m_manual = false;

@@ -284,8 +284,10 @@ From 4.10 (the game round) and stage 4:
   of Celceta, ATRI, Plants vs. Zombies: Replanted and Stardew Valley are not installed here (Celceta and
   ATRI ran on stone in 6.4); whether to add them is the maintainer's choice.
 - A keyboard and a mouse in each game: done in 4.10 with UTDeck's test programs (its item 2).
-- **To do: stage 4's exit run** by the maintainer, on this phone: from a fresh install (4.9's uninstall
-  first), add a game, start it, play with a gamepad, quit back to the library.
+- **Parked: stage 4's exit run** by the maintainer, on this phone: from a fresh install (4.9's uninstall
+  first), add a game, start it, play with a gamepad, quit back to the library. Parked 2026-12-01 (the
+  maintainer): it takes a long session, and the first alpha release comes first (end of Thursday,
+  2026-12-03); stage 7 starts meanwhile.
 
 From stage 3's leftovers for a game round ([stage3-roadmap.md](stage3-roadmap.md)):
 - Box64 or FEX for 32-bit games: done (6.5, FEX the default).
@@ -764,3 +766,7 @@ from a fresh install.
   Stray then, 5 minutes: 16 processes on cpu 0,1 for the game and back on their own lists at its end; Steam
   17.0 %, the app 1.1 %, the helpers 1.1 % of a core; no hitch after loading but one 662 ms frame as the game
   closed. **6.6 done.** 6.8 goes on with the game round's items.
+- 2026-12-01: 6.8's remaining items done (the long pause, Lomiri's fullscreen state upright, shader
+  stutter settled as watched, runtime updates from the app, both runtimes released, our patches' log
+  lines with the run clean-up, FEX's Linux-side library and statistics); stage 4's exit run parked by
+  the maintainer for the first alpha release. Stage 7 begins ([stage7-roadmap.md](stage7-roadmap.md)).

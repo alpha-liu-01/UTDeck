@@ -640,8 +640,11 @@ Test programs (the maintainer):
   baseline the other three are compared with.
 - **Aperture Desk Job** for Linux x86-64 (installed on the OnePlus Ace 5 as its Linux build, where it
   ends within 2 s today); the Ace 5 should be fast enough to run it under FEX.
+- **BeamNG.drive** for Windows ARM64 with Vulkan (added 2026-12-01; the maintainer owns it, and it
+  supports controllers). wiliwili's Linux builds are flatpaks (and a Switch-only `.deb`), so they are
+  built from wiliwili's source instead ([stage7-roadmap.md](stage7-roadmap.md)).
 
-Exit: wiliwili in each of the three new builds and Aperture Desk Job's Linux x86-64 build started from
+Exit: wiliwili in each of the three new builds, BeamNG.drive's Windows ARM64 build and Aperture Desk Job's Linux x86-64 build started from
 UTDeck's library, drawing with the GPU, with sound and a gamepad (wiliwili: its controls), their numbers
 measured with the overlay; a game with several builds runs the one first in the order above.
 

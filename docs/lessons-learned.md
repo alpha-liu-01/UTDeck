@@ -2419,3 +2419,12 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   `sh -n` caught it before any build. Lessons: an option is checked on the screen, not only in the
   settings file; whatever a helper creates in `/dev/shm` is checked after a forced stop; and `sh -n`
   after every edit of a script that nests quotes.
+- **An install's second dialog was never shown (stage 4.7, found in stage 7, 2026-12-01).** BeamNG.drive's
+  install stopped after its Install dialog: Steam showed the publisher's agreement next, as a box inside
+  its main window, and the app, which for an install only watched windows of their own, ended its page
+  and closed that main window. On the next try Steam drew the Install dialog in its main window after
+  shutting a new window at once, and the page showed that dead window: black. Stage 4.7 had been tested
+  with games whose install had one dialog and whose agreement came at the first start. Fixed in app
+  0.3.73 (both forms looked for, a black window skipped, 3 s between two dialogs). Lesson: a flow that
+  hands the user a third party's screens is tested with the longest chain that third party has (install,
+  agreement, and both drawing forms), and its end condition must not destroy what may come next.
