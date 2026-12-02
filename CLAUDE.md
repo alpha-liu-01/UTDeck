@@ -50,12 +50,34 @@ maintainer's explicit OK at that moment.
    outside project we use is listed in [docs/sources.md](docs/sources.md). At the start of each
    session run `python tools/check-sources.py`, without `--if-older-than` (a time threshold once
    skipped a check and missed a day of DroidDeck work), and tell the maintainer, briefly, what is
-   relevant to ARMDeck (fixes for our chip, new versions of what we patch, ideas for other
+   relevant to UTDeck (fixes for our chip, new versions of what we patch, ideas for other
    devices). New sources the maintainer mentions go into that list.
 
 ## Project context
 
-See [docs/verification-log.md](docs/verification-log.md) for the verified state of the project.
-In short: a OnePlus 8 (IN2013, codename `instantnoodle`) turned into a handheld console with
-mainline Linux. The phone is wiped completely: no Android, no modem, no calls. ARMDeck aims to
-support more Snapdragon phones through community device ports.
+UTDeck runs Windows and Linux games on Ubuntu Touch phones (Halium: the vendor's Android kernel and
+drivers under Ubuntu Touch), aiming at a Steam Deck-like experience on Lomiri. Its parts:
+- the app (`app/`, a QML click): the library, installs, settings, controller navigation;
+- the runtime (`tools/wine-build/`): Wine for ARM64 with FEX for x86 code, DXVK, VKD3D-Proton, and
+  UTDeck's own Mesa (Turnip for Vulkan, zink for OpenGL, over Qualcomm's KGSL driver,
+  `tools/mesa-build/`), released as a download the app installs;
+- hidden Steam (Valve's ARM64 client on an invisible X screen) for Steam games, plus a compatibility
+  tool that starts them through the runtime;
+- the scripts on the phone (`tools/ut-probe/`).
+
+The phones: the OnePlus Ace 5 (`giuliac`, Snapdragon 8 Gen 3, Adreno 750, panel 1264x2780) is the main
+one now; its Ubuntu Touch port is the maintainer's separate `giuliac-ut` repository, and what UTDeck
+asks of the port is in [docs/ut-deck/stage6-port-items-for-giuliac-ut.md](docs/ut-deck/stage6-port-items-for-giuliac-ut.md).
+Earlier: `stone` (its own port, `stone-ut`; a 2400x1080 panel). UTDeck never names a phone in its code:
+phone specifics go through the ports.
+
+UTDeck's documents are in [docs/ut-deck/](docs/ut-deck/), starting with
+[feasibility-and-roadmap.md](docs/ut-deck/feasibility-and-roadmap.md) and the stage roadmaps; problems
+and fixes are in [docs/lessons-learned.md](docs/lessons-learned.md).
+
+**This repository is a fork of ARMDeck**, a different project (a OnePlus 8 with mainline Linux). Its
+documents are still here (every file directly in `docs/` except `docs/sources.md`, which lists
+sources for both, and the newer part of `docs/lessons-learned.md`; for example
+`docs/verification-log.md`, `docs/hardware-safety.md`, `docs/gaming-stack.md`), but they are not
+UTDeck's and do not describe the maintainer's phones. Never take a phone fact (a panel size, a limit,
+a driver) from them: read it from the phone in hand or from its port's documents.

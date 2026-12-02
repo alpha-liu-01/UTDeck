@@ -2626,3 +2626,13 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   second controller: it skips `28de:11ff` (read with `EVIOCGID`, checked on the phone: the DualSense
   `054c:0ce6`, Steam's pad `28de:11ff`). UTDeck 0.3.75 installed and the helper pushed the same day;
   the maintainer checked it: no more repeated actions.
+- **A "too large" swapchain that was the panel's own size (optimization A, 2026-12-02; a wrong note,
+  corrected).** Measuring A, Ys IX's and Stray's swapchains were 2780x1264, and the notes called that
+  35 % larger than "the 2400x1080 panel", a possible saving bigger than A. The maintainer asked for a
+  deeper explanation, and reading the phone's display modes (`/sys/class/drm/card0-DSI-1/modes`:
+  `1264x2780` at 60, 90 and 120 Hz; the port's deviceinfo: "Panel 1264x2780") showed the swapchain is
+  the OnePlus Ace 5's panel held sideways. 2400x1080 is stone's size (UTDeck's earlier phone), carried
+  over from older notes; this log already said so once (the Ace 5's 1264x2780 screen capture). (The
+  OnePlus 8 notes in this repository are ARMDeck's, the project it was forked from, not UTDeck's.) The copy
+  costs written the same day were too low too (a frame is 14 MB, not 10). Lesson: read a size or limit
+  from the phone in hand before building a conclusion on it, even when an older note states it.

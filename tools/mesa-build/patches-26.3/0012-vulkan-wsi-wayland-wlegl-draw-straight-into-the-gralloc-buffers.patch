@@ -1,7 +1,7 @@
 From: UTDeck
 Subject: [PATCH] vulkan/wsi/wayland: android_wlegl: draw straight into the gralloc buffers
 
-UTDeck: docs/ut-deck/graphics-paths.md, optimization A. Off unless UTDECK_WLEGL_DIRECT=1.
+UTDeck: docs/ut-deck/graphics-paths.md, optimization A. On by default; UTDECK_WLEGL_DIRECT=0 keeps the copy.
 
 Generated-by: LLM
 diff --git a/src/vulkan/wsi/wsi_common.c b/src/vulkan/wsi/wsi_common.c
@@ -41,7 +41,7 @@ index 488c9da1f92..6495db3f1ce 100644
     VkColorSpaceKHR color_space;
  
 diff --git a/src/vulkan/wsi/wsi_common_wayland.c b/src/vulkan/wsi/wsi_common_wayland.c
-index 8b9a881cfef..ec3b16f382d 100644
+index 8b9a881cfef..449a761d837 100644
 --- a/src/vulkan/wsi/wsi_common_wayland.c
 +++ b/src/vulkan/wsi/wsi_common_wayland.c
 @@ -40,6 +40,8 @@
@@ -69,7 +69,7 @@ index 8b9a881cfef..ec3b16f382d 100644
  
     *buffer_out = alloc.buffer;
     return VK_SUCCESS;
-@@ -3785,6 +3789,127 @@ wsi_wl_create_wlegl_image_mem(const struct wsi_swapchain *chain,
+@@ -3785,6 +3789,130 @@ wsi_wl_create_wlegl_image_mem(const struct wsi_swapchain *chain,
     return wsi_create_buffer_blit_context(chain, info, image, 0);
  }
  
@@ -147,8 +147,11 @@ index 8b9a881cfef..ec3b16f382d 100644
 +wsi_wl_wlegl_direct_supported(const struct wsi_device *wsi_device,
 +                              const VkSwapchainCreateInfoKHR *pCreateInfo)
 +{
-+   if (!debug_get_bool_option("UTDECK_WLEGL_DIRECT", false))
++   if (!debug_get_bool_option("UTDECK_WLEGL_DIRECT", true)) {
++      mesa_logi("UTDECK_WLEGL_DIRECT=0: %ux%u: copying into the compositor's buffers",
++                pCreateInfo->imageExtent.width, pCreateInfo->imageExtent.height);
 +      return false;
++   }
 +
 +   const VkPhysicalDeviceImageDrmFormatModifierInfoEXT mod_info = {
 +      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_DRM_FORMAT_MODIFIER_INFO_EXT,
@@ -197,7 +200,7 @@ index 8b9a881cfef..ec3b16f382d 100644
  static VkResult
  wsi_wl_image_init(struct wsi_wl_swapchain *chain,
                    struct wsi_wl_image *image,
-@@ -4141,8 +4266,10 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+@@ -4141,8 +4269,10 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
        /* Render into a private image, then blit on the GPU into a gralloc
         * buffer the compositor allocated, so no CPU copy is involved.
         */
@@ -208,7 +211,7 @@ index 8b9a881cfef..ec3b16f382d 100644
        };
        buffer_type = WSI_WL_BUFFER_WLEGL;
        image_params = &cpu_image_params.base;
-@@ -4186,7 +4313,28 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+@@ -4186,7 +4316,28 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
     if (result != VK_SUCCESS)
        goto fail;
  

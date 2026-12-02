@@ -353,3 +353,7 @@ with several builds runs the one first in the order above.
   script did not notice (`tar`'s error is lost in the pipe into `zstd`).
 - 2026-12-02: **Optimization A built** (Mesa patch 0012: on Wayland, Turnip draws straight into Lomiri's
   gralloc buffers; off unless `UTDECK_WLEGL_DIRECT=1`). Both builds pass; not on the phone yet.
+- 2026-12-02: **Optimization A measured and made the default** (Mesa patch 0012): correct in `vkcube`, Ys IX,
+  Stray and Celeste, never measurably slower, 54-70 MB less GPU memory per game; `UTDECK_WLEGL_DIRECT=0`
+  keeps the copy. Also corrected: the games' 2780x1264 swapchain is the Ace 5's own 1264x2780 panel
+  sideways, not larger than the screen ([graphics-paths.md](graphics-paths.md)).

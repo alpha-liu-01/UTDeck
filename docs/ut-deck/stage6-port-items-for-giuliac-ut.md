@@ -539,8 +539,8 @@ deviceinfo has `XwaylandShm: false`. Read in UTDeck's Mesa (26.3.1 with its patc
   size). A fullscreen X11 game could then reach Lomiri with no copy at all, one GPU copy fewer than a
   Wayland game today. That is exactly where the fence wait matters most: Lomiri reads the game's own
   buffer. Not measured yet; a way to see flips (a counter or a log line in the backend) would help.
-- **Asked next, only if Desk Job shows it:** the rootless X screen is portrait (1080x2400, as Lomiri
-  reports the panel), so a game taking the desktop resolution may pick it, and touches past the
+- **Asked next, only if Desk Job shows it:** the rootless X screen is portrait (1264x2780 on the Ace 5, as
+  Lomiri reports the panel), so a game taking the desktop resolution may pick it, and touches past the
   screen's width are cut off (UTDeck's stage 3S, M11). Now that the port builds Xwayland, a fix could
   live there.
 
@@ -612,8 +612,8 @@ Mir 1.8.3:
   showed a solid dark grey background (the wallpaper showed through it before); no GPU fault.
 - **What it costs a game.** An opaque game (depth 24, the usual case) is no longer flipped: Present
   copies its frame into the window, then glamor copies the window into an `RGBX_8888` window buffer.
-  At the panel's 2400x1080 each copy reads and writes about 10 MB, so two copies at 60 fps move about
-  2.4 GB/s more than a flip would, on the GPU. UTDeck's Wayland path makes one such copy. So an X11 game
+  At the panel's 2780x1264 each copy reads and writes about 14 MB, so two copies at 60 fps move about
+  3.4 GB/s more than a flip would, on the GPU. UTDeck's Wayland path makes one such copy. So an X11 game
   now costs one GPU copy more per frame than the same game on Wayland, and two more than the flip the
   first build promised. To measure with Desk Job (GPU time per frame, power) before deciding anything.
 - **Two ways to cut it later, only if Desk Job's numbers ask for it:**

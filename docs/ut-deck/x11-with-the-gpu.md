@@ -126,9 +126,10 @@ starts x86 programs with UTDeck's x86 system (7.3), and GLX can reach the GPU. A
 with GLX (Goat Simulator's, from 3.7) becomes a candidate for 7.3's Linux x86-64 route.
 
 **Open for an X11 game, to see at Desk Job's first start:**
-- **The portrait X screen.** Lomiri reports the panel as portrait (1080x2400) to every client, and a
-  rootless Xwayland's screen has that size (stage 3S, M11). A game that takes the "desktop" resolution
-  may pick 1080x2400, and touches beyond the screen's width are cut off near the middle (M11). A
+- **The portrait X screen.** Lomiri reports the panel as portrait to every client (on the Ace 5
+  1264x2780; on stone, where stage 3S's M11 saw it, 1080x2400), and a rootless Xwayland's screen has
+  that size. A game that takes the "desktop" resolution may pick the portrait size, and touches beyond
+  the screen's width are cut off near the middle (M11). A
   controller-only game may not care. If it matters, the fix belongs in the port's Xwayland, which it now
   builds, or in Lomiri's output reporting: a new port item then, not before.
 - **Fullscreen**: Mir's X11 window manager has to give the game's window the full landscape size, and a
@@ -170,7 +171,7 @@ configurator, achievements. With a controller, close to the Steam Deck the final
 3. **Popups.** A Steam on `:0` can open windows over a game (updates, Steam Guard, notifications); on
    Xvfb they go unseen.
 4. **Landscape and touch**: the portrait X screen above. A rootful Xwayland of UTDeck's own (stage 3S's
-   step 2b, `Xwayland :N -geometry 2400x1080 -fullscreen`, now with the port's binary) gives a
+   step 2b, `Xwayland :N -geometry 2780x1264 -fullscreen` on the Ace 5, now with the port's binary) gives a
    landscape screen, but is then a window of its own on Lomiri that UTDeck has to show and hide.
 5. **Typing**: Lomiri's keyboard cannot reach X11 programs; the gamepad interface has Steam's own
    keyboard.
@@ -302,8 +303,8 @@ The port answered the same day (giuliac-ut `f64d8ee`, `xwayland-0003`, Xwayland 
   presented; no GPU fault.
 
 **UTDeck's view: the right fix now, with a cost to measure.** It is correct for any game, whatever
-alpha it leaves. An opaque fullscreen game now costs two GPU copies per frame (about 10 MB read and 10 MB
-written each at 2400x1080), one more than UTDeck's Wayland path and two more than the flip the first
+alpha it leaves. An opaque fullscreen game now costs two GPU copies per frame (about 14 MB read and 14 MB
+written each at the Ace 5's 2780x1264), one more than UTDeck's Wayland path and two more than the flip the first
 build allowed. Two ways to cut it are written in the port-items document (P7, "Checked in UTDeck: the
 opaque fix"): one copy by a converting copy in Xwayland's Present path, or no copy if Xwayland marks
 depth-24 windows opaque and Mir and qtmir draw them without blending. Only if Desk Job's numbers ask

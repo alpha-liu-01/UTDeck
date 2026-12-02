@@ -8,8 +8,9 @@ what the port does is in [stage6-port-items-for-giuliac-ut.md](stage6-port-items
 ## Terms
 
 - *Copy* here means a whole frame copied from one buffer into another by the GPU (a *GPU copy*) or the
-  CPU (a *CPU copy*). At the panel's 2400x1080 a frame is about 10 MB, so each GPU copy reads and writes
-  about 10 MB; at 60 fps one copy is about 1.2 GB/s of memory traffic.
+  CPU (a *CPU copy*). At the OnePlus Ace 5's 2780x1264 (its 1264x2780 panel held sideways) a frame is
+  about 14 MB, so each GPU copy reads and writes about 14 MB; at 60 fps one copy is about 1.7 GB/s of
+  memory traffic.
 - *Gralloc buffer* = Android's kind of picture buffer; Lomiri (Mir) shows only these, received through
   libhybris' `android_wlegl` protocol.
 - *Linear* = a picture stored row after row. The GPU's own layouts (tiled, and *UBWC*, Qualcomm's
@@ -58,7 +59,7 @@ much into its final image. Each change below is measured with a real game before
 | G | #8: Steam's interface, if it is ever shown | (#5) | as #5 after B or C | Steam on an X server with DRI3 and UTDeck's Mesa (see [x11-with-the-gpu.md](x11-with-the-gpu.md), "Steam itself") | as #5 | A measurement first, as written there. |
 | H | All paths | Lomiri's composition | the panel showing the game's buffer (direct scanout) | port item P4 | the port, large | Out of scope until P4 is taken up. |
 
-**State (2026-12-02):** A is built (Mesa patch 0012, off by default, below); the others are not started.
+**State (2026-12-02):** A is done: Mesa patch 0012, measured and made the default (result below); not in a runtime release yet. The others are not started.
 
 **Order, if the numbers ask for it:** A first: it is UTDeck's own work and helps every game that runs
 today, Windows ones included. Then C in the port, which makes X11 as cheap as Wayland would be after A,
@@ -114,3 +115,134 @@ stayed at 6. **Not run on the phone yet.**
    busy share and power at the same frame cap, and the frame rate without a cap. The direct path is kept
    only where it is not slower (the linear drawing could cost more than the copy it saves).
 3. If it wins, the default is turned around (copy only with a variable), in a runtime release.
+
+### Step 1 on the Ace 5 (2026-12-02): correct
+
+The x86-64 Turnip with 0012 in the phone's x86 system (the one before kept), x86-64 `vkcube-wayland`
+under FEX for 12 s each way: the same picture (the maintainer looked), the log said "drawing straight
+into the compositor's buffers" for each swapchain (500x500, then 1264x2652 after Lomiri sized the
+window; format 37, `R8G8B8A8_UNORM`), no layout or import error, no GPU fault.
+
+### Step 2 on the Ace 5: Ys IX (Direct3D 11 through DXVK), 2026-12-02
+
+The ARM64 Turnip with 0012 in the runtime (`lib/gpu/vulkan/`, the runtime's own kept as
+`libvulkan_freedreno.so.before-0012`; the direct path off unless a game's `utdeck-env` asks). The same
+steady spot, frame limiter off (the game holds itself near 60 fps), about 2 minutes each; the switch
+added to the game's `utdeck-env` for run 2 and taken out after. The log of run 2: "2780x1264 format 37
+usage 0x12: drawing straight into the compositor's buffers"; the maintainer saw no difference; no GPU
+fault. From the game's `.sensors` and `.frames`, the steady part only:
+
+| | Run 1: copy | Run 2: direct |
+| --- | --- | --- |
+| Frame rate | 58.9 fps (lowest 51.6) | 57.7 fps (lowest 51.2) |
+| Frame time | 17.80 ms | 17.86 ms |
+| Seconds with a frame over 33 ms | 8 | 8 |
+| GPU busy, mean clock | 80 %, 601 MHz | 81 %, 615 MHz |
+| GPU work (busy times clock) | 484 | 503 (+4 %) |
+| Power | 7388 mW | 7529 mW (+2 %) |
+| CPU load | 75 % | 73 % |
+| GPU temperature, skin | 61.7 °C, 44.9 °C | 67.0 °C, 50.1 °C |
+
+**No measurable difference.** Run 2 started seconds after run 1 and ran about 5 °C hotter, which alone
+can account for 2-4 % more power and GPU work. The game is not GPU-bound here (its big CPU core at 98 %,
+the GPU well below its top clock), and the copy saved (about 14 MB per frame read and written at this
+size, about 1.6 GB/s) is small next to the rest. A fairer comparison needs the same starting
+temperature (or the order reversed in a second pair) and a GPU-bound game.
+
+**The swapchain's size:** DXVK presents Ys IX's 1280x720 picture to a 2780x1264 swapchain. That is the
+panel's own size held sideways (the Ace 5's panel is 1264x2780), so nothing is drawn larger than the
+screen. (First written here as "larger than the 2400x1080 panel": that is stone's size, UTDeck's
+earlier phone, taken from older notes and not checked on this phone; corrected the same day.)
+
+### Step 2 on the Ace 5: Stray (GPU-bound), 2026-12-02
+
+Chosen by the maintainer because it is GPU-bound. Direct path first this time, then the copy, at the
+same steady spot, about 2 minutes each (the copy run started after a shorter cool-down, about 2 °C
+warmer). Besides the game's own sampler, a memory sampler of ours ran beside it (read only, as root,
+from `/tmp`, every 2 s): the DDR clock as the chip measures it (`measure_only_mccc_clk` in the debug
+filesystem: the closest to "memory controller load" the phone shows; it has no bytes-per-second
+counter), the DDR and LLCC votes (`/sys/devices/system/cpu/bus_dcvs/`), the bandwidth everyone requests
+from the DDR (`ebi` in the interconnect summary), and GPU memory from KGSL (its total, and per process:
+the game's and Lomiri's, which KGSL counts under `kernel`, plus what each imported).
+
+| | Run 1: direct | Run 2: copy |
+| --- | --- | --- |
+| Frame rate | 30.02 fps (held at 30) | 30.03 fps |
+| GPU busy, clock | 86.9 %, 629 MHz (its ceiling then) | 85.4 %, 629 MHz |
+| Power | 6422 mW | 6463 mW |
+| DDR clock, measured | 3539 MHz (3194-3690; the top step 4224) | 3488 MHz |
+| DDR vote, LLCC vote | 3396, 826 MHz | 3364, 838 MHz |
+| Bandwidth requested from DDR | 13.8 GB/s | 14.0 GB/s |
+| Stray's GPU memory (and imported) | **1784 MB** (+67) | **1854 MB** (+67) |
+| KGSL total, Lomiri's | 2169 MB, 334 MB | 2237 MB, 335 MB |
+| GPU temperature, skin | 63.0 °C, 47.6 °C | 65.5 °C, 50.4 °C |
+
+The log of run 1: "2780x1264 format 37 usage 0x12: drawing straight into the compositor's buffers";
+none in run 2; no GPU fault; the maintainer saw no difference. Both runs import Lomiri's buffers (67
+MB): the copy path imports them as the copy's destination, the direct path as the images.
+
+**Read together with Ys IX:**
+- **Speed and power: no measurable difference** in either game. The direct path asked about 1.6 % less
+  of the DDR and drew 41 mW less in Stray, with the GPU 1.5 points busier; all within the noise
+  between runs and temperatures. The copy it saves is about 0.8 GB/s at 30 fps, against the 14 GB/s
+  Stray moves.
+- **Memory: about 70 MB less GPU memory**, exactly the five private swapchain images (2780x1264, about
+  14 MB each) the direct path no longer makes.
+- **Not yet measured, and the riskier case: OpenGL games through zink.** With DXVK and VKD3D-Proton only
+  their last pass draws into the swapchain image, so only that pass becomes linear. zink draws the whole
+  OpenGL frame into the swapchain image, so with the direct path every pass would be linear, which the
+  GPU does more slowly. Celeste first, before the default is changed.
+- **The swapchain's size is the panel's** (2780x1264, the Ace 5's 1264x2780 panel sideways), not larger
+  as first written; no saving there.
+
+**State after Stray:** the direct path works (no fault, the same picture, in `vkcube` and two games),
+saves memory, and costs nothing measurable with DXVK. Off by default until zink was measured (next).
+
+### Step 2 on the Ace 5: Celeste (OpenGL through zink), 2026-12-02
+
+The case where every pass of the game draws into the swapchain image. Direct path first, then the copy,
+same spot, about 2 minutes each, our memory sampler beside the game's; closer temperatures this time.
+Celeste does write the frame log (`.frames`: 2780x1264, the size it draws at). Logs: four swapchains
+"2780x1264 format 37 usage 0x12: drawing straight into the compositor's buffers" in run 1, none in
+run 2; no GPU fault.
+
+| | Run 1: direct | Run 2: copy |
+| --- | --- | --- |
+| Frame rate | 60.00 fps | 60.00 fps |
+| Frame time (mean of each second's worst) | 16.67 ms (19.78 ms) | 16.67 ms (19.66 ms) |
+| Seconds with a frame over 25 ms | 2 | 0 |
+| GPU busy at 231 MHz | **34.2 %** | **36.2 %** |
+| Power | 5414 mW | 5505 mW |
+| DDR clock measured, bandwidth requested | 2572 MHz, 8.6 GB/s | 2606 MHz, 7.8 GB/s |
+| Celeste's GPU memory (and imported) | **1649 MB** (+54) | **1703 MB** (+54) |
+| GPU temperature, skin | 59.6 °C, 48.0 °C | 61.4 °C, 49.4 °C |
+
+**zink is not slower drawing into linear memory**, at least for a light 2D game: the frames are the same,
+and the GPU is 2 points less busy on the direct path (the copy gone), with 91 mW less. The requested
+bandwidth went the other way, but that figure also follows the CPU side's requests and swings between
+samples, so it is not read as a result. The memory saving again: 54 MB, Celeste's swapchain images.
+
+## A: the result (2026-12-02)
+
+| Game | Route | Speed | Power | GPU memory |
+| --- | --- | --- | --- | --- |
+| `vkcube` (x86-64, FEX) | Vulkan | the same picture | | |
+| Ys IX | Direct3D 11, DXVK | same (within temperature drift) | same | |
+| Stray | Direct3D, DXVK, GPU-bound | same (30 fps held, GPU 87 % vs 85 %) | -41 mW | -70 MB |
+| Celeste | OpenGL, zink | same (60 fps), GPU 34 % vs 36 % | -91 mW | -54 MB |
+
+Correct everywhere (no fault, no layout or import error, nothing the maintainer could see), never
+measurably slower, a little less GPU work with zink, and 54-70 MB less GPU memory per game. The copy it
+removes is small next to what these games move (about 0.8-1.6 GB/s against 8-14 GB/s), so A's gain
+is mostly memory, not frame rate. Not covered: a heavy 3D OpenGL game through zink (every pass linear
+under load); none is in the maintainer's library yet.
+
+**Proposed, for the maintainer to decide:** the direct path on by default in the next runtime release
+(the copy kept with `UTDECK_WLEGL_DIRECT=0` for a game that needs it), with its log line kept, so a game
+round shows which path each game took.
+
+**Decided (the maintainer, 2026-12-02): the direct path is the default.** Patch 0012 now draws straight
+into Lomiri's buffers unless `UTDECK_WLEGL_DIRECT=0` (a game's `utdeck-env`), which keeps the copy;
+Mesa logs which way each swapchain went ("drawing straight into the compositor's buffers", or
+"UTDECK_WLEGL_DIRECT=0: ... copying into the compositor's buffers"). Both builds pass, only Turnip
+changed. It reaches games with the next runtime release (the release itself with the maintainer's OK).
