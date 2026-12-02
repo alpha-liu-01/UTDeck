@@ -333,6 +333,7 @@ The new set, [`tools/mesa-build/patches-26.3/`](../../tools/mesa-build/patches-2
 | 0005 wlegl: only RGBA formats | as is |
 | 0006 no reserved descriptor set for VKD3D-Proton | as is |
 | 0007 the KGSL clock | rebased: only the msm line moved |
+| 0009 X11: wait for each frame under Xwayland on KGSL | new, 2026-12-02 ([x11-with-the-gpu.md](x11-with-the-gpu.md)); no effect until Mesa is built with X11 (0008 is the experimental one, kept aside) |
 
 Made in a separate worktree (`build/mesa-src-26.3`), one commit per patch; the set applied to a clean
 26.3.1 gives the same tree. `build-zink.sh` takes `MESA_BASE=26.3.1` (the default stays 26.2.5) and

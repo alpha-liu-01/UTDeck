@@ -1,0 +1,66 @@
+#!/bin/sh
+# UTDeck stage 7.3: what Steam runs for an x86-64 Linux game mapped to "utdeck-linux"
+# (toolmanifest.vdf: "/utdeck-linux %verb%"). It runs Steam's own chain for such a game: Steam's FEX tool
+# (app 3127680), which emulates the Steam Linux Runtime container (soldier, app 1391110), which runs the
+# game; the same command line Steam builds itself, with what this phone needs set first:
+#
+#   - hidden Steam's ARM64 graphics settings (VK_DRIVER_FILES, __EGL_VENDOR_LIBRARY_FILENAMES, kept for
+#     the client: without them it loads the phone's libhybris EGL and crashes) are cleared: when they are
+#     set, pressure-vessel takes the container's drivers from those paths inside the graphics provider
+#     instead of from the provider's own lists, and finds none ("Failed to load Vulkan ICD #0 from
+#     /home/phablet/utdeck-probe/wine/runtime/lib/gpu/vulkan/icd.json", 2026-12-01: no Vulkan driver);
+#   - the x86 system with UTDeck's x86-64 Mesa (utdeck-probe/fex-rootfs, tools/fex-rootfs/) as Steam's
+#     graphics provider (on SteamOS: /usr/share/guestos/fex-mesa); steam-run.sh sets it too;
+#   - the game's window on Wayland: hidden Steam gives its games SDL_VIDEODRIVER=x11 and its invisible
+#     X screen (:50), and our Mesa draws on Wayland only. A game's own SDL2 may have no Wayland driver at
+#     all (Aperture Desk Job's has X11 only), so SDL_DYNAMIC_API hands its SDL calls to the runtime's
+#     SDL2 (soldier: 2.32, with Wayland), a switch SDL2 itself offers; pressure-vessel passes SDL_*
+#     into the container;
+#   - no LD_PRELOAD (Ubuntu Touch's ARM64 libtls-padding.so cannot load into x86 programs; Steam's FEX
+#     tool drops it too).
+#
+# Why this tool runs the chain itself, with no "require_tool_appid": with soldier required, Steam ran it
+# last, inside the container, after pressure-vessel had already chosen the drivers. Without it, Steam
+# runs it first, as ARM64 code, and nothing else.
+#
+# The runtime: UTDECK_SLR (the folder in steamapps/common), SteamLinuxRuntime_soldier by default; a game
+# made for another one ("sniper") needs that one: stage 7.4.
+#
+# Log: $STEAM_COMPAT_DATA_PATH/utdeck-linux.log, with the environment restricted to names that cannot
+# hold account data (as utdeck-compat); the game's own output goes to Steam's FEX tool's log
+# (/tmp/fex-compat-tool-<pid>.log) and Steam's output.
+VERB=${1:-}
+[ $# -gt 0 ] && shift
+[ "${1:-}" = -- ] && shift
+X86=/home/phablet/utdeck-probe/fex-rootfs/Ubuntu_24_04
+LOG=${STEAM_COMPAT_DATA_PATH:-/tmp}/utdeck-linux.log
+[ -n "${STEAM_COMPAT_DATA_PATH:-}" ] && mkdir -p "$STEAM_COMPAT_DATA_PATH"
+COMMON=${STEAM_COMPAT_CLIENT_INSTALL_PATH:-$HOME/.local/share/Steam}/steamapps/common
+FEXT=$COMMON/FEX-Emu
+RT=$COMMON/${UTDECK_SLR:-SteamLinuxRuntime_soldier}
+
+log() { echo "$*" >> "$LOG"; }
+log "== $(date '+%Y-%m-%d %H:%M:%S') utdeck-linux $VERB, machine $(uname -m), pid $$"
+log "  command: $*"
+[ $# -gt 0 ] || { log "  nothing to run"; exit 1; }
+[ -x "$FEXT/fex-compat-tool" ] || { log "  Steam's FEX tool is missing ($FEXT): install app 3127680"; exit 1; }
+[ -x "$RT/_v2-entry-point" ] || { log "  the runtime is missing ($RT)"; exit 1; }
+[ -f "$X86/graphics_provider.json" ] || { log "  the x86 system is missing ($X86)"; exit 1; }
+
+unset VK_DRIVER_FILES VK_ICD_FILENAMES VK_ADD_DRIVER_FILES __EGL_VENDOR_LIBRARY_FILENAMES \
+    __EGL_VENDOR_LIBRARY_DIRS LD_LIBRARY_PATH LD_PRELOAD
+export STEAM_COMPAT_GRAPHICS_PROVIDER=$X86/graphics_provider.json
+export SDL_VIDEODRIVER=wayland
+export SDL_DYNAMIC_API=/usr/lib/x86_64-linux-gnu/libSDL2-2.0.so.0
+# As Steam sets them for its own chain: the tools in use (this one, the runtime, FEX), which
+# pressure-vessel makes visible inside the container.
+export STEAM_COMPAT_TOOL_PATHS="${STEAM_COMPAT_TOOL_PATHS:+$STEAM_COMPAT_TOOL_PATHS:}$RT:$FEXT"
+export STEAM_COMPAT_MOUNTS="${STEAM_COMPAT_MOUNTS:+$STEAM_COMPAT_MOUNTS:}$RT:$FEXT"
+
+env | grep -E '^(STEAM_COMPAT_[A-Z_]+|SteamAppId|SteamGameId|STEAM_RUNTIME[A-Z_]*|PRESSURE_VESSEL_[A-Z_]+|FEX_[A-Z_]+|LD_LIBRARY_PATH|VK_[A-Z_]+|__EGL_VENDOR_LIBRARY_FILENAMES|MESA_[A-Z_]+|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|SDL_VIDEODRIVER|SDL_DYNAMIC_API|PWD)=' \
+    | sed 's/^/  env: /' | sort >> "$LOG"
+log "  runs: $FEXT/fex-compat-tool $VERB -- $RT/_v2-entry-point --verb=$VERB -- ..."
+"$FEXT/fex-compat-tool" "$VERB" -- "$RT/_v2-entry-point" --verb="$VERB" -- "$@"
+rc=$?
+log "== $(date '+%Y-%m-%d %H:%M:%S') utdeck-linux: ended, exit $rc"
+exit $rc

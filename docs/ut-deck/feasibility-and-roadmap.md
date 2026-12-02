@@ -36,6 +36,8 @@ them blocks upstream Wine on Lomiri outright.
      as required (`wayland.c`: "Wayland compositor doesn't support wp_viewporter", then
      `return FALSE`), and Lomiri's Mir 1.8 does not offer it (Dolphin `stage0-probe.md`). The X11
      route is no way out either: Xwayland on Ubuntu Touch only has llvmpipe (software rendering).
+     (2026-12-02: no longer so on giuliac-ut, whose Xwayland now draws on the GPU and offers DRI3; see
+     [x11-with-the-gpu.md](x11-with-the-gpu.md).)
      No ready patch exists, but the pieces do (see "What has to be solved", 1): Wine made the
      protocol mandatory only in 9.17, so the old fallback is a starting point, and Proton's own
      scaling already covers games. UBports' coming Mir 2 has `wp_viewporter`, which will make the
@@ -176,7 +178,7 @@ shows the demand; it had no working answer.
 | libhybris does not hook `pthread_barrier_*`; Turnip calls them in every `vkDestroyDevice` | same | The fix (a hook callback) carries over. Expect more of these gaps in Wine |
 | Lomiri reports a 1x1 `currentExtent` for Wayland Vulkan surfaces, and swapchain re-creation hangs inside libhybris unless the surface is rebuilt | dolphin-ut stage 0, stage 2 | Wine's `winevulkan` will hit both on route A. Route B avoids them |
 | Lomiri offers `xdg_wm_base` v1, `wl_subcompositor`, `android_wlegl` v2, `wl_seat` with touch; it does **not** offer `wp_viewporter`, `zwp_linux_dmabuf_v1`, pointer constraints, relative pointer, `xdg_activation_v1`, `wp_presentation` | dolphin-ut `stage0-probe.md` | Defines what Wine has to live without (below) |
-| Xwayland on Ubuntu Touch gets only llvmpipe; there is no X11 GPU path in libhybris | dolphin-ut roadmap, stone-ut item 10 | Wine's X11 driver gives no GPU, except through a native Turnip with CPU copies |
+| Xwayland on Ubuntu Touch gets only llvmpipe; there is no X11 GPU path in libhybris | dolphin-ut roadmap, stone-ut item 10 | Wine's X11 driver gives no GPU, except through a native Turnip with CPU copies. 2026-12-02: giuliac-ut's Xwayland (port item P7) changes this on that phone: [x11-with-the-gpu.md](x11-with-the-gpu.md) |
 | Fullscreen under Lomiri needs `set_fullscreen` after mapping, with no other window of the app showing; Lomiri keeps one saved window state per app | dolphin-ut 3.2, stage 5 | Wine games open launchers and dialogs: the same rules apply |
 | Lomiri freezes background apps (SIGSTOP) | dolphin-ut 3.2 | Wine and the game must survive it, or the click gets a lifecycle exemption |
 | CPU boost through `uclamp_min` on the app's own threads, without root, doubled Dolphin's speed | dolphin-ut 3.0, 3.6 | The same for game threads. It only asks the vendor's own frequency table for its top clocks: no limit is changed |
@@ -661,6 +663,13 @@ Goal: games are playable with touch only, and the menu works during a game.
 
 Exit: a game that needs a mouse launcher and a gamepad in game is playable with touch only.
 
+Planned 2026-12-02: [stage8-roadmap.md](stage8-roadmap.md), against what UTDeck has now. What changed
+since the notes below: `/dev/uinput` is open to phablet on the OnePlus Ace 5 (UTDeck's main phone since
+stage 6) and the Nothing Phone (1), closed only on stone; UTDeck's MangoHud build is already a Vulkan
+layer in every game, so the controls, the menu and the keyboard can be drawn there; hfd-service lets any
+user drive the vibration motor. Proposed: touches sorted in Wine's Wayland driver, a helper per game run
+(`utdeck-input`) with a uinput pad and keyboard, the menu on the controller's Home button.
+
 Added after stage 3 (2026-11-21): `/dev/uinput` is not open to apps (stage 0), so step 1's virtual
 controller has to come from inside Wine (for example a source in its `winebus` driver) rather than
 from the kernel. Steam Input's own virtual controller is made by the Steam client through
@@ -714,7 +723,9 @@ user services today: how they fit a click is part of this stage.
 2. Epic through legendary (Python, runs natively on ARM64).
 3. Steam, a spike with two candidates:
    - Valve's Steam ARM64 Linux client, natively on Ubuntu Touch's glibc. Its UI goes through
-     Xwayland, so it renders in software (DroidDeck's desktop does too); games then start through
+     Xwayland, so it renders in software (DroidDeck's desktop does too; on giuliac-ut, since
+     2026-12-02, Xwayland could give it the GPU: [x11-with-the-gpu.md](x11-with-the-gpu.md), "Steam
+     itself"); games then start through
      Proton with `PROTON_ENABLE_WAYLAND=1`. Its game container needs user namespaces (stage 0).
    - The Windows Steam client inside Wine: heavier (its browser runs under FEX).
 

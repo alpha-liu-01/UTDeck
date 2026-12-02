@@ -1,0 +1,355 @@
+# Stage 8: touch controls and the in-game menu
+
+Planned 2026-12-02, while stage 7.3 waits for the port's X11 work (P7). The goal and the first ideas are in
+[feasibility-and-roadmap.md](feasibility-and-roadmap.md) (stage 8, and "Touch, in a driver that has
+none"); this file is the plan against what UTDeck has now.
+
+**Goal:** games are playable with touch only, and a menu works during a game.
+
+**Exit (from the general roadmap, with the menu made concrete):** a game that needs a mouse in its
+launcher and a gamepad in game is played on the OnePlus Ace 5 with touch only; the in-game menu opens with
+the controller's Home button and with a touch, and each of its items works while the game runs.
+
+Terms used here:
+- *virtual controller* = a gamepad that exists only in software; games see it like a real one.
+- *uinput* = the kernel's way for a program to create such a device (`/dev/uinput`); every program then
+  sees it, as it sees a pad plugged in.
+- *layer* = a library the Vulkan loader puts between a game and the driver; it can draw into the game's
+  own picture. UTDeck's overlay (MangoHud) is one.
+- *grab* (`EVIOCGRAB`) = a program takes an input device for itself; nobody else gets its events until it
+  lets go.
+- *hfd-service* = Ubuntu Touch's vibration service (`com.lomiri.hfd`).
+
+## What changed since stage 8 was written (2026-11-17 to 11-23)
+
+| Then | Now (read 2026-12-02 on the Ace 5 unless said) |
+| --- | --- |
+| `/dev/uinput` is closed to apps (stone: `root:3011`), so a virtual controller has to come from inside Wine | **open on the Ace 5**: `root:plugdev 0660`, and phablet is in `plugdev` (written successfully); open on the Nothing Phone (1) too; still closed on stone |
+| stone is the test device for this stage | the Ace 5 is UTDeck's main phone since stage 6; stone has no uinput |
+| the controls and menu drawn by "a UTDeck Vulkan layer", to be written | UTDeck already ships a Vulkan layer in every game: its MangoHud build (6 patches), which draws with Dear ImGui (a small drawing toolkit for overlays). Every UTDeck game reaches it: Direct3D 8-11 through DXVK, 12 through VKD3D-Proton, OpenGL through zink, Vulkan directly, and native programs through UTDeck's Mesa (wiliwili, stage 7.2). It rereads its config file when the file changes (inotify), so frame limit and overlay can change during a game |
+| Windows games only | stage 7 adds native Linux ARM64 programs and x86-64 Linux games (FEX) |
+| haptics "as Dolphin does" | `hfd-service` runs, with `vibrate`, `vibratePattern` and `rumble` on `com.lomiri.hfd.Vibrator`; its policy lets any user call it |
+| touch: "the first finger is the mouse" | Wine patches (the default base's numbers) 0002 (first finger as mouse), 0025 (a finger's motion at each touch frame), 0026 (raw mouse motion without Lomiri's missing relative pointer) |
+| controllers | stage 4.4 and 6.1: real pads through SDL on the kernel's input devices (patch 0030), PlayStation and Nintendo pads also as an Xbox 360 pad (0028), Steam's virtual pad followed (0029) |
+| the Home button during a game: "nothing for now (stage 5's in-game menu)" (4.8) | still nothing |
+| quitting a game | the game's own menu, or closing it in Lomiri's app spread (patch 0019 reports the close); the app's "End the game" only shows when a start failed |
+| no on-screen keyboard in games | the same: Lomiri (Mir 1) offers Wine no text-input protocol |
+
+## Proposed design
+
+```mermaid
+flowchart LR
+    touch["touchscreen"] --> lomiri["Lomiri"]
+    lomiri -->|wl_touch| wine["Wine's Wayland driver<br/>(patch: touch routing)"]
+    pads["real pads<br/>/dev/input"] --> helper
+    wine -->|"touches on a control"| state[("shared state<br/>layout, pressed, menu")]
+    helper["utdeck-input<br/>(one per game run)"] <--> state
+    helper -->|uinput| vpad["virtual pad + keyboard"]
+    vpad --> game["the game"]
+    pads -.->|"grabbed while the menu is open"| game
+    state --> layer["UTDeck's MangoHud<br/>controls, menu, keyboard"]
+    layer --> picture["the game's picture"]
+    helper -->|rumble| hfd["hfd-service"]
+    helper -->|menu actions| actions["frame limit, overlay,<br/>performance level, quit"]
+```
+
+1. **Touches are sorted in Wine's Wayland driver, where they already arrive.** A finger that goes down on
+   a touch control belongs to that control until it lifts; every other finger stays the mouse, as today.
+   Reading the touchscreen from `/dev/input` instead (the old design) would see each touch twice (Wine
+   would still get it from Lomiri) and would compete with Lomiri's edge gestures.
+2. **A small helper per game run, `utdeck-input`** (started by `game-run.sh`, ending with the game):
+   - makes the **virtual pad** through uinput (an Xbox 360-style pad with rumble) and feeds it from the
+     touch controls; Wine reads it as it reads a real pad (patch 0030), and so would a native or FEX
+     program;
+   - reads the real pads' **Home button** to open the menu, and **grabs** the real pads while the menu
+     is open, so the game gets no input then, whatever kind of program it is;
+   - passes the pads' rumble to **hfd-service** when the game is played by touch (the phone vibrates);
+   - carries out the **menu's actions**.
+3. **The drawing in UTDeck's MangoHud**, as new patches: the touch controls (from a layout file, with
+   pressed state), the menu, and the on-screen keyboard. The helper, the Wine patch and the layer share
+   one small state file in memory (`$XDG_RUNTIME_DIR`, one per game run).
+4. **The menu does not stop the game.** The layer draws only when the game presents a frame, so a stopped
+   game would freeze its menu too. As on the Steam Deck, the game keeps running and gets no input while
+   the menu is open; to really pause, "Back to the library" uses the pause UTDeck already has (the game is
+   stopped while the library is in front).
+
+## Steps (proposed order)
+
+| Step | What | Test |
+| --- | --- | --- |
+| **8.1 The helper and the virtual pad** | `utdeck-input` with a uinput pad; a test feed (no touch yet); its rumble to hfd-service; Wine's pad settings (0028's layouts) for it; uinput's absence handled (stone: no virtual pad, a log line) | a game sees "the UTDeck pad" beside a real one; rumble reaches the motor |
+| **8.2 The in-game menu** | the Home button (Guide, PS, Home) opens it, a second press or B closes it; real pads grabbed while open; drawn by MangoHud; items: Resume, Quit the game (as a close from Lomiri, then forced after a wait), Frame limit and Overlay (rewrite the overlay file, MangoHud rereads it), Performance level (the port's `Performance1` hold, live), Back to the library | each item during a game, with a controller |
+| **8.3 Touch controls** | Wine's touch routing; the layout file (a default Xbox-style layout: two sticks, D-pad, four face buttons, shoulders and triggers, Start, Select, and the menu button); drawn by the layer; per-game on or off in the app; opening the menu by touch (its own button on the layout) | a gamepad game played by touch |
+| **8.4 Editing the layout** | an edit mode in the menu: move, resize, opacity, hide; saved per game, with a reset | a layout changed in game and kept at the next start |
+| **8.5 Trackpad mode** | an option per game: a finger moves the mouse by relative motion (patch 0026) instead of jumping to where it touches, for games that turn the camera with the mouse; touch as a mouse otherwise stays as it is (0002, 0025) | a mouse-look game by touch |
+| **8.6 Keys on screen** | single keys bound to buttons of the touch layout (for what a controller does not cover: a map key, a quick save), typed through a uinput keyboard (Lomiri then sends the keys to the game's window as from a real keyboard, so it works for every kind of program); bound in the layout's edit mode; and a full on-screen keyboard from the menu, for the rare text field | a game's extra key played from a screen button; a name typed into a game |
+| **8.7 Steam Input, way B (research)** | the stand-in window on hidden Steam's screen, marked with the game's app ID, so Steam applies the game's layout (feasibility-and-roadmap.md, stage 8); with uinput on the Ace 5, Steam makes its virtual pad there | Ys IX with Steam's layout |
+
+8.1 comes first because the menu and the touch controls both stand on the helper. The menu (8.2) comes
+before touch controls: it is useful at once with a controller, and touch editing (8.4) lives in it.
+
+## The maintainer's answers (2026-12-02)
+
+1. **The virtual pad through uinput.**
+2. **The test device: the OnePlus Ace 5.**
+3. **The menu by touch: a small button that shows only after a tap on the screen** (hidden otherwise, so
+   it never covers the game).
+4. **The menu's items:** no screenshot, volume or brightness. **No more "touch as a mouse"** than there is;
+   a **trackpad mode** is useful as an option (8.5). Besides a full on-screen keyboard (rarely needed in
+   games), **single keys bound to buttons on the screen** (8.6), for what a controller cannot cover.
+5. **Touch already works in native Linux programs** (wiliwili, stage 7.2: they handle it themselves).
+
+8.1 started the same day.
+
+## Questions for the maintainer (as asked)
+
+1. **The virtual pad through uinput (the Ace 5, the Nothing Phone (1)), or inside Wine (every phone,
+   Windows games only)?** Proposed: uinput. It also serves native and FEX programs, Lomiri would carry the
+   on-screen keyboard the same way, and the Ace 5 is the main phone; stone (no uinput) would get the menu
+   and touch as a mouse but no touch gamepad, unless its port opens uinput (a udev rule there).
+2. **The test device:** the old note made stone this stage's test device (the BETOP T6 was unreliable on
+   the Nothing Phone (1)). Proposed: the Ace 5, with stone checked for the parts that do not need uinput.
+3. **What opens the menu by touch:** a small button on the touch layout (proposed), or a gesture such as
+   a three-finger tap (no button on screen, but easy to trigger by accident and close to Lomiri's own
+   gestures).
+4. **The menu's items:** the list in 8.2 is a proposal; screenshots, volume or brightness could be added.
+5. **Native and x86 Linux programs:** the helper's pad, menu and keyboard work for them, but touch
+   controls need Wine's touch routing, which they do not have. Proposed: they keep their own touch
+   handling (wiliwili has it) in stage 8; touch controls for them later, if a game needs it.
+
+## To check before building
+
+- **Lomiri and new input devices:** whether a uinput keyboard or pad makes Lomiri change its mode (some
+  shells switch to a desktop layout when a keyboard appears) or show a notification; whether Lomiri gives
+  a uinput keyboard's keys to the focused game window.
+- **hfd-service's `rumble(ii)`:** what its two numbers mean (strength and duration, or duration and
+  repeat), from its source.
+- **The Home button:** whether Lomiri or the Bluetooth stack already uses it (a PS button may wake or
+  turn on things).
+- **Lomiri's edge gestures** against controls placed near the edges (the default layout keeps a margin).
+- **K3:** a controller connected while a game runs (3.S, 4.4). In stage 6.8's long pause test on the Ace
+  5, a pad turned on while the game was paused did not respond at first and worked again later; to check
+  properly with 8.1's helper running.
+- **x86-64 Linux games (stage 7.3):** UTDeck's MangoHud is ARM64 code and cannot load into them; their
+  menu and controls would need an x86-64 build of it in the x86 system.
+- **The menu's frame rate:** it is drawn when the game presents, so at a game's 30 fps the menu runs at
+  30 fps too; a game that hangs leaves the menu frozen (Lomiri's app spread still closes it).
+
+## Status
+
+- 2026-12-02: planned (this file), while 7.3 waits for P7.
+- 2026-12-02: the maintainer's answers (above); 8.5 is now the trackpad mode only, 8.6 keys on screen
+  with the full keyboard; 8.1 started.
+- 2026-12-02: **8.1 begun: `tools/ut-probe/utdeck-input.py`** (`run`, `send`, `rumble-test`). The pad: uinput,
+  Microsoft's Xbox 360 identity (USB, 045e:028e, version 0x0114) with the buttons, axes and ranges the
+  kernel's Xbox driver (xpad) reports, named "UTDeck virtual pad", rumble (`FF_RUMBLE`, up to 16 effects).
+  Only Python's standard library (uinput through `ioctl`; the structures checked against the kernel's
+  sizes) and GLib's D-Bus binding: `python3-evdev` is on the Ace 5's image, but nothing says every Ubuntu
+  Touch image has it. Test commands through a pipe (`$XDG_RUNTIME_DIR/utdeck-input/cmd`).
+  - **hfd-service** (its source, `ubports/development/core/hfd-service`, 2026-10-28): `vibrate(ms)` runs
+    the motor that long (1 ms to 60 s); `rumble(ms, repeat)` is that on-time and the same off-time,
+    repeated (up to 1 s and 60 times); `vibratePattern` takes on/off times. **No strength**: a game's
+    rumble becomes on or off above a threshold (`UTDECK_RUMBLE_MIN`, 4096 of 65535); strength could come
+    later from on/off patterns. Calls on `/com/lomiri/hfd` follow the user's vibration setting
+    (`callIfVibrateAllowed`); `/com/lomiri/hfd/privileged` does not, and is not used. Any user may call it
+    (its D-Bus policy).
+  - **To find out in the first test: when the pad must exist.** For a game that uses Steam Input (Stray,
+    Ys IX), Steam takes the real pads it sees and gives the game its own virtual pad (Wine patch 0029
+    follows that), with the list of pads to ignore made when Steam launches the game. A pad that appears
+    after the launch (the helper started by `game-run.sh`) would then reach the game twice, directly and
+    through Steam's copy. If so, the pad has to exist before Steam launches the game (made by
+    `steam-game.sh`, or for as long as UTDeck runs).
+- 2026-12-02: **the virtual pad on the Ace 5**: the helper (in a test folder, `utdeck-probe/input`, started as
+  a user unit) made "UTDeck virtual pad" as `/dev/input/event10` (`root:android_input 0660`, phablet is
+  in `android_input`, so games can open it), with the kernel's input boost (`cpufreq`) and the vendor's
+  `oplus_keyevent_notifier` attached as to any input device. Lomiri showed nothing, as with a real pad
+  (the maintainer). The rumble test (a 500 ms `FF_RUMBLE` effect played on the pad, as a game does)
+  reached hfd-service and the motor ran (the maintainer); hfd-service writes nothing to its log for it.
+- 2026-12-02: **a game played by the virtual pad: Celeste** (no Steam Input; the real controller off; the
+  helper started before the game). `game-run.sh` saw it as `"Xbox 360 Controller"
+  (030013915e0400008e02000014010000): SDL's layout fits`, the GUID carrying the pad's 045e:028e and
+  version 0x0114. From the PC (`utdeck-input.py send`): A took the title screen to the main menu, and the
+  D-pad down then the left stick down moved the selection two places (screenshots). So buttons, the hat
+  and a stick reach a Windows game through Wine's SDL path (patch 0030) as from a real Xbox 360 pad.
+- 2026-12-02: **Steam Input with the virtual pad: Stray** (Steam Input, the real controller off). Steam's
+  ignore list for the game (`SDL_GAMECONTROLLER_IGNORE_DEVICES`) is not the pads present at the launch but
+  every controller model Steam knows, several hundred IDs, and it **includes 0x045e/0x028e**, the virtual
+  pad's: so in a Steam Input game the game never reads the pad directly, whenever the pad appears, and no
+  press can arrive twice. Steam itself takes the pad as a real controller and feeds its own virtual pad
+  (28de:11ff) from it: one A on the title screen chose "START GAME" (one step, "SELECT SAVE"), and after
+  the helper was restarted during the game (the pad gone and made again), one B went back one screen (no
+  Quit prompt, which a second B would have opened), still with a single Steam pad. **So the pad does not
+  have to exist before Steam launches a game**: the helper can be started by `game-run.sh` with the game,
+  as planned. Steam's layout for the game should apply to the virtual pad as to a real one (not checked:
+  no remapped game tried).
+- 2026-12-02: **8.1 in `game-run.sh`.** A game whose `utdeck-env` has `UTDECK_TOUCH_CONTROLS=1` (off by
+  default; no switch in the app until 8.3, and the app keeps keys it does not show) gets the helper:
+  `utdeck-input.py run --parent <game-run.sh> --log <the run's .log>` (lines "input: ..."), started next to
+  the pause and keep-awake helpers, killed right after the game ends so the pad goes with it, and ending by
+  itself if `game-run.sh` dies. Only for such games, because for the others the pad would be a second
+  controller, which a game may take as its first. The helper is in `runtime-push.sh`'s and `home-files.sh`'s
+  lists. Pushed to the Ace 5 (the maintainer's OK); Celeste's `utdeck-env` (new, it had none) holds the key
+  for the rumble test.
+- 2026-12-02: **the phone kept vibrating** in the first rumble test in a game (Celeste, a few menu presses
+  sent through the pad); the helper was stopped and a 1 ms `vibrate` cut what hfd-service still ran
+  (lessons-learned). Fixed: hfd-service is asked only for 120 ms pieces while an effect plays above the
+  threshold, a stop or a zero strength cuts the motor with a 1 ms `vibrate`, an effect with no news from
+  the game for 5 s stops (`UTDECK_RUMBLE_CAP_S`; SDL sends a lasting rumble again every 2 s), and each start
+  and stop is logged ("input: ... rumble: on (strength N of 65535)", "rumble: off"). Checked without a
+  game the way SDL rumbles (a 65 s effect played, then given zero strength a second later): the log said
+  on, then off a second later, and the motor ran about one second (the maintainer). Put in place for games.
+  Also seen in that run: `game-run.sh`'s pad check (`padlayout`) ran before the helper had made the pad,
+  so the run log listed no pad: to order in 8.1.
+- 2026-12-02: **rumble from a game, after the fix**: Celeste driven through the pad into a level; a menu press
+  and a dash each gave one short buzz and nothing longer (the maintainer), logged as "rumble: on (strength
+  26214 of 65535)" and "(strength 9830 ...)", each off within the same second. When the game was closed
+  the pad went at once ("virtual pad down", the same second as the game's end). The 5 s cap's line now
+  shows only for an effect still above the threshold (it had also named a silent one).
+- 2026-12-02: **the helper starts before the controllers are looked at**, and `game-run.sh` waits for the pad
+  (up to 2 s), so a game that looks for controllers only once at its start finds it: in Celeste's next run
+  the log reads "input: ... virtual pad up" before `padlayout: "Xbox 360 Controller" ... SDL's layout fits`.
+  **8.1 done** on the Ace 5: the pad (buttons, D-pad, sticks; triggers not pressed in a game yet), Steam
+  Input games through Steam's own pad, rumble to the motor, the helper's life tied to the game's. Left on
+  the phone: the test folder `utdeck-probe/input` (the first copy, the SDL-style rumble test, its log) and
+  Celeste's `utdeck-env` with `UTDECK_TOUCH_CONTROLS=1`.
+- 2026-12-02: **8.2 planned** (the section below); answers: menu changes kept for the game, the panel a third
+  of the width on the left.
+- 2026-12-02: **check 1 (Home during a game), Celeste through Steam, a genuine DualSense over Bluetooth** (a
+  first try with another pad stopped: it has no PS button). The press reached the pad's event node
+  (`BTN_MODE`) and Steam: while it was held, Steam switched the pad to its Guide chord layout (`chord_ps4.vdf`,
+  Steam's layout for Guide plus another button) and back on release, and its log reads "Guide button sent
+  to JS" (to its hidden interface). Nothing showed on screen and Celeste went on normally. What this means
+  for the grab: see "Found in check 1" above. Stray still to try.
+- 2026-12-02: **the DualSense's touchpad shrank the game's picture.** Touching it during Celeste left the game
+  as a smaller window over the wallpaper (the maintainer's screenshot). The touchpad is its own input node,
+  which udev marks as an external touchpad (`ID_INPUT_TOUCHPAD=1`), so Lomiri moves its pointer with it.
+  Lomiri's usage mode is `Staged` (phone), so it is not the switch to desktop mode. **Not a problem:** it
+  happens only while the pointer sits in the screen's bottom right corner (Lomiri's corner action), and
+  everything is normal again once the pointer leaves it (the maintainer). Left as it is.
+- 2026-12-02: **check 3 (UTDeck to the front during a game) failed.** `lomiri-app-launch
+  utdeck.alphaliu01_utdeck_0.3.74.2x` with Celeste in front: Celeste stayed in front and nothing changed (the
+  maintainer), and the game was not paused. On the session bus (D-Bus, where apps and Lomiri talk) the
+  request went through: the tool found UTDeck already running in its own unit, Lomiri answered its resume
+  request, and the tool then sent a focus request that Lomiri never acted on or answered. The tool itself
+  waits for an answer, so it hangs until stopped. In Lomiri's interface code (`Shell.qml`) an app's focus
+  request only does something when that app is already the main one; the window path (`Stage.qml`) logged
+  nothing. So "Back to the library" cannot rely on `lomiri-app-launch`.
+- 2026-12-02: **found on the way: Lomiri writes a warning per game frame.** During every game since at least
+  2026-11-30, Lomiri's log gets "mirserver: TODO: wl_subsurface.visiblity not implemented" once per frame
+  (3600 a minute at 60 fps), so the log system works on every frame of every game; the journal holds
+  530 MB. Not part of 8.2: parked as its own item (who sends it, Wine's Wayland window or the overlay, and
+  whether to avoid it in UTDeck's Wine or silence it in the port).
+- 2026-12-02: **8.2 parked** at the maintainer's request to fix that log line first (checks 1 and 3 done; the
+  Wine-side hold of the pads and check 4 still open). The line comes from Mir and is fixed in the port:
+  port item P12 in `stage6-port-items-for-giuliac-ut.md`.
+- 2026-12-02: **P12 fixed in the port and live-tested** (Lomiri logged 0 lines in 20 s of Celeste, 1200 before);
+  in the port's next image. 8.2 can resume.
+- 2026-12-02: **8.2 resumed; checks 2 and 4 settled by reading Wine** (see "The hold" and "Check 4" above): the
+  pads are held in UTDeck's winebus, and "Quit the game" uses Wine's `taskkill` without `/f`. Check 1's
+  note about Steam's pad corrected (Steam Input was off for Celeste).
+- 2026-12-02: **8.2 step 1 (the helper's menu) built** in `utdeck-input.py` (`run --menu`, the `menu` command,
+  `menu-watch`; without the new options it makes only the pad, as `game-run.sh` asks today) and tried on the
+  PC through its commands, then on the Ace 5 with a genuine DualSense over Bluetooth during Celeste, as a
+  second, menu-only helper (its files in a separate folder) and `menu-watch` for the text: Home opened and
+  closed it, the D-pad moved and changed values (the overlay's value went frame rate, frame time, frame
+  rate), B closed it, the hold marker went once the pad was at rest, and taking the DualSense's event node
+  gave no error. Celeste still reacted while the menu was open (the maintainer), as expected before the
+  Wine patch: it reads the DualSense's raw node too (patch 0028). The left stick first seemed dead (the
+  maintainer had pressed it in, L3); with `UTDECK_MENU_DEBUG=1` (every move event logged) it moved the
+  menu at 206 of 255, but a second, weaker push did not reach the 60 % line, so a push now counts from
+  50 % and lasts until the stick is back under 30 %. Nothing is drawn yet (step 2).
+  With that, three gentle pushes (each to 192 of 255) moved three lines, B closed, the hold went, and
+  nothing felt stuck in Celeste afterwards (the maintainer). **Step 1 done.**
+
+## 8.2 in detail: the in-game menu (planned 2026-12-02)
+
+**What it is:** the controller's Home button (Xbox Guide, PlayStation PS, Nintendo Home) opens a menu drawn
+over the game; the game keeps running but gets no controller input until the menu closes. Opening it by
+touch (the small button that shows after a tap) comes with 8.3, since it needs Wine's touch routing.
+
+**The split: a thin drawing part, the logic in the helper.** The helper (`utdeck-input.py`, which then runs
+with every game, not only those with touch controls; the virtual pad stays tied to
+`UTDECK_TOUCH_CONTROLS=1`) owns the menu: which items, which is selected, what each does. It writes what to
+show into a small file in memory (`$XDG_RUNTIME_DIR/utdeck-input/menu`, replaced whole on each change; its
+path reaches the game as `UTDECK_MENU_FILE`). UTDeck's MangoHud only draws that file: a new patch reads it
+when it changes (a `stat` per frame, about a microsecond) and draws a panel on the left of the picture
+(about a third of the width, the game dimmed behind it):
+the game's name, the items with the selected one marked and each value on the right, and a line of hints.
+So the menu's behaviour can change without rebuilding MangoHud, and the patch stays small.
+
+What that needs in MangoHud and `game-run.sh` (read 2026-12-02):
+- MangoHud skips its whole drawing pass when the overlay is off (`no_display`, `vulkan.cpp` lines 509 and
+  842): the patch draws while the menu is open even then.
+- `game-run.sh` loads MangoHud only when the overlay or a frame limit is on: with the menu it is loaded
+  for every game (with `no_display=1` when the overlay is off; it then only hooks the frame and draws
+  nothing until the menu opens).
+- MangoHud rereads its settings when the file changes (`notify.cpp`, inotify), so the frame limit and the
+  overlay can change during a game by rewriting the run's `overlay.conf`.
+
+**Input while the menu is open.** The helper reads every controller's event node (phablet is in
+`android_input`), sees Home, and then takes all of them for itself (`EVIOCGRAB`: the real pads, Steam's
+virtual pad, UTDeck's own), so the game, Wine's SDL and Steam's copy get nothing. It reads the menu's
+moves from them: up and down (D-pad or stick) to choose, left and right to change a value, A to do, B or
+Home to close. It lets go only once every button is up, so the game never sees a button stuck down. If the
+helper dies, the kernel ends its grabs with it. Known gap: a PlayStation or Nintendo pad also read through
+its raw node by a game (Wine patch 0028, `UTDECK_PAD_NATIVE`) is not held by the grab.
+
+**Found in check 1 (2026-12-02): the grab alone cannot hold a Steam game's input.** Steam reads the DualSense
+through its raw HID node (`/dev/hidraw0`, which Steam may open thanks to the node's access list), not through its
+event node, so a grab does not stop Steam. (A first note here said Steam's own pad is not a kernel device;
+corrected the same day: Steam Input was simply off for Celeste, whose Steam log loads the `empty.vdf`
+override, so Steam made no pad. When Steam Input serves a game, its pad, 28de:11ff, is a uinput device
+that winebus reads through SDL; Wine patch 0029.)
+
+**The hold, decided by reading Wine (2026-12-02): in UTDeck's winebus.** Every controller of a Windows
+game reaches the game through winebus (the Wine part that turns SDL, evdev and hidraw pads into Windows
+ones), and all three backends hand each new report to one function, `bus_event_queue_input_report()`
+(`dlls/winebus.sys/unixlib.c`). A new Wine patch drops the reports there while the helper says the menu
+is open (a marker file next to `UTDECK_MENU_FILE`, looked at with a `stat` at most every few
+milliseconds), keeps the last dropped report of each device, and queues it when the menu closes, so the
+game sees the pad as it is then and no button stays down. This covers Steam Input's pad (through SDL),
+the Xbox 360 copy of a PlayStation pad, the raw pad of patch 0028 (`UTDECK_PAD_NATIVE`), which the grab
+could not hold, and UTDeck's own pad. Not covered: a stick or trigger already held when the menu opens
+stays held in the game until it closes (a neutral report would need each backend's layout; later, if it
+matters), and native Linux games, which do not use winebus (for those, the grab of the event nodes,
+where Steam Input is off). The helper still grabs the event nodes while the menu is open, so Lomiri
+and the helper's own pad see nothing either.
+
+**Check 4 (2026-12-02), by reading Wine:** Lomiri's close reaches a Wine game as `xdg_toplevel.close`, and
+winewayland posts `WM_SYSCOMMAND SC_CLOSE` to that window (patch 0019's path), which the standard window
+handling turns into `WM_CLOSE`. From outside, Wine's own `taskkill` without `/f` (`programs/taskkill`)
+posts `WM_CLOSE` to every top-level window of the process: the same request without the system command,
+to hidden windows too. So "Quit the game" runs `taskkill /im <game>.exe` with the game's Wine and prefix
+(no new patch), and offers "Force quit" (what `game-run.sh` does at a game's end) if the game is still
+there after 10 s. To try in a game when the item is built.
+
+
+**The items (proposed):**
+
+| Item | What it does |
+| --- | --- |
+| Resume | closes the menu |
+| Frame limit | the same choices as the game's settings page (the display's from the port's `DisplayTiming1`, or the fixed list), applied at once through `overlay.conf` |
+| Overlay | off, fps, frame time, full, applied at once |
+| Performance level | the port's five thermal levels (`Performance1`), applied at once by a new hold for the game, with the game's clock ceilings (`game-run.sh` writes its hold's values into the run's files for the helper) |
+| Back to the library | UTDeck's app to the front (`lomiri-app-launch`); the game is paused there by the pause UTDeck has |
+| Quit the game | after a second A to confirm: the game is asked to close (as Lomiri's close does), and if it is still there after 10 s, the item offers "Force quit" (what `game-run.sh` does at a game's end) |
+
+**Before building, on the Ace 5:**
+1. What the Home button does today during a game: whether hidden Steam reacts to it (its overlay or Big
+   Picture on its invisible screen, which could take Steam Input's focus away from the game), and whether
+   Lomiri or Bluetooth do anything. In Celeste and in Stray (Steam Input).
+2. That `EVIOCGRAB` works on the pads' nodes while Wine and Steam have them open, and that nothing is stuck
+   after letting go.
+3. That `lomiri-app-launch` brings UTDeck's app to the front while a game runs.
+4. How to ask a Windows game to close the way Lomiri's close does (patch 0019's path) from outside Lomiri.
+
+**Order of work:** the checks above; the helper's menu with its file and the grab, tried with a text dump
+of the file (no drawing); the MangoHud patch; `game-run.sh` (the helper and MangoHud for every game, the
+run's values for the helper); then each item in a game.
+
+**Questions for the maintainer** (answered 2026-12-02):
+1. Changes made in the menu: kept for the game (written to its settings, as its page does), or for this
+   run only? **Answer: kept**, so the page shows what the menu set.
+2. The look: a panel in the middle, the game dimmed behind it, about a third of the width? **Answer: a
+   third of the width, but on the left** (the game dimmed behind it).

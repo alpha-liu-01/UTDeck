@@ -2023,6 +2023,9 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   the end of a call that had started `runtime-.../busy` earlier in the same line ended that call's own
   shell (exit 144). The bracket trick only hides the pattern itself; any plain copy of the name elsewhere
   in the same command line still matches. Keep the process's pid (`$!`) and stop it by that.
+  A fifth on 2026-12-02 (stage 8.2, restarting a key watcher): `pkill -f "[k]eywatch.py"; ... python3 -I
+  keywatch.py 900 ...` in one `adb shell` call ended its own shell (exit 143). Stop and start in two calls,
+  every time, before typing the line.
 - **Runs back to back without cooling do not end in the same steady state (stage 6.9, 2026-11-30).**
   Three 10-minute Stray runs, one after another, on the PC's USB port: the battery went 29 to 40 °C in the
   first and 41 to 45 °C in the third, and at the same level (4) the skin settled at 55 °C in the first and
@@ -2449,3 +2452,109 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   the start. Lesson: a new kind of program is followed through every consumer of the old kind's signals
   (the focus file feeds the starting page, the library's hiding, keep-awake and the pause), not only
   through the script that starts it.
+- **The same `pgrep -f` trap, on the PC this time (stage 7, 2026-12-01).** After both runtime releases
+  were started in the background, a wait loop ran `pgrep -f "gh release create runtime-"`; the loop's own
+  shell held that string, so it never ended, and both uploads (finished in about 40 and 45 minutes) looked
+  stuck for over two hours. The rule from stage 2.4 and 4.2 had been kept for the phone only. Lesson: the
+  bracket pattern (`"[g]h release create"`) on every machine, and better, wait on the job itself (its pid,
+  or the tool that started it reporting its end) rather than searching for it by name.
+- **A failure on one phone is not the route's verdict (stage 7.3, 2026-12-01).** Stage 3.7 closed the
+  Linux x86 route partly because FEX could not start `/bin/sh` from a folder root filesystem on stone
+  (the x86 loader failed to open `libc.so.6`), and that was read as "FEX does not redirect file opens";
+  FEX's source does redirect them, and on the Ace 5 the same kind of folder works at once, with an x86-64
+  Vulkan program drawing on the GPU. The cause on stone (its older kernel, or the FEX of that week) was
+  never found. Lesson: before a route is closed on a fault, read the component's source for the
+  behaviour assumed, and try a second device; write the fault down as "on this device and version".
+- **pressure-vessel takes a game's drivers from the environment's paths, inside the graphics provider
+  (stage 7.3, 2026-12-01).** Aperture Desk Job's first start through `utdeck-linux` showed "Failed to
+  initialize Vulkan": hidden Steam exports `VK_DRIVER_FILES` and `__EGL_VENDOR_LIBRARY_FILENAMES` with our
+  ARM64 driver paths (the client needs them, or it loads libhybris's EGL and crashes), every game inherits
+  them, and pressure-vessel, seeing them set, looked for exactly those files inside the x86 graphics
+  provider ("Failed to load Vulkan ICD #0 from /home/phablet/...: Unable to open /home") instead of
+  reading the provider's own driver lists, so the container had no Vulkan driver. The tool could not
+  clear them: with soldier required in its manifest, Steam ran it last, inside the container, after
+  pressure-vessel had chosen. Fixed by running the tool first (no `require_tool_appid`) and letting it
+  start Steam's FEX tool and the runtime itself, with those variables cleared. Lesson: a variable the
+  launcher sets for itself reaches every program it starts; for each layer of a chain, check what it
+  reads from the environment, and fix the environment at the first layer that reads it.
+- **An account name printed in a working session (stage 7.3, 2026-12-01).** A `grep -E "^(VK_|...|SteamUser)"`
+  over Steam's FEX tool log, meant to see which variables were set, printed the Steam account name, which
+  Steam passes to every game as `SteamUser`. It went into the session's output only (no file, note or
+  commit). Lesson: a filter over an environment dump lists the safe names it wants (as `utdeck-compat`
+  does) and never names an account variable, even to cut it short; `SteamUser` is never read.
+- **A game's window library is not its whole window path (stage 7.3, 2026-12-01).** Aperture Desk Job's
+  SDL2 was switched to a Wayland-capable one (`SDL_DYNAMIC_API`), and it still could not draw: its Vulkan
+  renderer links `libxcb` and makes an X11 surface itself, so it was X11-only whatever SDL did. A library
+  trace was no help either: the engine closes inherited file handles, so `LD_DEBUG` output stopped right
+  after SDL, even with `LD_DEBUG_OUTPUT`. What settled it was reading the renderer's own imports and
+  strings (`readelf -d`, `strings`). Lesson: before choosing a window route for a game, read every
+  library that talks to the window system (its `NEEDED` entries and its `vkCreate*SurfaceKHR` names),
+  not only its SDL.
+- **The phone kept vibrating (stage 8.1, 2026-12-02).** In the first rumble test in a game (Celeste, through
+  UTDeck's virtual pad), the motor ran on and on after a few menu presses, until the helper was stopped and
+  a 1 ms `vibrate` replaced what hfd-service was still running. Most likely cause (the helper did not log
+  rumble, so not proven): games' rumble reaches the pad through SDL, which plays effects with a very long
+  length (up to 65 s) and stops or changes them by playing them again with a new strength, not with a stop;
+  the helper handed the effect's own length to hfd-service as one `vibrate()` (clamped to 60 s), and when
+  the strength went to zero it only forgot the effect: nothing can shorten a `vibrate()` already running,
+  and each new rumble added another long one. Fixed in `utdeck-input.py`: hfd-service is only ever asked
+  for short pieces (100 ms) while an effect plays above the threshold, a stop or a zero strength sends a
+  1 ms `vibrate` at once, and every rumble start and stop is logged. Lesson: a device that cannot be
+  stopped once started (here a timed vibration) is driven in short pieces renewed while needed, never with
+  the length the caller asked for; and an output to hardware gets a log line from the first version.
+- **A pad's touchpad is a pointer for Lomiri (stage 8.2, 2026-12-02; not a problem).** With a genuine DualSense over
+  Bluetooth, touching its touchpad during Celeste left the game as a smaller window over the wallpaper.
+  The kernel makes the touchpad a separate input node, udev marks it as an external touchpad, and Lomiri
+  takes it as its pointer. Lomiri's usage mode is `Staged`, so this is not the automatic switch to desktop
+  mode. The maintainer then found the cause: the picture folds only while the pointer sits in the screen's
+  bottom right corner (Lomiri's corner action) and comes back as soon as the pointer leaves, so nothing
+  is broken. Lesson: before chasing a strange picture, ask what was being touched and where the pointer
+  was; and a controller can add a mouse-like device of its own that the desktop around the game reacts to.
+- **`lomiri-app-launch` does not bring a running app to the front (stage 8.2, 2026-12-02; open).** Run from
+  adb while Celeste was in front, it found UTDeck's app running, got Lomiri's answer to its resume
+  request, then sent a focus request that Lomiri ignored, and hung waiting for an answer (stopped by
+  `timeout`). Watching the session bus (`dbus-monitor --session`) showed which step went unanswered, and
+  Lomiri's own QML on the phone (`/usr/share/lomiri/Shell.qml`) showed that an app's focus request only
+  acts when that app is already the main one. Lesson: what a desktop tool does on a PC is not what
+  Lomiri does; check each step on the bus instead of trusting the exit.
+- **A warning logged on every frame (stage 8.2, 2026-12-02; fixed in the port).** Lomiri logs "wl_subsurface.visiblity
+  not implemented" once per game frame, every game, since at least 2026-11-30: 3600 lines a minute, a
+  530 MB journal. Found only because the journal was read for another reason. Lesson: during a game, look
+  at the log's rate, not only its content; a line per frame is work the phone does for nothing.
+  Followed up the same day: the line is Mir 1.8.3's `WlSubsurface::visiblity`, called on every buffer
+  attached to a subsurface (Wine draws games into one). Mir's logger has no level option, and systemd
+  255's `LogFilterPatterns=` does not work for user units such as Lomiri's (tried with a transient unit:
+  the cgroup got the pattern, journald stored every line anyway). The fix is a one-line Mir patch in the
+  port (port item P12). Lesson: test a filter on a throwaway unit before touching the shell's own unit.
+  Live-tested the same day: with the patched Mir, Lomiri logged 0 lines in 20 s of Celeste (1200 before).
+- **A library bind-mounted from `/run` cannot be loaded (port item P12, 2026-12-02).** The live test of the
+  patched Mir server library copied it to `/run/giuliac-mir1` and bind-mounted it over the packaged one,
+  as the port's qtmir test does. Lomiri's restart then failed five times with "libmir1server.so.53:
+  failed to map segment from shared object", systemd gave up, the phablet session ended (every app
+  closed), and LightDM logged phablet in again by itself after the bind mount was removed. Cause: `/run`
+  is mounted `noexec`, and a bind mount keeps its source's flags, so the kernel refused to map the file
+  as code. The library itself was fine. Fixed in `mir1-warning-test.sh`: the copy gets a small tmpfs of
+  its own without `noexec`, and `install` stops if the bind mount is `noexec`. Checked before the next
+  try with the loader alone (`ld-linux-aarch64.so.1 --list FILE` fails on `/run` with the same message and
+  works on the new tmpfs). The port's `qtmir-texture-test.sh` has the same weakness (a QML plugin is
+  mapped as code too); it was only ever tested here through an image. Lesson: before restarting the
+  shell on a replaced library, load the replacement once with the loader from the very path the shell
+  will use, so a mount problem shows up without taking the session down.
+- **Mesa never waits for a frame on Xwayland (port item P7, 2026-12-02; fixed in UTDeck's Mesa patch 0009).** The
+  port's notes, written from Mesa's X11 swapchain, said FIFO does not wait for a frame's fence on
+  Xwayland but MAILBOX and IMMEDIATE do, so MAILBOX would be safe. Read again in the exact source UTDeck
+  builds (26.3.1), `x11_needs_wait_for_fences` returns false for any Xwayland server before it even looks
+  at the mode. Mesa leaves the wait to implicit sync there, and KGSL gives none, so no mode is safe until
+  UTDeck's Mesa waits by itself, as its Wayland patch already does. Found before any game ran on it.
+  Lesson: when a choice depends on a special case (this server, this driver), read the version we ship
+  for that special case, not the general rule for the mode.
+  Fixed the same day: patch 0009 makes the X11 swapchain wait for each frame on its own present thread
+  when Turnip runs on KGSL. Also learned on the way: UTDeck's normal Mesa build is Wayland only, so it
+  would not even compile a change to the X11 code; the check needed a throwaway build with X11 on.
+- **A running build script broke when its comment was edited (Mesa patch 0009, 2026-12-02; harmless).**
+  `build-zink.sh` (5.3 KB) ran in the background to check patch 0009 while its header comment was updated
+  (two lines longer). The build inside Docker finished, then the shell stopped with "build-zink.sh: 89:
+  Syntax error: ")" unexpected": it went on reading the file at its old position, which now fell in the
+  middle of a line. The idea that a script under 8 KB is read whole at start, so it is safe to edit, did
+  not hold here. Nothing was lost (a scratch output folder); the check was run again on the unchanged
+  file. Lesson: never edit a script while it runs, whatever its size; wait for it to end, or edit a copy.

@@ -34,6 +34,11 @@ else
     export VK_DRIVER_FILES=$P/zink/turnip_icd.json __EGL_VENDOR_LIBRARY_FILENAMES=$P/zink/egl_vendor.json
 fi
 unset MESA_LOADER_DRIVER_OVERRIDE
+# Stage 7.3: x86 Linux games go through Steam's FEX tool, which takes their graphics drivers from an
+# x86 system (a "graphics provider"; SteamOS has /usr/share/guestos/fex-mesa). Ours, with UTDeck's
+# x86-64 Mesa, when it is on the phone (tools/fex-rootfs/build-x86-system.sh); nothing changes without it.
+X86=$P/fex-rootfs/Ubuntu_24_04
+[ -f "$X86/graphics_provider.json" ] && export STEAM_COMPAT_GRAPHICS_PROVIDER=$X86/graphics_provider.json
 # Vulkan's FIFO mode waits on Lomiri's late frame callbacks and can stall (stage 2.3): MAILBOX.
 export MESA_VK_WSI_PRESENT_MODE=mailbox
 unset GLIBC_TUNABLES LD_PRELOAD

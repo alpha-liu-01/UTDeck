@@ -15,8 +15,9 @@
 # "vulkan/wsi/wayland: present through android_wlegl gralloc buffers" on top. Output in
 # build/turnip/: libvulkan_freedreno.so, an ICD file for the phone's test folder, and BUILD-INFO.
 #
-# Meson options follow Droid-Deck/Drivers' scripts/build_linux.sh, limited to Wayland (Lomiri has
-# no GPU path for X11 clients) and to KGSL (the phone has no msm GPU node).
+# Meson options follow Droid-Deck/Drivers' scripts/build_linux.sh, limited to Wayland (X11 with the
+# GPU exists only on ports with Xwayland's DRI3, see docs/ut-deck/x11-with-the-gpu.md) and to KGSL
+# (the phone has no msm GPU node).
 set -eu
 
 REPO_DIR=$(cd "$(dirname "$0")/../.." && pwd)

@@ -1,0 +1,11 @@
+// Stage 7.3: no "require_tool_appid". With Steam Linux Runtime 2.0 ("soldier") required, Steam ran this
+// tool last, inside the container under FEX, after pressure-vessel had already chosen the graphics
+// drivers from hidden Steam's ARM64 settings. Without it, Steam runs this tool first, as ARM64 code, and
+// the tool runs Steam's FEX tool and the runtime itself (utdeck-linux). Both must be installed (apps
+// 3127680 and 1391110).
+"manifest"
+{
+  "version" "2"
+  "commandline" "/utdeck-linux %verb%"
+  "use_tool_subprocess_reaper" "1"
+}

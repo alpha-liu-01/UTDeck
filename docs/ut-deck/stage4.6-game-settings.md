@@ -34,6 +34,7 @@ user's own; the last run's log readable on the phone.
 | FEX's statistics on the overlay (stage 6.8, in the advanced lines) | `UTDECK_FEX_STATS=1` | `game-run.sh` (`FEX_PROFILESTATS=1`, MangoHud's `fex_stats` lines) | off |
 | More of MangoHud's options (stage 6.8, in the advanced lines) | `UTDECK_OVERLAY_EXTRA=option ...` | `game-run.sh` | none |
 | Runs kept per game (stage 6.8) | `UTDECK_KEEP_RUNS=N` | `game-run.sh` | 20 |
+| Touch controls' virtual pad (stage 8.1; no switch in the app yet, 8.3) | `UTDECK_TOUCH_CONTROLS=1` | `game-run.sh` (`utdeck-input.py`: a uinput pad, its rumble to the phone's motor) | off |
 
 Logs: each run writes `wine/games/<label>-<time>.log` (Wine's errors and the game's output), `.frames`
 and `.sensors`; Steam's runs also `compatdata/<appid>/utdeck-compat.log`. The app already reads them for

@@ -8,7 +8,7 @@ Each item is something only the port can do: vendor services, the kernel, Mir an
 values. UTDeck asks for them through interfaces in its own namespace and never names a phone, as with
 `DisplayTiming1` and `Boost1`.
 
-## Status and order (2026-11-30)
+## Status and order (2026-11-30, P7 updated and done, P12 added 2026-12-02)
 
 UTDeck's stages 6.1 to 6.5 are done, 6.7 on the Ace 5 too. Read on the phone that day: `sched_fmax_cap`
 `1804800 2707200 2707200 2147483647` at idle (lifted only while a game holds P1), `core_ctl` parks cpu 5-6
@@ -25,8 +25,9 @@ and cpu 7 at idle (`min_cpus` 0), the GPU's governor `msm-adreno-tz` with its ow
 | **P2** the system's work off the game's cores | open | before 6.6 (recommended): 6.6's first step moves UTDeck's helpers and Steam onto the A520s, where Lomiri's render thread, PulseAudio and most interrupts partly run today |
 | P4 the frame's way to the panel | open | later: large, and UTDeck's limiter adapts to the latency |
 | P6 Q-Sync for power | open | later: only if it measures lower power |
-| P7 X11 with the GPU | open | later: only hidden Steam's interface would use it |
+| **P7** X11 with the GPU | **done in the port** (2026-12-02, giuliac-ut `c761e81`, `tools/xwayland/`: Xwayland with a libhybris glamor backend and DRI3, `XwaylandShm: false`); in image `612d5204...`, installed on the Ace 5 and read there the same day (the image's Xwayland on `:0` without `-shm`, on the GPU). One correction from UTDeck: MAILBOX is not safe either (see "Checked in UTDeck" under P7) | x86-64 Linux games that present only through X11 (UTDeck's stage 7.3: Aperture Desk Job), OpenGL (GLX) games, and possibly Steam's own interface; UTDeck's side is [x11-with-the-gpu.md](x11-with-the-gpu.md) |
 | P9 smaller items | open | only if a measurement asks |
+| **P12** Mir's warning on every game frame | **done** (2026-12-02, `tools/mir1/`; Lomiri logged 0 lines in 20 s of Celeste, 1200 before); installed on the Ace 5 by the maintainer the same day (the packaged path holds `5a26e728…`, no bind mount, after a boot at 10:50) | every game: Lomiri logs one line per frame (3600 a minute at 60 fps); see P12 |
 
 UTDeck's 6.7 (the display choices in the app) needs nothing more from the port (`DisplayTiming1` runs)
 and can be done meanwhile.
@@ -367,6 +368,182 @@ Items 19 and 20: Xwayland with libhybris glamor, then OpenGL inside X11 programs
 interface is drawn by llvmpipe on Xvfb today; how UTDeck would use Xwayland for it (Steam must stay
 invisible) is decided once item 19 runs.
 
+### Update 2026-12-02: what UTDeck's stage 7.3 found
+
+UTDeck's `docs/ut-deck/stage7-roadmap.md` (7.3) has the details. Item 20 as written ("OpenGL inside X11
+programs" through libhybris) does not reach the programs that now need X11 most, so this update says
+what they need instead.
+
+**Who needs X11 on this phone.**
+1. **x86-64 Linux games that present only through X11**, run under FEX (the x86 emulator) in Steam's
+   container. The first one found is Aperture Desk Job (Source 2). Its Vulkan renderer links `libxcb`
+   itself and creates its surface with `vkCreateXcbSurfaceKHR`, and it has no Wayland code, so moving its
+   SDL to Wayland did not help. Other engines are likely the same (many Unity builds, not checked yet).
+   These games draw with **UTDeck's x86-64 Mesa** (Turnip over KGSL, zink for OpenGL). An x86 program
+   cannot load libhybris, whose Android libraries are ARM64 code, so a libhybris GL inside X11 programs
+   is of no use to them.
+2. **Hidden Steam's interface** (ARM64, on its own Xvfb `:50`, drawn by llvmpipe). Steam's SDL3 has no
+   Wayland, and its web helper needs an X11 window. Its EGL is UTDeck's ARM64 Mesa, not libhybris:
+   libhybris's EGL fails in Steam's processes ("cannot allocate memory in static TLS block").
+
+**What such a client needs from the X server.** Mesa 26.3's Vulkan presenting on X11
+(`src/vulkan/wsi/wsi_common_x11.c`; zink's OpenGL on X11 goes through the same code):
+- **DRI3 and Present**, for the GPU path: the client draws into its own GPU buffers (KGSL memory, as
+  dma-bufs), hands them to the X server as pixmaps (DRI3 `PixmapFromBuffers`) and presents them
+  (Present). Without DRI3 Mesa refuses: "No DRI3 support detected - required for presentation". DRI3 1.2
+  with Present 1.2 adds format modifiers; 1.4 explicit sync, which is not needed.
+- **Without DRI3, only a CPU path:** `MESA_VK_WSI_DEBUG=sw` reads each frame back and sends it through
+  the X socket as `PutImage`. Mesa uses MIT-SHM (shared memory) for that only when DRI3 and Present are
+  both offered, so on a server without DRI3 each frame (3.7 MB at 1280x720) crosses the socket.
+
+**Read on the Ace 5 (2026-12-02).** Lomiri's Xwayland runs as `:0`: `Xwayland :0 -rootless -listen ...
+-wm ... -terminate -shm`. It is started on demand by Mir's own X11 support (the `-wm` socket is Mir's X
+window manager) and exits when its last client closes. Its extensions: BIG-REQUESTS, Composite, DAMAGE,
+DOUBLE-BUFFER, GLX, Generic Event Extension, MIT-SHM, Present, RANDR, RECORD, RENDER, SHAPE, SYNC,
+X-Resource, XC-MISC, XFIXES, XFree86-VidModeExtension, XINERAMA, XInputExtension, XKEYBOARD, XTEST,
+XVideo, XWAYLAND. **No DRI3** (DRI3 comes with glamor). Hidden Steam's Xvfb `:50` has the same list
+without DRI3 either.
+
+**The catch for glamor through libhybris: importing the client's buffers.** DRI3 means Xwayland takes
+in the client's dma-bufs. The description of the Lomiri presenting patch UTDeck's Mesa carries (written
+for Droidian's phoc, not tested against this phone's EGL) says the vendor's Android EGL cannot import
+dma-bufs. That is why Lomiri offers no `zwp_linux_dmabuf_v1`, and why UTDeck's Vulkan presents through
+android_wlegl's gralloc buffers instead. So glamor with a plain `EGL_EXT_image_dma_buf_import` would
+probably not accept these clients' pixmaps. Ways that could work, to be judged in the port:
+1. **DRI3 buffers turned into Android buffers.** Xwayland takes the client's dma-buf fds, stride and
+   format, imports them on the Android side as a native buffer (the reverse of what android_wlegl's
+   server does), and makes an `EGLImage` of it (`EGL_NATIVE_BUFFER_ANDROID`) for glamor. To answer
+   first: whether the vendor's gralloc can import a KGSL dma-buf that Turnip exported.
+2. **Fullscreen pass-through.** Xwayland's Present can flip: a fullscreen window's buffer goes to the
+   compositor as a `wl_buffer` with no copy. Here it would have to go as an android_wlegl buffer, the
+   kind Lomiri accepts. For a fullscreen game this is the efficient path; windows that are not
+   fullscreen can still be composed by glamor.
+3. **DRI3 with a copy.** Xwayland accepts the dma-buf and copies it into its own buffer on the CPU. That
+   is one copy instead of the client's readback and the socket, but still a copy per frame.
+
+Whichever is chosen, a buffer Xwayland cannot use should be refused at `PixmapFromBuffers`, so Mesa sees
+the error at once, rather than failing later when it is drawn.
+
+**Practical points for a game.**
+- **Starting Xwayland.** UTDeck starts games from systemd user units, not through Lomiri's launcher.
+  With `-terminate` and start on demand, UTDeck needs a documented way to have `:0` running before an
+  X11 game starts (a call, or socket activation), or to keep it while a game holds it.
+- **Fullscreen and landscape.** An X11 game's window in rootless Xwayland should become fullscreen and
+  landscape as UTDeck's Wayland games do (UTDeck's Wine patches 0020 and 0022 do this on the Wayland
+  side).
+- **Input:** touch and the controller reach the game through Xwayland (the controller also through SDL's
+  own device reading).
+- **Hidden Steam** must stay invisible. A rootless Xwayland window would show on the screen, so Steam
+  may well stay on its Xvfb; P7 matters most for the games.
+
+**Test clients UTDeck can give the port.** UTDeck's Mesa is built for Wayland only today, for ARM64 and
+x86-64 (`tools/mesa-build/build-zink.sh`, `TARGET=x86_64`). For P7 tests UTDeck can build either with X11
+too, then: x86-64 `vkcube` (X11) and `es2gears_x11` from UTDeck's x86 system (`tools/fex-rootfs/`) under
+FEX with `DISPLAY=:0`, and Aperture Desk Job through Steam (`utdeck-linux`). Without DRI3 they can only
+use the CPU path above, which is the baseline to measure P7 against.
+
+**What UTDeck does meanwhile.** UTDeck had proposed the CPU path (Mesa with X11 and
+`MESA_VK_WSI_DEBUG=sw` on Lomiri's `:0`) to get X11 games running at once, at a cost of a few copies per
+frame. The maintainer chose to do P7 first (2026-12-02). UTDeck's x86-64 route is otherwise in place:
+Steam's FEX tool, the soldier container, UTDeck's x86-64 Turnip as the graphics provider, and Wayland
+games drawing on the GPU (stage 7.3).
+
+### Read in the port (2026-12-02)
+
+giuliac-ut's `docs/stage3-display-performance.md`, "Items 19 and 20, read first". Read only, nothing
+changed on the phone:
+- **Xwayland** is Ubuntu's 23.2.6 package. UBports' wrapper adds `-shm` on hybris devices, so every X11
+  window reaches Lomiri as shared memory drawn by the CPU. Its glamor and DRI3 need GBM and `wl_drm` or
+  `zwp_linux_dmabuf_v1`, which this phone does not have.
+- **Starting it:** Lomiri itself holds `:0`, and Mir starts Xwayland when the first client connects
+  (and again after `-terminate` ends it). A game only has to connect to `:0`, so UTDeck needs no call or
+  socket of its own.
+- **Lomiri** (Mir 1.8.3) takes GPU buffers only through libhybris' `android_wlegl`: Mir has no
+  `zwp_linux_dmabuf_v1` and no `wl_drm`.
+- **The vendor's EGL** has no `EGL_EXT_image_dma_buf_import`; it makes images from Android (gralloc)
+  buffers only. Turnip's shareable buffers come from `/dev/dma_heap/system`.
+- **Mesa 26.3's X11 swapchain** sends its own buffers with `PixmapFromBuffers`. If `DRI3Open` gives no
+  device it assumes the same GPU, so the missing DRM device does not stop it. With DRI3 and Present
+  offered, its CPU path uses MIT-SHM too.
+- **Earlier work:** UBports' focal `xwayland-hybris` had a glamor backend that makes window pixmaps
+  gralloc buffers and hands them to the compositor as `android_wlegl` buffers. It offered a hybris-only
+  `drihybris` instead of DRI3. Xwayland 23.2.6 still has the backend layer it plugs into.
+
+Proposed in the port: Xwayland 23.2.6 rebuilt with that backend and standard DRI3, `-shm` off. The open
+question is the client's direction (`PixmapFromBuffers`): whether the vendor's gralloc accepts a handle
+built around Turnip's dma-buf. If not, a CPU copy in Xwayland, or UTDeck's X11 swapchain changed to
+draw into the server's pixmaps (`BuffersFromPixmap`), as its Wayland swapchain does with
+`android_wlegl`. Tested next on the phone, with test programs only.
+
+### Tested in the port (2026-12-02)
+
+giuliac-ut's `docs/stage3-display-performance.md`, "Items 19 and 20: the first phone tests", with
+`tools/phone-debug/gralloc-import-probe.py` (Python run over ssh, nothing installed):
+- **Gralloc's handles** are QTI's: 2 fds (pixels, a 32 KB metadata buffer, both from the `qcom,system`
+  heap) and 26 ints. They are linear even for GPU-only usage, with rows padded to 64 pixels.
+- **The answer to the open question:** yes. A handle built around a dma-buf from `/dev/dma_heap/system`
+  (Turnip's heap) imports through the vendor's mapper and works as an `EGLImage`: the GPU reads what the
+  CPU wrote, and the CPU reads what the GPU drew. That held with A's metadata, with new zeroed metadata,
+  and with a copy. So `PixmapFromBuffers` can take Turnip's buffers with no copy.
+- **The limit:** the vendor's driver takes the pitch from its own rule (64 pixels), not from the handle.
+  A 304-pixel pitch gave shifted rows and GPU page faults in the test's own process. The server has to
+  refuse any buffer whose pitch is not the width padded to 64 pixels, or that is too small for that.
+  Turnip's linear images use the same rule (`fd6_layout.c`) unless their layout is given explicitly.
+- **For UTDeck to check:** that its Turnip gives the X11 swapchain dma-buf export, and what pitch its
+  swapchain images get.
+
+### Built in the port (2026-12-02)
+
+giuliac-ut's `docs/stage3-display-performance.md`, "Items 19 and 20: Xwayland with a hybris backend and
+DRI3". In the overlay for the next image:
+- **Xwayland:** Ubuntu's own 23.2.6 rebuilt with a glamor backend for libhybris (`tools/xwayland/`), plus
+  `XwaylandShm: false` in the deviceinfo. X11 drawing is on the GPU.
+- **DRI3 1.2:**
+  - The modifier list is LINEAR only.
+  - `PixmapFromBuffers` takes a buffer from `/dev/dma_heap/system` with no copy, if its pitch is the
+    width padded to 64 pixels and it is big enough.
+  - Anything else is refused: another pitch, a short buffer, UBWC. Each refusal leaves a line on
+    Xwayland's standard error ("glamor hybris: refusing ...").
+  - `DRI3Open` fails, so Mesa assumes the same GPU.
+- **Live test:**
+  - A Python X11 client did what Mesa's swapchain does, and it worked both ways.
+  - The three bad cases were refused.
+  - A window was composited by Lomiri in the right colours.
+  - No GPU fault.
+- **For UTDeck:**
+  - A game through X11 is the next test.
+  - Use MAILBOX: in FIFO, Mesa on Xwayland does not wait for a frame's fence before presenting, and
+    KGSL may not give implicit sync.
+  - Xwayland runs until Lomiri stops, so a changed Xwayland takes effect only after a Lomiri restart
+    or a reboot.
+
+### Checked in UTDeck (2026-12-02)
+
+Read on the Ace 5 (read only, image `612d5204...`): `/usr/bin/Xwayland` is `6fe3d315...`, running as
+`Xwayland :0 -rootless -listen ... -wm ... -terminate` without `-shm`, with 40 KGSL mappings; the
+deviceinfo has `XwaylandShm: false`. Read in UTDeck's Mesa (26.3.1 with its patches):
+- **The client side fits.** Turnip on KGSL allocates its shareable images from `/dev/dma_heap/system`
+  and exports them as dma-bufs (`tu_knl_kgsl.cc`), the buffers the port's probe tested. With DRI3 1.2
+  the X11 swapchain asks for modifiers, gets LINEAR, and uses Turnip's default 64-pixel rule. A failed
+  `DRI3Open` makes it assume the same GPU (`wsi_x11_check_dri3_compatible`).
+- **A correction: MAILBOX is not safe either.** In 26.3, `x11_needs_wait_for_fences` returns false for
+  any Xwayland server, in every present mode (upstream code, not a UTDeck patch): on Xwayland, Mesa
+  never waits for a frame's fence and relies on implicit sync, which KGSL does not give. UTDeck's Mesa
+  now carries patch 0009 (2026-12-02): on KGSL its X11 swapchain waits for each frame on its own present
+  thread, in every mode, before the frame goes to Xwayland. Compiled on the PC, not run on the phone
+  yet (UTDeck's Mesa is still built for Wayland only).
+  The port's `docs/stage3-display-performance.md` ("Still open", pacing) says MAILBOX is safe and could
+  take the same correction.
+- **Flips look possible.** The backend sets no `check_flip` and can make an `android_wlegl` buffer of a
+  DRI3 pixmap, so Xwayland's own rules decide (`xwl_present_check_flip`: the image exactly the window's
+  size). A fullscreen X11 game could then reach Lomiri with no copy at all, one GPU copy fewer than a
+  Wayland game today. That is exactly where the fence wait matters most: Lomiri reads the game's own
+  buffer. Not measured yet; a way to see flips (a counter or a log line in the backend) would help.
+- **Asked next, only if Desk Job shows it:** the rootless X screen is portrait (1080x2400, as Lomiri
+  reports the panel), so a game taking the desktop resolution may pick it, and touches past the
+  screen's width are cut off (UTDeck's stage 3S, M11). Now that the port builds Xwayland, a fix could
+  live there.
+
 ## P8. Pads
 
 Item 12 step 2, still open: `hidraw` and `/dev/input/*` permissions with a pad connected (Steam Input and
@@ -461,6 +638,74 @@ the allowed maximum. Until then UTDeck keeps the per-thread boost through `Boost
 Done in the port (2026-11-29, giuliac-ut `5b4005f`, `user@.service.d/zz-giuliac-uclamp.conf`): the three
 groups read `max` after boot, and a floor on a running game's scope reached all 168 threads in it
 (UTDeck's `docs/ut-deck/stage6.2-game-cgroup.md`).
+
+## P12. Mir logs a warning on every frame of every game
+
+Found 2026-12-02 in UTDeck's stage 8.2, while reading the session's journal for another reason. During
+every game since at least 2026-11-30, Lomiri's journal gets this line once per frame:
+
+```
+lomiri[...]: [...] < -warning- > mirserver: TODO: wl_subsurface.visiblity not implemented
+```
+
+3600 lines a minute at 60 fps (counted per minute: 3596-3601), for the whole game; the journal was
+530 MB. Each line is formatted by Lomiri's compositor, written to its log pipe, then read, indexed,
+compressed and written to flash by journald: work on every frame for nothing.
+
+**Where it comes from.** Mir 1.8.3, the display server inside Lomiri (`libmir1server53`, version
+`1.8.3-0ubports1+0~20260922183534.3+ubports24.04.2~1.gbp5e637d`, source package `mir1`). In
+`src/server/frontend_wayland/wl_surface.cpp`, `WlSurface::attach()` calls `role->visiblity(!!buffer)` on
+every buffer a client attaches, and the subsurface role's version (`wl_subcompositor.cpp`,
+`WlSubsurface::visiblity`) does nothing but `log_warning("TODO: wl_subsurface.visiblity not implemented")`.
+A subsurface is a surface placed inside a window; Wine's Wayland driver draws a game's picture (Vulkan or
+GL) into one, so every presented frame is one attach on a subsurface, so one line. Any other client that
+draws into a subsurface does the same.
+
+**What does not help:**
+- Mir's logger in 1.8.3 (`DumbConsoleLogger`) prints every severity; there is no level option.
+- systemd's `LogFilterPatterns=` (systemd 255 here) on Lomiri's unit, `lomiri-full-greeter.service`:
+  tried on the phone with a transient user unit; systemd attaches the pattern to the unit's cgroup
+  (`user.journald_log_filter_patterns` is set) but journald does not apply it to user units, and all lines
+  were stored.
+- Nothing in UTDeck: the attach per frame is what any Wayland client does to show a frame.
+
+**Asked: drop the warning in Mir.** Upstream Mir removed the function in 2.0 (commit `ee9c4bb`, "Remove
+misspelled and now unused WlSurfaceRole::visiblity()"). In 1.8.3 the function is still used for normal
+windows (`WindowWlSurfaceRole::visiblity` shows or hides the window), so only the subsurface's body
+changes: remove its `log_warning` line (leaving `(void)visible;`). No behaviour changes: the subsurface's
+version did nothing besides logging.
+
+How it could be built, the same way as `tools/qtmir/`: UBports' packaging repo
+`https://gitlab.com/ubports/development/core/packaging/mir1` at `5e637dbb3b8c55e2040e75d4743a2e6172be4d68`
+(the installed package's `gbp5e637d`) holds only `debian/`; the source is upstream's `v1.8.3` tarball
+(`debian/watch`: `https://github.com/MirServer/mir/tags`, repacked `+dfsg`) with `debian/patches/series`
+applied (UBports' own `ubports/0001-0022`, `1001-1006`, `0042-0050` and Debian's). Cross-build the
+`mir1server` target (UBports' name for it) in Docker against the UBports 24.04-2.x libraries with Debian's build flags, and
+ship `libmir1server.so.53` in the rootfs overlay, with `build-rootfs.sh` checking that the packaged file
+is the build the patch was made for (as it does for qtmir). Before shipping: build it once unpatched and
+compare its exported symbols with the packaged library (`nm -D --defined-only`), since a mismatch here
+stops Lomiri from starting (adb still works).
+
+**Shared with P7:** Mir's XWayland code (`src/server/frontend_xwayland/`) is in the same library. If P7
+needs Mir changes, both go into one build of `libmir1server.so.53`.
+
+**Also worth sending upstream** to UBports' `packaging/mir1`: a one-line patch that every Ubuntu Touch
+device running Wine games (or any subsurface client) would profit from, including ARMDeck's other ports.
+
+Built in the port (2026-12-02, giuliac-ut `tools/mir1/`, its `docs/stage3-display-performance.md`
+item 11): an unpatched build has the packaged library's 481 exported symbols, needed libraries and soname,
+and a code section of the same size; the patched one (`5a26e728…`) differs from it only in
+`WlSubsurface::visiblity`. It is in the overlay at the packaged path, `build-rootfs.sh` checks that the
+tarball's packaged library is `86fec110…`, and `tools/phone-debug/mir1-warning-test.sh` tests it live
+(a bind mount until the next boot, then a Lomiri restart).
+
+Live-tested the same day: the first try failed because `/run` is `noexec` (see the lessons file; the
+session ended and came back by itself), the second ran Lomiri on the patched library, and with Celeste
+on its title screen Lomiri logged no subsurface warning and 0 lines in 20 s (1200 before).
+
+In an image (2026-12-02): `a88f1c8f...`, with the live-tested library (`5a26e728…`); the build found
+the packaged library `86fec110…` in the tarball and the patched one in `ubuntu.img`. It booted clean the
+same day, with Lomiri running on the image's library and no bind mount.
 
 ## A correction to the port's notes
 

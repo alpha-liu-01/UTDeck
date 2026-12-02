@@ -1,0 +1,17 @@
+// UTDeck stage 7.3: x86-64 Linux games through Steam's own route (its FEX tool and Steam Linux Runtime's
+// container), with what this phone needs added (utdeck-linux). Installed into
+// ~/.local/share/Steam/compatibilitytools.d/utdeck-linux; chosen per game (set-default.py --app APPID
+// utdeck-linux), not as a default.
+"compatibilitytools"
+{
+  "compat_tools"
+  {
+    "utdeck-linux"
+    {
+      "install_path" "."
+      "display_name" "UTDeck Linux x86-64 (FEX)"
+      "from_oslist" "linux"
+      "to_oslist" "linux"
+    }
+  }
+}

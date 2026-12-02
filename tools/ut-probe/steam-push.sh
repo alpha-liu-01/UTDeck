@@ -15,7 +15,8 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 # The archive holds the files at their places under /home/phablet.
 P=utdeck-probe/steam S=.local/share/Steam C=$S/compatibilitytools.d/utdeck
-mkdir -p "$T/$P" "$T/$S/utdeck-lib" "$T/$C"
+CL=$S/compatibilitytools.d/utdeck-linux   # stage 7.3: x86-64 Linux games through Steam's FEX tool
+mkdir -p "$T/$P" "$T/$S/utdeck-lib" "$T/$C" "$T/$CL"
 for f in steam-run.sh steam-install.sh steam-service.sh steam-library.py steam-game.sh steam-tools.sh; do cp "$REPO_DIR/tools/ut-probe/$f" "$T/$P/"; done
 cp "$REPO_DIR/tools/ut-probe/xwin.py" "$T/utdeck-probe/"   # used by steam-service.sh
 cp "$REPO_DIR/build/steam/libSDL3.so.0" "$T/$S/utdeck-lib/"
@@ -23,7 +24,8 @@ for f in compatibilitytool.vdf toolmanifest.vdf utdeck-compat set-default.py ste
     cp "$REPO_DIR/tools/ut-probe/steam-compat/$f" "$T/$C/"
 done
 cp "$REPO_DIR/build/win/setmode.exe" "$T/$C/"   # tools/ut-probe/win/build.sh
-chmod +x "$T/$P"/*.sh "$T/$P/steam-library.py" "$T/$C/utdeck-compat" "$T/$C/set-default.py" "$T/$C/utdeck-profile.py"
+cp "$REPO_DIR"/tools/ut-probe/steam-compat-linux/* "$T/$CL/"
+chmod +x "$T/$P"/*.sh "$T/$P/steam-library.py" "$T/$C/utdeck-compat" "$T/$C/set-default.py" "$T/$C/utdeck-profile.py" "$T/$CL/utdeck-linux"
 tar -C "$T" -czf "$T/steam-push.tar.gz" utdeck-probe .local
 adb push -q "$T/steam-push.tar.gz" /home/phablet/utdeck-probe/steam-push.tar.gz > /dev/null
 # libSDL3 is removed first: a running Steam may hold the old one open.

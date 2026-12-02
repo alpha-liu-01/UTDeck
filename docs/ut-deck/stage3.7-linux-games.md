@@ -125,6 +125,11 @@ closed 3.7 with the rule the findings give:
 > Turnip), once FEX's file redirection works with a folder root filesystem; that FEX work partly
 > serves Linux ARM64 games too (the roadmap's "kept for later").
 
+Update 2026-12-02: on the OnePlus Ace 5 both reasons of this rule are going. FEX starts x86 programs
+with UTDeck's x86 system (stage 7.3), and the port's Xwayland offers the GPU through DRI3, so a GLX game
+can reach zink on Turnip once UTDeck's Mesa is built with X11 ([x11-with-the-gpu.md](x11-with-the-gpu.md)).
+The rule stays until a Linux GLX build is measured there; stage 7's build order then decides.
+
 Afterwards: Goat Simulator back on its Windows build (the copy moved back, no download, its install
 record restored, "UTDeck runtime (Proton 11)" set again; Steam: fully installed, no update). Kept on
 the phone for the later FEX work: FEX's Ubuntu 24.04 root filesystem (`utdeck-probe/fex-rootfs`,

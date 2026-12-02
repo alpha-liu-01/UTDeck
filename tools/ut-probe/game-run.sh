@@ -491,6 +491,23 @@ elif ! head -1 "$RTI" 2>/dev/null | grep -q "runtime proton" &&
      ! grep -q "server-a-switch-to-keep-a-game-off-NTSync" "$RTI" 2>/dev/null; then
     echo "ntsync: /dev/ntsync is there, but this runtime's Wine is built without it" >> $B.log
 fi
+# Touch controls' virtual pad (stage 8.1): UTDECK_TOUCH_CONTROLS=1 (a game's utdeck-env; off by default)
+# starts UTDeck's input helper with the game. It makes "UTDeck virtual pad" through uinput (an Xbox 360
+# controller to the game, or to Steam, which passes it on through its own virtual pad in a Steam Input
+# game), passes the game's rumble to the phone's motor, and ends with the game. Only for games that use
+# touch controls: for the others it would be a second controller, which a game may take as the first.
+# Not for an install script. Without a writable /dev/uinput the helper logs why and ends. Started before the
+# controllers are looked at and the game starts, and waited for (up to 2 s), so the pad is there from the
+# game's first look for controllers (some games look only once).
+IP=
+[ "${UTDECK_TOUCH_CONTROLS:-0}" = 1 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] && [ -f "$W/utdeck-input.py" ] \
+    && { python3 -I "$W/utdeck-input.py" run --parent $$ --log "$B.log" & IP=$!; }
+if [ -n "$IP" ]; then
+    i=0
+    while [ $i -lt 20 ] && ! grep -q 'N: Name="UTDeck virtual pad"' /proc/bus/input/devices && kill -0 $IP 2> /dev/null; do
+        sleep 0.1; i=$((i + 1))
+    done
+fi
 # Controllers (stage 4.4, 6.1). With Wine patch 0028 (Proton's base: 0025) a PlayStation or Nintendo
 # pad reaches games as an Xbox 360 controller through SDL, and also as its raw self where phablet can
 # open its hidraw node: controllers.reg leaves Wine's raw-node preference on. A runtime without the
@@ -950,6 +967,8 @@ steam_cores_back   # before Steam's cloud sync, which starts when this script en
 ls $B.frametimes.* > /dev/null 2>&1 && python3 $W/frametimes.py $B --short >> $B.log 2>&1
 echo "exit $rc" >> $B.log
 kill $S
+# The virtual pad goes with the game (stage 8.1), not up to a second later when the helper notices.
+[ -n "$IP" ] && kill $IP 2> /dev/null
 # End Wine's background processes too: Lomiri considers the app running until they are gone.
 [ $NATIVE = 0 ] && wineserver -k
 # fsync's shared memory (stage 6.4): Proton's wineserver keeps its waits in /dev/shm/wine-<inode of the

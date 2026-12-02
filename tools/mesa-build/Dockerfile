@@ -60,3 +60,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libvulkan-dev:arm64 \
       libglvnd-dev:arm64 libwayland-egl-backend-dev:arm64 \
  && rm -rf /var/lib/apt/lists/*
+
+# Stage 7.3: the same libraries for x86-64 (the image's own architecture), for TARGET=x86_64 in
+# build-zink.sh: Mesa for x86-64 Linux programs that run on the phone through FEX.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libwayland-dev libdrm-dev libexpat1-dev zlib1g-dev libzstd-dev libelf-dev \
+      libglvnd-dev libwayland-egl-backend-dev \
+ && rm -rf /var/lib/apt/lists/*

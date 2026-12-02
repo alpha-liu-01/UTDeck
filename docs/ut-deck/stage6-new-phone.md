@@ -65,7 +65,9 @@ driver:
   node; stage 1.3). It works on Lomiri with no CPU copies, at about half the vendor driver's frame
   rate and about 1 ms more CPU per frame;
 - X11: **no acceleration**. UTDeck's hidden Steam runs on Xvfb and draws its interface with llvmpipe
-  (CPU) at 2-5 fps.
+  (CPU) at 2-5 fps. (2026-12-02: the port's P7 gave Lomiri's Xwayland the GPU and DRI3; DRI3 turned
+  out possible without GBM, through gralloc handles built around the client's dma-buf. UTDeck's side:
+  [x11-with-the-gpu.md](x11-with-the-gpu.md).)
 
 **What cannot be done.** The upstream `msm` GPU driver cannot sit next to KGSL. One GPU has one kernel
 driver, and Lomiri's EGL, the vendor's camera and media HALs and Turnip-on-KGSL all need KGSL. Swapping

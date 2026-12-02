@@ -181,3 +181,134 @@ with several builds runs the one first in the order above.
   to swap. With BeamNG.drive (ARM64, eight processes) the three kinds pass. Not yet: Proton's base
   (patch 0029 there, not built yet); the time the first start spends making the copies was not
   measured.
+- 2026-12-01: Proton's runtime rebuilt with patch 0029 (`proton11.0-20261201.2`, the Wine part; FEX's
+  helpers in it too). Both runtimes released by the maintainer's decision as pre-releases on commit
+  1db5a54 (which holds both patches): `runtime-11.16-20261201.2` (SHA-256 `3cbd858b...098403468`) and
+  `runtime-proton11.0-20261201.2` (`1d7eeef1...dd90c8c27b`), and `runtimes.list` names both, so the next
+  click offers them. Patch 0029 has not yet run on Proton's base on a phone (Need for Speed: Most Wanted
+  is the test).
+- 2026-12-01: **patch 0029 checked on Proton's base** (Need for Speed: Most Wanted, the 2012 game, on the
+  Ace 5). The phone's Proton runtime was still `proton11.0-20261129.2`: the new `runtimes.list` pushed (the
+  maintainer's OK), and the app's Update in Settings > Wine fetched `proton11.0-20261201.2` from its GitHub
+  release, its SHA-256 checked by `get-runtime.sh` (so the alpha's update route, list to install, ran once
+  with a real release). The game on Proton's base and prefix (`pfx-proton`), at the usual spot:
+  - 28 copies made in `pfx-proton/image-cache`, 393 MB on disk, nearly all the EA app's (its own CEF,
+    `libcef.dll`, 225 MB; `EADesktop.exe`, 33 MB; its services and launchers) and Steam's
+    `steamclient64.dll` (27 MB). No mapping error, no `err:virtual` line.
+  - The copies are mapped into six processes, 408 MB of mappings in all, of which 114 MB is in memory
+    (`EADesktop.exe`: 271 MB mapped, 48 MB in memory). Without the patch each process holds its own full
+    read of these sections, so up to about 290 MB is saved here; less than BeamNG.drive's 3 GB, since the
+    EA app runs one CEF process, not seven.
+  - The game itself: a steady 40.1 fps (its limit) over 40 s, the worst frame 33.8 ms; `NFS13.exe` 970 MB
+    of its own (PSS); the phone 5.3 GB available of 11 GB, 2.2 GB in swap.
+  - Disk: each prefix keeps its own copies, so this game, run on both bases, has two sets (389 MB in `pfx`
+    from the default base's run the same evening, 393 MB in `pfx-proton`). Worth a cleanup rule later
+    (a prefix's copies go with the prefix, but nothing trims them while it stays).
+- 2026-12-01: **7.3 started.** What Steam's own route needs (read on the Ace 5): Steam's FEX tool (app
+  3127680, FEX `FEX-2607-76-g37265b1`) starts the game's Steam Linux Runtime container under FEX, with an
+  ARM64 pressure-vessel (`SteamLinuxRuntime_soldier/pressure-vessel-arm64`, shipped by Valve) and a
+  *graphics provider*: an x86 system with an x86 Mesa, `/usr/share/guestos/fex-mesa` on SteamOS, or the
+  folder `STEAM_COMPAT_GRAPHICS_PROVIDER` names. FEX uses that folder as its root filesystem outside the
+  container; inside, the container's x86 `/usr` is the root and pressure-vessel brings the graphics
+  drivers in from the provider. FEX's thunks (bridges to the phone's ARM64 libraries) are off by
+  default: on the Steam Frame the x86 Mesa runs under FEX. So what UTDeck supplies, for Steam's Linux
+  games and for the user's own x86-64 Linux programs alike, is **one x86 system with an x86-64 Mesa that
+  drives this phone's GPU**: UTDeck's Mesa (Turnip over KGSL, zink, EGL, all eight patches) built for
+  x86-64. Its Lomiri presenting patch needs no Android library in the program (the Wayland protocol and
+  dma-buf handles only), and the KGSL commands are the same on 64-bit x86 and ARM, so FEX passes both
+  through unchanged.
+  - Done on the PC: `TARGET=x86_64 tools/mesa-build/build-zink.sh` (new option; the image gained the
+    x86-64 development packages; the ARM64 build is unchanged), and `tools/fex-rootfs/build-x86-system.sh`
+    (new): FEX's Ubuntu 24.04 image (checked by its XXH3 hash), its x86-64 Mesa (26.1.6 from a PPA, for
+    desktop GPUs) replaced by UTDeck's, the other GPUs' Vulkan drivers removed (Turnip is the only one the
+    loader finds, so a failure shows instead of a software fallback); `graphics_provider.json` kept for
+    Steam's tool. 425 MB packed, 1.6 GB unpacked.
+  - Soldier's runtime on the phone cannot stand in for it: its `files/` is stored by content (folders
+    `00`, `01`...) and rebuilt by pressure-vessel from `mtree.txt.gz`; FEX called `/bin/sh` there "Invalid
+    or Unsupported elf file".
+  - Aperture Desk Job's Vulkan requirement (subgroup operations in every shader stage, stage 3.9) should be
+    met here: Turnip gives them to every Adreno 7xx (`has_getfiberid` in `a7xx_base`), and the Ace 5 has
+    an Adreno 750. To confirm with `vulkaninfo` under FEX.
+  - Next: the x86 system on the phone, then FEX alone (a shell), `vulkaninfo` through FEX on Turnip, a
+    Wayland window (`vkcube-wayland`, `es2gears_wayland`), then wiliwili built for x86-64 from the user's
+    library, then Steam's route with Desk Job.
+- 2026-12-01: **7.3: an x86-64 program draws on the Ace 5's GPU through FEX, and shows on Lomiri.** The x86
+  system pushed (425 MB, SHA-256 checked on the phone; no adb drop) and unpacked to
+  `utdeck-probe/fex-rootfs/Ubuntu_24_04`. With Steam's FEX (`FEX_ROOTFS` at that folder, started in the
+  user's systemd with `WAYLAND_DISPLAY=wayland-0`):
+  1. an x86-64 shell: runs (Ubuntu 24.04.4, glibc 2.39). Stage 3.7's failure on stone (the x86 loader
+     could not open `libc.so.6` from a folder root filesystem) does not happen here;
+  2. x86-64 `vulkaninfo`: `Turnip Adreno (TM) 750`, Mesa 26.3.1 (our x86-64 build), Vulkan 1.4; subgroup
+     operations in all six shader stages (vertex, tessellation, geometry, fragment, compute), which
+     Aperture Desk Job's Vulkan renderer requires;
+  3. x86-64 `vkcube-wayland` (Vulkan): the cube drawn and shown on Lomiri (screenshot), through the
+     android_wlegl presenting of our x86-64 Mesa;
+  4. x86-64 `es2gears_wayland` (OpenGL ES through EGL and zink): drawn and shown (screenshot).
+  The session's `LD_PRELOAD` (Ubuntu Touch's ARM64 `libtls-padding.so`) cannot load into an x86 program
+  ("cannot be preloaded ... ignored"): harmless, and UTDeck's launcher is to clear it for FEX.
+- 2026-12-01: **7.3: Aperture Desk Job through Steam's route, prepared.** Steam started it before as
+  `fex-compat-tool waitforexitandrun -- SteamLinuxRuntime_soldier/_v2-entry-point --verb=waitforexitandrun
+  -- <game>`, and it ended within 2 s (no graphics provider). Three things stand between it and the
+  screen: the graphics provider; hidden Steam's environment, which every game inherits (`SDL_VIDEODRIVER=x11`
+  and the invisible X screen `:50`, ARM64 driver paths); and the game's own SDL2, built with X11 only, no
+  Wayland driver (read from `libSDL2-2.0.so.0`). SDL2 can hand all its calls to another SDL2 build
+  (`SDL_DYNAMIC_API`, which this one supports), and soldier has SDL2 2.32.10 with Wayland. So:
+  - `steam-run.sh`: `STEAM_COMPAT_GRAPHICS_PROVIDER` at the x86 system's `graphics_provider.json`, only
+    when that folder is on the phone;
+  - a second compatibility tool, `utdeck-linux` (`tools/ut-probe/steam-compat-linux/`, pushed by
+    `steam-push.sh` into `compatibilitytools.d/utdeck-linux`): Linux to Linux, soldier required (which
+    brings Steam's FEX layer), chosen per game; its script sets `SDL_VIDEODRIVER=wayland` and
+    `SDL_DYNAMIC_API` at the container's SDL2, clears `LD_PRELOAD`, logs (account-safe names only) and
+    runs the rest of Steam's command line. Where Steam places it in the chain (before FEX's tool, or
+    inside the container) is not known yet; the log says.
+- 2026-12-01: **Desk Job's first start through `utdeck-linux`: "Failed to initialize Vulkan".** The chain ran
+  as FEX's tool, soldier's container, then `utdeck-linux` inside it (`machine x86_64`), then the game,
+  which reached Steam's API and showed its error through `zenity` (on Lomiri, so the container reaches
+  Wayland). pressure-vessel had taken the drivers from hidden Steam's ARM64 `VK_DRIVER_FILES` and
+  `__EGL_VENDOR_LIBRARY_FILENAMES`, looked for those paths inside the graphics provider, found nothing,
+  and gave the game no Vulkan driver (lessons-learned). `utdeck-linux` now runs first (no
+  `require_tool_appid`), as ARM64 code: it clears those variables and starts Steam's FEX tool with the
+  runtime's entry point itself, as Steam does. Also in the game's environment: `VK_INSTANCE_LAYERS=
+  VK_LAYER_VALVE_rpo:VK_LAYER_VALVE_fdm_injection` from Steam (Valve layers not on this phone; to watch
+  whether the Vulkan loader skips them).
+- 2026-12-01: **Desk Job's Vulkan renderer is X11-only; Vulkan itself works in the container.** After
+  `utdeck-linux` was moved first (no `require_tool_appid`), pressure-vessel took our x86-64 Turnip from
+  the provider (`/run/gfx/main/usr/lib/x86_64-linux-gnu/libvulkan_freedreno.so`), and the same chain
+  run by hand gave, inside soldier's container under FEX: `vulkaninfo` with Turnip on the Adreno 750
+  (also with Steam's two missing Valve layers requested), and soldier's SDL2 2.32.10 (through Python's
+  `ctypes`) with the Wayland driver, `SDL_Vulkan_LoadLibrary` and a Vulkan window, all without errors.
+  The game still failed: `SDL_DYNAMIC_API` did hand its SDL to soldier's (the x86 loader's trace), but
+  its renderer, `librendersystemvulkan.so`, links `libxcb` itself and creates its surface with
+  `vkCreateXcbSurfaceKHR` (no Wayland surface function in it), and our x86 Mesa offers no X11 surface
+  (built for Wayland only). So Desk Job needs X11 to present. Mesa can present to X11 without DRI3 (the
+  X11 extension for sharing GPU buffers, which Xwayland here cannot use with KGSL buffers):
+  `MESA_VK_WSI_DEBUG=sw` copies each frame through the CPU, by shared memory (MIT-SHM). Lomiri's
+  Xwayland runs as `:0` (rootless, `-shm`, started on demand, `-terminate`).
+  Also found: the x86 system's `ld.so.cache` does not list `libgallium-26.3.1.so` (copied in after the
+  image was made), so pressure-vessel cannot follow `libEGL_mesa.so.0`'s needs ("Could not find
+  libgallium-26.3.1.so ... ignoring"): OpenGL games would get no EGL driver. `build-x86-system.sh` must
+  rebuild the cache.
+- 2026-12-02: **Desk Job waits for the port's P7 (X11 with the GPU), the maintainer's choice**, instead of
+  UTDeck's CPU path (our Mesa with X11 and `MESA_VK_WSI_DEBUG=sw`, a few copies per frame). Read for it:
+  Lomiri's Xwayland `:0` offers MIT-SHM, Present and GLX but no DRI3, and Mesa uses MIT-SHM for its CPU
+  path only with DRI3, so today each frame would cross the X socket. What the port needs to know is in
+  [stage6-port-items-for-giuliac-ut.md](stage6-port-items-for-giuliac-ut.md), P7's update of 2026-12-02
+  (who needs X11, DRI3 and the buffer import through libhybris, starting Xwayland for a game, the test
+  clients UTDeck can build). Left on the Ace 5 meanwhile: the x86 system, `steam-run.sh` with the
+  graphics provider, `utdeck-linux` with Desk Job mapped to it (it shows Vulkan's error until X11
+  works), and the scratch folders `/tmp/pvtest` and `utdeck-probe/pvdbg` (traces, safe to remove).
+- 2026-12-02: **The port's P7 is done: Lomiri's Xwayland draws on the GPU and offers DRI3** (giuliac-ut
+  `c761e81`, image `612d5204...`, read on the Ace 5 the same day: the image's Xwayland on `:0` without
+  `-shm`). It takes Turnip's buffers from `/dev/dma_heap/system` with no copy, and a fullscreen window
+  may even reach Lomiri with none at all (a flip, expected from the code, not measured). What UTDeck
+  needs for Desk Job, OpenGL (GLX) games and possibly Steam's own interface is in
+  [x11-with-the-gpu.md](x11-with-the-gpu.md): Mesa built with X11 for both CPUs, a patch so its X11
+  swapchain waits for each frame (on Xwayland Mesa 26.3 never does, and KGSL gives no implicit sync),
+  `DISPLAY=:0` in `utdeck-linux`, and the `ld.so.cache` fix. The rest waits until after the alpha
+  release and stage 8.2, unless the maintainer decides otherwise.
+- 2026-12-02: **Mesa patch 0009, the wait for each frame on X11, done** (the maintainer asked for it
+  first). On KGSL, Mesa's X11 swapchain now waits for each frame's fence on its own present thread
+  before handing the frame to Xwayland, in every present mode; `UTDECK_X11_WAIT_FOR_FRAMES=0` turns it
+  off for measuring. Checked on the PC: the set applies, Turnip with X11 compiles with it (a throwaway
+  build), and the shipped ARM64 build still builds. It has no effect until Mesa is built with X11
+  ([x11-with-the-gpu.md](x11-with-the-gpu.md), step 1).
