@@ -61,13 +61,25 @@ QString OneLine(const QString& value)
   return v.trimmed();
 }
 
-// The likely game first: not "unlikely" by name, then the largest.
+// Which build runs first when a folder has several (stage 7, the maintainer's order): a native Linux ARM64
+// program, then a Windows ARM64 one, then Windows x86-64, then 32-bit x86.
+int KindRank(const QVariantMap& exe)
+{
+  const QString machine = exe.value(QStringLiteral("cpu")).toString();
+  if (exe.value(QStringLiteral("linux")).toBool())
+    return 0;
+  return machine == QLatin1String("ARM64") ? 1 : machine == QLatin1String("x86-64") ? 2 : 3;
+}
+
+// The likely game first: not "unlikely" by name, then by the build order above, then the largest.
 void SortLikely(QVariantList& list)
 {
   std::stable_sort(list.begin(), list.end(), [](const QVariant& a, const QVariant& b) {
     const QVariantMap x = a.toMap(), y = b.toMap();
     if (x.value(QStringLiteral("unlikely")).toBool() != y.value(QStringLiteral("unlikely")).toBool())
       return !x.value(QStringLiteral("unlikely")).toBool();
+    if (KindRank(x) != KindRank(y))
+      return KindRank(x) < KindRank(y);
     return x.value(QStringLiteral("kb")).toLongLong() > y.value(QStringLiteral("kb")).toLongLong();
   });
 }
@@ -86,23 +98,31 @@ OwnGames::OwnGames(QObject* parent) : QObject(parent)
       emit checkedChanged();
       return;
     }
-    // gamecheck.py --programs: "  x86-64   64-bit    56088 KB  game.exe" under "Windows files:".
+    // gamecheck.py --programs: "  x86-64   64-bit    56088 KB  game.exe" under "Windows files:", and
+    // (stage 7.2) "  ARM64    64-bit     7889 KB  bin/wiliwili" under "Linux programs:". Of the Linux
+    // ones only ARM64 programs run so far (x86-64 Linux programs come with stage 7.3).
     static const QRegularExpression file_line(QStringLiteral("^  (\\S+)\\s+(\\d+)-bit\\s+(\\d+) KB  (.+)$"));
     QString section;
     for (const QString& line : QString::fromUtf8(m_check.readAllStandardOutput()).split(QLatin1Char('\n')))
     {
       if (line.startsWith(QLatin1String("Windows files:")))
         section = QStringLiteral("files");
+      else if (line.startsWith(QLatin1String("Linux programs:")))
+        section = QStringLiteral("linux");
       else if (!line.startsWith(QLatin1String("  ")))
         section.clear();
-      else if (section == QLatin1String("files"))
+      else if (section == QLatin1String("files") || section == QLatin1String("linux"))
       {
         const QRegularExpressionMatch m = file_line.match(line);
-        if (!m.hasMatch() || !m.captured(4).endsWith(QLatin1String(".exe"), Qt::CaseInsensitive))
+        const bool linux_program = section == QLatin1String("linux");
+        if (!m.hasMatch() || (linux_program ? m.captured(1) != QLatin1String("ARM64")
+                                             : !m.captured(4).endsWith(QLatin1String(".exe"), Qt::CaseInsensitive)))
           continue;
         QVariantMap exe;
         exe[QStringLiteral("path")] = m.captured(4);
-        exe[QStringLiteral("machine")] = m.captured(1);
+        exe[QStringLiteral("cpu")] = m.captured(1);
+        exe[QStringLiteral("linux")] = linux_program;
+        exe[QStringLiteral("machine")] = linux_program ? tr("Linux %1").arg(m.captured(1)) : m.captured(1);
         exe[QStringLiteral("bits")] = m.captured(2).toInt();
         exe[QStringLiteral("kb")] = m.captured(3).toLongLong();
         exe[QStringLiteral("unlikely")] = kUnlikely.match(QFileInfo(m.captured(4)).fileName()).hasMatch();
@@ -111,7 +131,7 @@ OwnGames::OwnGames(QObject* parent) : QObject(parent)
     }
     SortLikely(m_executables);
     if (m_executables.isEmpty())
-      m_error = tr("No Windows program (.exe) in this folder.");
+      m_error = tr("No program in this folder: a Windows program (.exe) or a Linux ARM64 program.");
     emit checkedChanged();
   });
 }

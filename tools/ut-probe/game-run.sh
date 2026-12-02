@@ -1,5 +1,6 @@
 #!/bin/sh
-# UTDeck stage 3.2: start a Windows game on our runtime, with measurements.
+# UTDeck stage 3.2: start a Windows game on our runtime, with measurements (stage 7.2: or a native Linux
+# ARM64 program, without Wine).
 #
 #   game-run.sh LABEL GAME_DIR EXE [ARGS...]      (EXE relative to GAME_DIR, or a full path)
 #
@@ -20,6 +21,18 @@ W=/home/phablet/utdeck-probe/wine
 export WINEPREFIX=${WINEPREFIX:-$W/prefix-games}
 . $W/env.sh
 export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
+# A native Linux program (stage 7.2): EXE is an ELF file, not a Windows one. It runs as it is, without Wine:
+# no prefix, DXVK, NTSync or Wine registry; env.sh's graphics settings stay (UTDeck's Mesa as the EGL
+# driver: zink on Turnip; the phone's own EGL driver, libhybris, crashes such a program at start, see
+# docs/ut-deck/wiliwili-ubuntu-touch.md), and so do the overlay, the frame rate limit, the sampler, the
+# boost, keep-awake and the pause (by the program's own processes). Only ARM64 programs for now; x86-64
+# Linux programs need FEX as a Linux program (stage 7.3).
+case "$EXE" in /*) PROG=$EXE ;; *) PROG=$DIR/$EXE ;; esac
+NATIVE=0 MACH=
+case "$(od -An -tx1 -N20 "$PROG" 2>/dev/null | tr -d ' \n')" in
+7f454c46*) NATIVE=1 MACH=$(od -An -tx1 -j18 -N2 "$PROG" | tr -d ' \n') ;;
+esac
+export UTDECK_NATIVE=$NATIVE
 # DXVK for Direct3D 8-11 (its builds are in the prefix, prefix-dlls.sh); VKD3D-Proton for 12.
 # mscoree (.NET's loader) stays on: many games import it without running .NET (Goat Simulator,
 # UE3), and with it off such a game cannot load at all (c0000135). Games that run .NET code also
@@ -147,25 +160,37 @@ export UTDECK_FRAMETIMES=$B.frametimes
 # Wine (patch 0015) writes the window's keyboard focus here, 1 or 0: "in front or not" for the
 # pause helper (stage 3.6).
 export UTDECK_FOCUS_FILE=$B.focus
-if [ ! -d "$WINEPREFIX/drive_c" ]; then
+if [ $NATIVE = 0 ] && [ ! -d "$WINEPREFIX/drive_c" ]; then
     wineboot -i > /dev/null 2>&1; wineserver -w; $W/prefix-dlls.sh > /dev/null
 fi
-{ printf 'game: %s, in %s: %s %s\n' "$LABEL" "$DIR" "$EXE" "$*"; echo "runtime: $(command -v wine), prefix $WINEPREFIX";
-  echo "overrides: $WINEDLLOVERRIDES"; echo "extra: ${GAME_ENV:-}"; echo "defaults:$DEFAULTS";
+{ printf 'game: %s, in %s: %s %s\n' "$LABEL" "$DIR" "$EXE" "$*"
+  if [ $NATIVE = 1 ]; then
+      case "$MACH" in b700) echo "native: a Linux ARM64 program, run as it is (no Wine), on UTDeck's Mesa (zink, Turnip)" ;;
+      3e00) echo "native: a Linux x86-64 program: not yet (it needs FEX as a Linux program, stage 7.3)" ;;
+      *) echo "native: a Linux program for another CPU (ELF machine $MACH): not run" ;; esac
+  else
+      echo "runtime: $(command -v wine), prefix $WINEPREFIX"; echo "overrides: $WINEDLLOVERRIDES"
+  fi
+  echo "extra: ${GAME_ENV:-}"; echo "defaults:$DEFAULTS";
   [ -n "$GAMEDEF" ] && echo "recommended for this game:$GAMEDEF"
   [ -n "$USERSET" ] && echo "user settings:$USERSET"
   echo "app: ${UTDECK_APP_ID:-none (UTDeck not running)}"
-  case "$HODLL" in   # env.sh's default (stage 6.5) or the game's own choice
+  [ $NATIVE = 1 ] || case "$HODLL" in   # env.sh's default (stage 6.5) or the game's own choice
   *fex*) echo "32-bit code: FEX ($HODLL)" ;;
   *box64*) echo "32-bit code: Box64 ($HODLL, this game's settings)" ;;
   *) echo "32-bit code: $HODLL" ;;
   esac; } > $B.log
+if [ $NATIVE = 1 ] && [ "$MACH" != b700 ]; then
+    echo "exit 126" >> $B.log; exit 126
+fi
 # DXVK (stage 6.3): the version chosen now, by prefix-dlls.sh (3.2 where the GPU is an Adreno 7xx or
 # later, 2.7.1 otherwise; UTDECK_DXVK=2 or 3 in a game's utdeck-env), put into the prefix only if it has
 # another one (a few files copied, no prefix update): an existing prefix moves to 3.2 at its next start,
 # and a game switched back to 2.7.1 gets it at once.
-$W/prefix-dlls.sh --dxvk-if-changed >> $B.log 2>&1 || echo "dxvk: could not be put into the prefix" >> $B.log
-echo "dxvk: $($W/prefix-dlls.sh --choice 2>/dev/null)" >> $B.log
+if [ $NATIVE = 0 ]; then
+    $W/prefix-dlls.sh --dxvk-if-changed >> $B.log 2>&1 || echo "dxvk: could not be put into the prefix" >> $B.log
+    echo "dxvk: $($W/prefix-dlls.sh --choice 2>/dev/null)" >> $B.log
+fi
 # The performance overlay (stage 5.1) and the frame rate limit (stage 5.2), both MangoHud's, from the
 # game's settings or the user's (user.env):
 #   UTDECK_OVERLAY = off, fps, frametime or full; UTDECK_OVERLAY_POSITION = top-left, top-center or
@@ -455,7 +480,9 @@ fi
 # ("ntsync: up and running.", "fsync: up and running." or "wineserver: using server-side
 # synchronization."); the line here says why.
 RTI="$(dirname "$(command -v wine)")/../BUILD-INFO"
-if [ "${UTDECK_NTSYNC:-1}" = 0 ]; then
+if [ $NATIVE = 1 ]; then
+    :
+elif [ "${UTDECK_NTSYNC:-1}" = 0 ]; then
     export PROTON_NO_NTSYNC=1
     echo "ntsync: off for this game (UTDECK_NTSYNC=0)" >> $B.log
 elif [ ! -e /dev/ntsync ]; then
@@ -478,7 +505,7 @@ CR=$W/controllers.reg
 grep -q "winebus-PlayStation-and-Nintendo-pads" "$(dirname "$(command -v wine)")/../BUILD-INFO" 2>/dev/null \
     || CR=$W/controllers-hidraw-off.reg
 [ "${UTDECK_PAD_NATIVE:-1}" = 0 ] && CR=$W/controllers-hidraw-off.reg
-if [ -f "$CR" ]; then
+if [ $NATIVE = 0 ] && [ -f "$CR" ]; then
     sum=$(sha256sum "$CR" | cut -c1-16)
     if [ "$(cat "$WINEPREFIX/utdeck-controllers-reg" 2>/dev/null)" != "$sum" ]; then
         wine regedit /S "$(winepath -w "$CR" 2>/dev/null)" > /dev/null 2>&1 && wineserver -w &&
@@ -562,7 +589,7 @@ if [ -n "${UTDECK_IN_SCOPE:-}" ]; then
     case "$c" in */"$UTDECK_IN_SCOPE".scope) [ -r "/sys/fs/cgroup$c/cgroup.procs" ] && SCG=/sys/fs/cgroup$c ;; esac
 fi
 echo "# sampler: clusters ${CL:-none}, $(echo $ZC | wc -w) CPU zones, $(echo $ZG | wc -w) GPU zones, skin ${ZS:-none}, board ${ZQ:-none}, $(echo $ZH | wc -w) surface zones, battery current scale $BS, charger input ${USB:-none}, game memory from ${SCG:+the scope}${SCG:-ps}" > $B.sensors
-awk -v CL="$CL" -v ZC="$ZC" -v ZG="$ZG" -v ZS="$ZS" -v ZQ="$ZQ" -v ZH="$ZH" -v BS="$BS" -v K=$K -v CF=$CF -v BAT=$BAT -v USB="$USB" -v SCG="$SCG" '
+awk -v CL="$CL" -v ZC="$ZC" -v ZG="$ZG" -v ZS="$ZS" -v ZQ="$ZQ" -v ZH="$ZH" -v BS="$BS" -v K=$K -v CF=$CF -v BAT=$BAT -v USB="$USB" -v SCG="$SCG" -v NP="$([ $NATIVE = 1 ] && echo "$PROG")" '
 function rd(f,   l, r) { if (f == "") return ""; r = (getline l < f); close(f); return r > 0 ? l : "" }
 function num(f,   v) { v = rd(f); gsub(/[^0-9-]/, "", v); return v }
 function scaled(f, d,   v) { v = num(f); return v == "" ? "?" : int(v / d) }
@@ -595,7 +622,8 @@ function rss(   c, l, a, s, f, p, st, n, v) {
     if (SCG == "") {
         c = "ps -eo rss,args"
         while ((c | getline l) > 0) {
-            if (tolower(l) !~ /[.]exe/ || tolower(l) ~ /services|winedevice|plugplay|svchost|explorer|rpcss|tabtip|conhost/) continue
+            if (NP != "") { if (index(l, NP) == 0) continue }   # a native program (stage 7.2): by its path
+            else if (tolower(l) !~ /[.]exe/ || tolower(l) ~ /services|winedevice|plugplay|svchost|explorer|rpcss|tabtip|conhost/) continue
             split(l, a, " "); s += a[1]
         }
         close(c); return int(s / 1024)
@@ -672,7 +700,15 @@ BEGIN {
 }' >> $B.sensors 2>/dev/null &
 S=$!
 cd "$DIR"
-WINEDEBUG=${WINEDEBUG_GAME:--all} wine "$EXE" "$@" >> $B.log 2>&1 &
+if [ $NATIVE = 1 ]; then
+    # Nothing writes the focus file for a native program (that is Wine's patch 0015): it counts as in
+    # front while it runs, so that the app's starting page, its library and keep-awake see a game in
+    # front (without it, every native run ended with "The game stopped right after starting", stage 7.2).
+    echo 1 > "$UTDECK_FOCUS_FILE"
+    "$PROG" "$@" >> $B.log 2>&1 &
+else
+    WINEDEBUG=${WINEDEBUG_GAME:--all} wine "$EXE" "$@" >> $B.log 2>&1 &
+fi
 G=$!
 # For UTDeck's app (stage 4.1): which game runs, this script's pid and its focus file, in
 # $XDG_RUNTIME_DIR/utdeck/game. The app hides its library window while the game's window is in
@@ -893,11 +929,11 @@ prefix_program() {
     done
 }
 followed=
-if [ -f "$UTDECK_FOCUS_FILE.closed" ]; then
+if [ $NATIVE = 0 ] && [ -f "$UTDECK_FOCUS_FILE.closed" ]; then
     echo "the first process ended ($rc) after the game was closed from outside: the rest of its prefix is ended" >> $B.log
     wineserver -k 2>/dev/null
 fi
-while next=$(prefix_program); [ -n "$next" ]; do
+while [ $NATIVE = 0 ] && next=$(prefix_program) && [ -n "$next" ]; do
     [ -z "$followed" ] && echo "the first process ended ($rc), followed on: ${next#* } (pid ${next%% *})" >> $B.log
     followed=1
     sleep 2
@@ -915,15 +951,15 @@ ls $B.frametimes.* > /dev/null 2>&1 && python3 $W/frametimes.py $B --short >> $B
 echo "exit $rc" >> $B.log
 kill $S
 # End Wine's background processes too: Lomiri considers the app running until they are gone.
-wineserver -k
+[ $NATIVE = 0 ] && wineserver -k
 # fsync's shared memory (stage 6.4): Proton's wineserver keeps its waits in /dev/shm/wine-<inode of the
 # prefix, hex>-fsync and removes it when it exits normally; after the kill above it may not get to. Once
 # this prefix's server is gone (at most 10 s), a file left behind is removed. Hangover's Wine has no fsync.
-if [ "${WINEFSYNC:-0}" = 1 ] && timeout 10 wineserver -w 2> /dev/null; then
+if [ $NATIVE = 0 ] && [ "${WINEFSYNC:-0}" = 1 ] && timeout 10 wineserver -w 2> /dev/null; then
     ino=$(stat -c %i "$WINEPREFIX" 2> /dev/null) && rm -f "/dev/shm/wine-$(printf %x "$ino")-fsync"
 fi
 # The run's own small files (stage 6.8): the focus file, its .closed note and the overlay's settings were
 # only needed while the game ran; the log, sensors, frames and frame times stay.
 rm -f "$UTDECK_FOCUS_FILE" "$UTDECK_FOCUS_FILE.closed" "$B.overlay.conf"
-timeout 10 wineserver -w 2> /dev/null; clean_fex_stats
+[ $NATIVE = 0 ] && timeout 10 wineserver -w 2> /dev/null; clean_fex_stats
 exit $rc

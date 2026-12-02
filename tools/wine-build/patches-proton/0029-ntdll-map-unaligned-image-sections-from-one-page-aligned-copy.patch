@@ -1,0 +1,182 @@
+From: UTDeck
+Subject: [PATCH] ntdll: map an image's unaligned sections from one page-aligned copy, shared by its processes
+
+The Proton base's copy of tools/wine-build/patches/0033 (the same code). Stage 7 (2026-12-01, BeamNG.drive
+on the OnePlus Ace 5): Windows images are mostly linked with
+FileAlignment 0x200, so their sections start at file positions that are not page-aligned. mmap() refuses
+those, and map_file_into_view() reads each section into the process's own anonymous memory instead: every
+process holds a private copy of every such image, where Windows shares one. BeamNG.drive's game process
+and its seven Chromium (CEF) helpers each held a 217 MB copy of libcef.dll's code and 34 MB of its data,
+about 2 GB in all, with 1.3 GB left available on a phone with 11 GB.
+
+An image of at least 1 MB now gets one copy in the prefix (image-cache/<dev>-<inode>-<size>-<mtime>.img)
+with each section's file data at its virtual address, so that every section is page-aligned there. The
+sections that cannot be mapped from the image file itself are mapped from that copy, private and
+copy-on-write: the processes share its pages until one writes to a page, and the kernel can drop them and
+read them again under memory pressure rather than swap them out. The copy is made once, written beside
+its place and renamed into it when complete; an older copy of the same file (same device and inode) is
+removed then. Any failure leaves the image to read(), as before. WINE_UTDECK_IMAGE_CACHE=0 turns it off.
+---
+--- a/dlls/ntdll/unix/virtual.c	2026-12-01 20:24:59.242490642 -0500
++++ b/dlls/ntdll/unix/virtual.c	2026-12-01 20:25:24.188062971 -0500
+@@ -59,6 +59,7 @@
+ # include <libprocstat.h>
+ #endif
+ #include <unistd.h>
++#include <dirent.h>
+ #include <dlfcn.h>
+ #ifdef HAVE_VALGRIND_VALGRIND_H
+ # include <valgrind/valgrind.h>
+@@ -2421,6 +2422,113 @@
+ 
+ 
+ /***********************************************************************
++ *           get_aligned_image_fd
++ *
++ * UTDeck: Windows images are mostly linked with FileAlignment 0x200, so their sections start at file
++ * positions that are not page-aligned; mmap() refuses those, and map_file_into_view() then reads each
++ * section into the process's own anonymous memory. Every process holds its own copy of every such
++ * image, where Windows shares one: BeamNG.drive's eight processes each held a 217 MB copy of the code
++ * of Chromium's libcef.dll (about 2 GB in all on a phone with 11 GB). Here an image of at least 1 MB
++ * gets one copy in the prefix, image-cache/<dev>-<inode>-<size>-<mtime>.img, with each section's file
++ * data at its virtual address, so every section is page-aligned there; the sections are then mapped
++ * from that copy, private and copy-on-write: all processes share its pages until one writes to a page,
++ * and the kernel can drop and read them again under memory pressure instead of swapping them out.
++ * Made once (renamed into place when complete, so a process never maps half a copy); an older copy of
++ * the same file (same device and inode, another size or time) is removed then. A failure of any kind
++ * leaves the image to the usual read(). WINE_UTDECK_IMAGE_CACHE=0 turns it off.
++ */
++static int get_aligned_image_fd( int fd, const struct stat *st, const IMAGE_SECTION_HEADER *sec,
++                                 unsigned int nb_sec, SIZE_T align_mask, SIZE_T total_size )
++{
++    static const SIZE_T sector_align = 0x1ff;
++    static int enabled = -1;
++    char *dir, *path, *tmp, *buf;
++    char name[96], prefix[48];
++    size_t len;
++    unsigned int i;
++    int out;
++    DIR *d;
++    struct dirent *de;
++
++    if (enabled < 0)
++    {
++        const char *env = getenv( "WINE_UTDECK_IMAGE_CACHE" );
++        enabled = !(env && !strcmp( env, "0" ));
++    }
++    if (!enabled || !config_dir || st->st_size < (1 << 20)) return -1;
++
++    snprintf( prefix, sizeof(prefix), "%llx-%llx-", (unsigned long long)st->st_dev, (unsigned long long)st->st_ino );
++    snprintf( name, sizeof(name), "%s%llx-%llx.%lx.img", prefix, (unsigned long long)st->st_size,
++              (unsigned long long)st->st_mtim.tv_sec, (long)st->st_mtim.tv_nsec );
++    len = strlen( config_dir ) + sizeof("/image-cache/") + strlen( name ) + 32;
++    if (!(path = malloc( 3 * len ))) return -1;
++    dir = path + len;
++    tmp = dir + len;
++    snprintf( dir, len, "%s/image-cache", config_dir );
++    snprintf( path, len, "%s/%s", dir, name );
++    if ((out = open( path, O_RDONLY | O_CLOEXEC )) != -1)
++    {
++        free( path );
++        return out;
++    }
++
++    mkdir( dir, 0700 );
++    snprintf( tmp, len, "%s/.%s.%d", dir, name, (int)getpid() );
++    if ((out = open( tmp, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600 )) == -1 || !(buf = malloc( 1 << 20 )))
++    {
++        if (out != -1) { close( out ); unlink( tmp ); }
++        free( path );
++        return -1;
++    }
++    /* each section's file data, as map_image_into_view() takes it, at its virtual address */
++    for (i = 0; i < nb_sec; i++)
++    {
++        SIZE_T map_size, file_start, file_size, done;
++
++        if (!sec[i].PointerToRawData || !sec[i].SizeOfRawData) continue;
++        if ((sec[i].Characteristics & IMAGE_SCN_MEM_SHARED) && (sec[i].Characteristics & IMAGE_SCN_MEM_WRITE)) continue;
++        map_size = ROUND_SIZE( 0, sec[i].Misc.VirtualSize ? sec[i].Misc.VirtualSize : sec[i].SizeOfRawData, align_mask );
++        file_start = sec[i].PointerToRawData & ~sector_align;
++        file_size = ROUND_SIZE( sec[i].PointerToRawData, sec[i].SizeOfRawData, sector_align );
++        if (file_size > map_size) file_size = map_size;
++        if (sec[i].VirtualAddress + file_size > total_size) goto failed;
++        for (done = 0; done < file_size;)
++        {
++            ssize_t n = pread( fd, buf, min( file_size - done, 1 << 20 ), file_start + done );
++            if (n < 0) goto failed;
++            if (!n) break;  /* a truncated file: the rest stays zero, as with read() */
++            if (pwrite( out, buf, n, sec[i].VirtualAddress + done ) != n) goto failed;
++            done += n;
++        }
++    }
++    if (ftruncate( out, total_size ) || rename( tmp, path )) goto failed;
++    free( buf );
++
++    /* older copies of this file go */
++    if ((d = opendir( dir )))
++    {
++        while ((de = readdir( d )))
++        {
++            if (strncmp( de->d_name, prefix, strlen( prefix ) ) || !strcmp( de->d_name, name )) continue;
++            snprintf( tmp, len, "%s/%s", dir, de->d_name );
++            unlink( tmp );
++        }
++        closedir( d );
++    }
++    TRACE_(module)( "made the page-aligned copy %s\n", debugstr_a(path) );
++    free( path );
++    return out;
++
++failed:
++    close( out );
++    unlink( tmp );
++    free( buf );
++    free( path );
++    return -1;
++}
++
++
++/***********************************************************************
+  *           get_committed_size
+  *
+  * Get the size of the committed range with equal masked vprot bytes starting at base.
+@@ -3049,6 +3157,7 @@
+     SIZE_T header_size, header_map_size, total_size = view->size;
+     SIZE_T align_mask = max( image_info->alignment - 1, page_mask );
+     INT_PTR delta;
++    int aligned_fd = -2;  /* UTDeck: get_aligned_image_fd(), made at the first unaligned section */
+ 
+     TRACE_(module)( "mapping PE file %s at %p-%p\n", debugstr_us(nt_name), ptr, ptr + total_size );
+ 
+@@ -3175,8 +3284,20 @@
+         end = file_start + file_size;
+         if (sec[i].PointerToRawData >= st.st_size ||
+             end > ((st.st_size + sector_align) & ~sector_align) ||
+-            end < file_start ||
+-            map_file_into_view( view, fd, sec[i].VirtualAddress, file_size, file_start,
++            end < file_start)
++        {
++            ERR_(module)( "Could not map %s section %.8s, file probably truncated\n",
++                          debugstr_us(nt_name), sec[i].Name );
++            goto done;
++        }
++        /* UTDeck: a section at an unaligned file position, from the image's page-aligned copy */
++        if ((file_start & host_page_mask) && !removable && aligned_fd == -2)
++            aligned_fd = get_aligned_image_fd( fd, &st, sec, nt->FileHeader.NumberOfSections, align_mask, total_size );
++        if ((file_start & host_page_mask) && aligned_fd >= 0 &&
++            map_file_into_view( view, aligned_fd, sec[i].VirtualAddress, file_size, sec[i].VirtualAddress,
++                                VPROT_COMMITTED | VPROT_READ | VPROT_WRITECOPY, FALSE ) == STATUS_SUCCESS)
++            continue;  /* the rest of its last page is already zero in the copy */
++        if (map_file_into_view( view, fd, sec[i].VirtualAddress, file_size, file_start,
+                                 VPROT_COMMITTED | VPROT_READ | VPROT_WRITECOPY,
+                                 removable ) != STATUS_SUCCESS)
+         {
+@@ -3268,6 +3389,7 @@
+     status = STATUS_SUCCESS;
+ 
+ done:
++    if (aligned_fd >= 0) close( aligned_fd );
+     free( sections );
+     return status;
+ }

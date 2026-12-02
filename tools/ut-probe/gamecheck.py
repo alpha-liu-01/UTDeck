@@ -2,7 +2,7 @@
 """UTDeck stage 3.2b: check a game folder before its first start. Reads only.
 
     python3 -I gamecheck.py GAME_DIR              the full check (our own tests)
-    python3 -I gamecheck.py --programs GAME_DIR   the Windows files and imports only (the app)
+    python3 -I gamecheck.py --programs GAME_DIR   the Windows files, Linux programs and imports only (the app)
 
 Prints:
 - every Windows executable and DLL with its machine (x86, x86-64, ARM64) and bitness;
@@ -66,6 +66,33 @@ def pe_info(d):
     return MACHINES.get(mach, hex(mach)), "64-bit" if magic == 0x20b else "32-bit", names, d, dirs
 
 
+ELF_MACHINES = {183: "ARM64", 62: "x86-64", 3: "x86", 40: "ARM"}
+
+
+def elf_program(path):
+    """(machine, bits) of a Linux program (stage 7.2): an ELF executable, or a position-independent one
+    with a program interpreter (PT_INTERP); a shared library has none and is left out. Reads only the
+    file's header and program headers. None for anything else."""
+    try:
+        with open(path, "rb") as f:
+            h = f.read(64)
+            if len(h) < 64 or h[:4] != b"\x7fELF" or h[4] != 2 or h[5] != 1:   # 64-bit, little-endian
+                return None
+            etype, mach = struct.unpack_from("<HH", h, 16)
+            phoff, = struct.unpack_from("<Q", h, 32)
+            phentsize, phnum = struct.unpack_from("<HH", h, 54)
+            if etype not in (2, 3):
+                return None
+            if etype == 3:
+                f.seek(phoff)
+                ph = f.read(phentsize * min(phnum, 64))
+                if not any(struct.unpack_from("<I", ph, i * phentsize)[0] == 3 for i in range(len(ph) // phentsize)):
+                    return None
+    except (OSError, struct.error):
+        return None
+    return ELF_MACHINES.get(mach, str(mach)), "64-bit"
+
+
 def signed_by_valve(d, dirs):
     """True if the PE's certificate table names Valve (a plain byte search of the signer blob)."""
     cert_off, cert_size = struct.unpack_from("<II", d, dirs + 4 * 8)
@@ -92,7 +119,7 @@ args = sys.argv[1:]
 programs_only = "--programs" in args
 args = [a for a in args if a != "--programs"]
 root = args[0]
-pes, hits = [], []
+pes, hits, elfs = [], [], []
 for dirpath, _, files in os.walk(root):
     for name in sorted(files):
         path = os.path.join(dirpath, name)
@@ -102,6 +129,11 @@ for dirpath, _, files in os.walk(root):
             info = pe_info(d)
             if info:
                 pes.append((rel, info))
+        elif "." not in name or name.endswith((".x64", ".x86_64", ".arm64", ".aarch64", ".bin")):
+            # Linux programs have no fixed extension; libraries (.so) and data files are not looked at
+            e = elf_program(path)
+            if e and not os.path.islink(path):
+                elfs.append((rel, e, os.path.getsize(path)))
         if programs_only:
             continue
         try:
@@ -114,6 +146,9 @@ for dirpath, _, files in os.walk(root):
 print("Windows files:")
 for rel, (mach, bits, _, d, _) in pes:
     print(f"  {mach:8s} {bits}  {len(d) // 1024:7d} KB  {rel}")
+print("Linux programs:")
+for rel, (mach, bits), size in elfs:
+    print(f"  {mach:8s} {bits}  {size // 1024:7d} KB  {rel}")
 print("Imports of the .exe files:")
 for rel, (_, _, names, _, _) in pes:
     if rel.lower().endswith(".exe"):

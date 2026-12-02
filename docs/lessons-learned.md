@@ -2428,3 +2428,24 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   0.3.73 (both forms looked for, a black window skipped, 3 s between two dialogs). Lesson: a flow that
   hands the user a third party's screens is tested with the longest chain that third party has (install,
   agreement, and both drawing forms), and its end condition must not destroy what may come next.
+- **`$ORIGIN` lost in a CMake link flag (stage 7.2, 2026-12-01).** wiliwili's native build put
+  `-Wl,-rpath,$ORIGIN/../lib` in `CMAKE_EXE_LINKER_FLAGS`; CMake wrote `$$ORIGIN` into the Ninja file,
+  and Ninja runs the link through a shell, which expanded `$ORIGIN` to nothing: the program looked for
+  its bundled libraries in `/../lib` and did not start on the phone ("libmpv.so.2: cannot open"). Fixed
+  by setting the path after the link with `patchelf`, as the bundled libraries' was already. Lesson: a
+  search path with `$ORIGIN` is read back from the built file (`readelf -d`) before the program leaves
+  the PC.
+- **The phone dropped off adb after large pushes (stage 7, 2026-12-01, open).** Twice in one evening,
+  right after pushing 100 MB and then 68 MB, `adb devices` listed nothing until the cable was replugged;
+  both pushes had completed (checked afterwards). Not seen with the many small pushes before. To watch:
+  if it recurs, push large folders in smaller parts or as one archive, and look at the phone's USB
+  gadget log at the moment it happens.
+- **Every native run "stopped right after starting" (stage 7.2, 2026-12-01).** wiliwili's native build ran
+  for minutes from UTDeck's library and quit normally, and the starting page still said "The game stopped
+  right after starting". The page counts a start as good only once the game was seen in front, and "in
+  front" is read from the focus file that Wine's window driver writes (patch 0015); a native program has
+  no Wine, so the file never said "1". The run's own log was fine, so the check of the log alone missed
+  it; the maintainer saw the page. Fixed in `game-run.sh`: for a native program it writes "1" itself at
+  the start. Lesson: a new kind of program is followed through every consumer of the old kind's signals
+  (the focus file feeds the starting page, the library's hiding, keep-awake and the pause), not only
+  through the script that starts it.

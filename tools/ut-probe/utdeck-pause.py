@@ -5,7 +5,8 @@ pauses its own apps.
     utdeck-pause.py PID [LOG]
 
 Until PID ends, once a second: when Lomiri's lock screen is up (com.lomiri.LomiriGreeter.IsActive)
-or the screen is off, every process of this prefix (WINEPREFIX) that runs a Windows program gets
+or the screen is off, every process of this prefix (WINEPREFIX) that runs a Windows program (a native
+Linux program, UTDECK_NATIVE=1: PID and the processes it started) gets
 SIGSTOP, and SIGCONT when the phone is unlocked again. Lomiri does this for its own apps, but a game
 started by hidden Steam is not one of them, so it ran on at full speed behind the lock screen
 (stage 3.6: Ys IX at 3 cores and the whole GPU, Celceta at 30 fps, music playing). Freezing was
@@ -59,6 +60,26 @@ def locked():
     if "false" in out:
         return False
     return None
+
+
+def native_processes(root):
+    """A native Linux program (stage 7.2, UTDECK_NATIVE=1): its process and every process it started."""
+    parent = {}
+    for p in os.listdir("/proc"):
+        if not p.isdigit():
+            continue
+        try:
+            with open(f"/proc/{p}/stat") as f:
+                parent[int(p)] = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            continue
+    found, todo = [], [root]
+    while todo:
+        pid = todo.pop()
+        if pid in parent:
+            found.append(pid)
+            todo.extend(c for c, pp in parent.items() if pp == pid)
+    return found
 
 
 def game_processes(prefix):
@@ -149,6 +170,9 @@ def main():
     os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
     os.environ.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path=/run/user/{os.getuid()}/bus")
     focus_file = os.environ.get("UTDECK_FOCUS_FILE", "")
+    # A native program (stage 7.2) writes no focus file (that is Wine's patch 0015): it is paused while
+    # locked only.
+    native = os.environ.get("UTDECK_NATIVE") == "1"
     frozen, why, muted = [], None, []
 
     def say(text):
@@ -157,7 +181,7 @@ def main():
 
     def freeze(reason):
         nonlocal frozen, why, muted
-        frozen, why = game_processes(prefix), reason
+        frozen, why = (native_processes(root) if native else game_processes(prefix)), reason
         send(frozen, signal.SIGSTOP)
         if reason == "not in front":       # peeks would play bits of sound: mute meanwhile
             muted = set_mute(frozen, True)
