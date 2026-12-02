@@ -34,6 +34,10 @@
 #          tools/mesa-build/patches-26.3/ on upstream 26.3.1; MESA_BASE=26.2.5 for the old base) and Ubuntu's Khronos Vulkan loader (the phone's own libvulkan.so.1
 #          is libhybris'). Stage 1.4's layout: vulkan/ (driver, icd.json), gl/ (zink's EGL, its
 #          egl_vendor.json), loader/; manifests with relative paths, so the folder works wherever it is.
+#          glx/ (2026-12-02): zink's GLX, for X11 programs on ports whose Xwayland offers DRI3
+#          (docs/ut-deck/x11-with-the-gpu.md). Kept apart from gl/ on purpose: hidden Steam has gl/ on
+#          its library path and runs on Xvfb (no DRI3), where our GLX would fail; an X11 program gets
+#          glx/ ahead of gl/ and loader/ on its path.
 #          Until stage 4.3 this lived in ~/utdeck-probe/zink and ~/utdeck-probe/vk, put there by hand.
 #   overlay (default runtime only, stage 5.1) the performance overlay, in lib/gpu/layers/: MangoHud
 #          (tools/mangohud-build/build-mangohud.sh, with tools/mangohud-build/patches/) as a Vulkan
@@ -463,9 +467,10 @@ M="$OBJ/mesa/stage/usr"
 if [ "$WINE_FLAVOR" = hangover ] && [ -f "$M/lib/aarch64-linux-gnu/libvulkan_freedreno.so" ] \
         && [ -f "$OBJ/vkloader/usr/lib/aarch64-linux-gnu/libvulkan.so.1" ]; then
     G="$RT/lib/gpu"
-    mkdir -p "$G/vulkan" "$G/gl" "$G/loader"
+    mkdir -p "$G/vulkan" "$G/gl" "$G/glx" "$G/loader"
     cp -L "$M/lib/aarch64-linux-gnu/libvulkan_freedreno.so" "$G/vulkan/"
     cp -L "$M/lib/aarch64-linux-gnu/libEGL_mesa.so.0" "$M"/lib/aarch64-linux-gnu/libgallium-*.so "$G/gl/"
+    cp -L "$M/lib/aarch64-linux-gnu/libGLX_mesa.so.0" "$G/glx/"
     cp -L "$OBJ/vkloader/usr/lib/aarch64-linux-gnu/libvulkan.so.1" "$G/loader/"
     api=$(sed -n 's/.*"api_version": *"\([^"]*\)".*/\1/p' "$M"/share/vulkan/icd.d/freedreno_icd.*.json)
     printf '{\n    "ICD": {\n        "api_version": "%s",\n        "library_arch": "64",\n        "library_path": "./libvulkan_freedreno.so"\n    },\n    "file_format_version": "1.0.1"\n}\n' "$api" > "$G/vulkan/icd.json"
@@ -522,7 +527,7 @@ VERSION=${RUNTIME_VERSION:-"$VERSION_BASE-$(date -u +%Y%m%d)"}
         lib/wine/aarch64-windows/libwow64fex.dll lib/wine/aarch64-unix/libarm64ecfex.so \
         lib/wine/aarch64-unix/libwow64fex.so lib/wine/aarch64-windows/wowbox64.dll \
         lib/dxvk/arm64ec/d3d11.dll $(cd "$RT" && ls lib/dxvk3/arm64x/d3d11.dll 2>/dev/null) lib/vkd3d-proton/arm64x/d3d12core.dll \
-        $(cd "$RT" && ls lib/gpu/vulkan/*.so lib/gpu/gl/*.so* lib/gpu/loader/*.so* lib/gpu/layers/*.so 2>/dev/null) | sed 's/^/  /')
+        $(cd "$RT" && ls lib/gpu/vulkan/*.so lib/gpu/gl/*.so* lib/gpu/glx/*.so* lib/gpu/loader/*.so* lib/gpu/layers/*.so 2>/dev/null) | sed 's/^/  /')
 } > "$RT/BUILD-INFO"
 rm -f "$OUT"/utdeck-runtime-*.tar.xz
 tar -C "$OUT" -cJf "$OUT/utdeck-runtime-$VERSION.tar.xz" utdeck-runtime

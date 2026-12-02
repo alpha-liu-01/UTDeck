@@ -244,3 +244,22 @@ dialog where the pointer is (a wheel notch per 120 of wheel movement); B cancels
 The maintainer's test of 0.3.48 on stone: everything works (the library with its hints, the pages with
 the arrows, text fields, LB/RB, Your Steam library, the "Steam is asking" page with the pointer). 4.8 is
 closed. Left for stage 4's exit run: the whole app from a fresh install, with a controller.
+
+## Fix: repeated actions beside Steam's virtual pad (2026-12-02)
+
+The maintainer caught a problem seen before but never pinned down: every controller action in the app
+fired again and again (a DualSense on Bluetooth, hidden Steam running); it went away once a game
+started. The app read two controllers through SDL: the DualSense and "Steam Virtual Gamepad"
+(`28de:11ff`), the pad hidden Steam makes for Steam Input and removes again as Steam Input switches.
+The Controllers page showed both, Steam's idle. The direction held was kept once for all pads, so the
+DualSense's "down" and Steam's "none" flipped it at each 33 ms poll, each flip a new arrow key; and a
+reopen (whenever Steam made or removed its pad) forgot the buttons held. Fixed in
+`app/src/Controllers.cpp`:
+- Steam's virtual pad and UTDeck's own ("UTDeck virtual pad") are listed with a note saying what they
+  are, and never read.
+- Each pad keeps its own direction and repeat time.
+- A pad just opened, or navigation just switched on, first takes in what is held: nothing is sent for
+  it, and a direction held then waits for its release.
+
+Details: [lessons-learned.md](../lessons-learned.md). In UTDeck 0.3.75, installed on the Ace 5 the same day;
+the maintainer checked it: no more repeated actions.

@@ -6,6 +6,9 @@ UTDeck, and what Steam itself could gain. Nothing here has run in a game yet: th
 *expected* come from reading the code (Mesa 26.3.1 as UTDeck builds it, the port's Xwayland), and each
 has a test in the order at the end.
 
+Every path (Windows and Linux, Wayland and X11), its copies per frame and the ways to cut them are
+listed in [graphics-paths.md](graphics-paths.md).
+
 ## Terms
 
 - *X11* = the older Linux window system; *Xwayland* = an X11 server that runs as a Wayland client, so
@@ -62,13 +65,16 @@ the X server's extension list (DRI3 offered or not), never by the phone's name.
 | X11 before P7 (Mesa's CPU path, `MESA_VK_WSI_DEBUG=sw`) | the GPU's picture read back by the CPU, sent through the X socket, drawn by Xwayland on the CPU, sent to Lomiri as shared memory |
 | Wayland today (UTDeck's Mesa patch, `android_wlegl`) | one GPU copy: Turnip blits its picture into a gralloc buffer Lomiri gave it |
 | X11 with P7, a window | one GPU copy: glamor copies the game's pixmap into the window's gralloc buffer |
-| X11 with P7, a fullscreen game (*expected*) | none: a flip hands the game's own buffer to Lomiri as an `android_wlegl` buffer |
+| X11 with P7, a fullscreen game with transparency (depth 32; *expected*) | none: a flip hands the game's own buffer to Lomiri as an `android_wlegl` buffer |
+| X11 with P7, a fullscreen opaque game (depth 24, the usual case; since the port's `xwayland-0003`) | two GPU copies: Present into the window, then the window into an opaque `RGBX_8888` buffer for Lomiri (see "Opaque windows" below) |
 
 The flip: the port's backend sets no flip check of its own and can turn a DRI3 pixmap into an
 `android_wlegl` buffer, so Xwayland's general rules decide (`xwayland-present.c`,
 `xwl_present_check_flip`): the image exactly the window's size, no offset, no child windows over it. A
 fullscreen game normally meets them. So a fullscreen X11 game could reach Lomiri with one GPU copy
 fewer than a Wayland game does today. Not measured: the port's live test showed a window, not a flip.
+Since the port's opaque fix (below) this holds only for windows with transparency (depth 32); an opaque
+game is copied twice.
 
 ## Waiting for the frame (Mesa patch 0009, done 2026-12-02)
 
@@ -182,7 +188,8 @@ numbers (frame rate, CPU, memory). Only after that is "Steam's own interface" ma
 The alpha release is due at the end of 2026-12-03 and stage 8.2 is at its step 2, so this comes after
 both unless the maintainer decides otherwise.
 1. **Mesa with X11**, both builds (x86-64 and ARM64): the X11 swapchain, GLX and EGL's X11 platform
-   (the fence patch, 0009, is done). On the Ace 5: x86-64 `vkcube` (X11) and `glxgears` or `es2gears_x11` under FEX on `:0`,
+   (the fence patch, 0009, is done; **the builds are done**, see "Mesa built with X11" below). On the
+   Ace 5: x86-64 `vkcube` (X11) and `glxgears` or `es2gears_x11` under FEX on `:0`,
    then the same in ARM64. A way to see whether Xwayland flips (a counter or a log line in the port's
    backend) is to be agreed with the port.
 2. **Aperture Desk Job** through `utdeck-linux` with `DISPLAY=:0` (7.3's exit), with the open points above.
@@ -190,6 +197,130 @@ both unless the maintainer decides otherwise.
 4. **The Steam measurement** above.
 5. **Other ports**: the same Xwayland work would be a port item for stone-ut; its gralloc's row rule
    must be measured there, not assumed.
+
+## Mesa built with X11 (2026-12-02)
+
+The maintainer chose to do X11 next, then Desk Job (stage 8 waits). Changed:
+- `tools/mesa-build/build-zink.sh`: `-Dplatforms=wayland,x11 -Dglx=dri -Dxlib-lease=disabled` (the
+  lease option is for desktop displays and would need a DRM display device; not ours).
+- `tools/mesa-build/Dockerfile`: the X11 development libraries for ARM64 and x86-64 (the same ones
+  Ubuntu's Mesa links). `build-zink.sh` builds the image only when it is missing, so after this change
+  the image was rebuilt by hand once (`docker build -t utdeck-mesa-cross tools/mesa-build`).
+- `tools/fex-rootfs/build-x86-system.sh`: also copies our `libGLX_mesa.so.0` (it already removed the
+  image's old one, which left `libGLX_indirect.so.0` pointing at nothing).
+- `tools/wine-build/build-runtime.sh`: GLX goes into a folder of its own, `lib/gpu/glx/`, not into
+  `gl/`. Hidden Steam has `gl/` on its library path and runs on Xvfb, which has no DRI3: there our GLX
+  would find no zink path and no software driver (the build has only zink), and Steam's own GLX window
+  needs GLX to work (stage 3S). An X11 program gets `glx/` ahead of `gl/` on its path.
+
+Results, both CPUs, Mesa 26.3.1 with patches 0000-0007 and 0009: the build summary shows GLX enabled
+(provider `dri`) and the platforms Wayland, X11, surfaceless and XCB; 6 compiler warnings, as before;
+the same files plus `libGLX_mesa.so.0` and `libdril_dri.so` (a stub for X servers that load drivers
+by their old names; not used, not shipped). Every library the new files need (X11, XCB, `xshmfence`,
+`Xxf86vm`) is on the Ace 5 and in the x86 system; Wine and Steam load `libgallium` and Turnip, which now
+need them too, so that was checked first.
+
+**What changes for what already runs:**
+- Wayland games: nothing in their path changes (the X11 code runs only for X11 windows).
+- EGL: with X11 built, Mesa makes X11 the default for a program that asks for EGL's default display
+  without naming a platform (`eglGetDisplay(EGL_DEFAULT_DISPLAY)`; before, that call found no
+  platform and failed). A program that passes its Wayland display, or names the platform, as SDL,
+  Wine and GLFW do, is unchanged. To watch in the round of games after the next runtime.
+- Hidden Steam: on Xvfb, our EGL's X11 platform now exists but fails to start there (no DRI3), where
+  before it was not built at all. Steam's interface draws with Ubuntu Touch's GLX, which is unchanged.
+  To check once with the next runtime: hidden Steam still starts and signs in.
+
+### On the Ace 5, steps 1 and 2 of the test (2026-12-02, with the maintainer's OK)
+
+1. **The x86-64 Mesa into the phone's x86 system** (`~/utdeck-probe/fex-rootfs/Ubuntu_24_04`), each file
+   checked by its SHA-256; the old files kept in `~/utdeck-probe/x86-mesa-old-20261202`. No system file,
+   no Lomiri restart.
+2. **Text-only checks under FEX on `:0`** (started in the user's systemd, `DISPLAY=:0`):
+   - `vulkaninfo --summary`: Turnip on the Adreno 750 with `VK_KHR_xcb_surface` and
+     `VK_KHR_xlib_surface`.
+   - `eglinfo -p x11`: EGL's X11 platform on zink and Turnip at once (OpenGL 4.6 core and compatibility,
+     GLES 3.2, window surfaces), so the server's DRI3 1.2 and Present 1.2 are seen from an emulated
+     program.
+   - `glxinfo -B` needed three fixes, found one after the other (all in
+     [lessons-learned.md](../lessons-learned.md)):
+     1. GLX did not look for DRI3 at all: Mesa builds a Turnip for KGSL only, plus zink, without
+        libdrm (its "pseudo-drm" platform), and compiles GLX's DRI3 and zink detection only for the
+        full "drm" one. **Mesa patch 0010** turns it on for pseudo-drm too.
+     2. Every zink program then crashed in the old Mesa's `device_select` Vulkan layer, left in the x86
+        system by the image's own Mesa. `build-x86-system.sh` now removes the old Mesa's layers (moved
+        aside on the phone).
+     3. Then the X11 swapchain jumped to address 0x1: in a build without libdrm Mesa leaves out
+        `wsi_common_drm.c`, the code that hands Vulkan images to an X server as dma-bufs, while the X11
+        code still asks for them, and the release build ran the CPU-image code on DRM settings. **Mesa
+        patch 0011** builds that code without libdrm (it needs libdrm only for a retrying `ioctl` and
+        for comparing PCI devices) and adds the DRM case back. The dma-buf implicit sync parts stay off,
+        so nothing changes on Wayland. This one would have crashed `vkcube` and Desk Job too.
+   - With them: **`glxinfo -B`: direct rendering, zink on Turnip (Adreno 750), accelerated, OpenGL 4.6
+     core and compatibility, GLES 3.2.** `glxinfo` makes a hidden window current, so an X11 swapchain
+     was made too. No GPU page fault in the kernel log, no refusal line from Xwayland in the journal
+     (whether Xwayland's error output reaches the journal is not confirmed).
+   - Only Turnip changed with 0011 and only GLX with 0010, on both CPUs; the compiler warnings stayed
+     at 6. The ARM64 build is not on the phone yet (the runtime is not rebuilt).
+
+### Step 3: windows on the screen (2026-12-02, with the maintainer's OK)
+
+x86-64 programs under FEX on `:0`, about 12 s each, the maintainer watching:
+
+| Program | Draws with | Seen | Log |
+| --- | --- | --- | --- |
+| `vkcube` | Vulkan (Turnip), X11 swapchain | the spinning cube; its background **light pink**: the wallpaper showing through, lightened | "Selected GPU 0: Turnip Adreno (TM) 750", no error |
+| `glxgears` | OpenGL through GLX (zink, kopper) | the gears on black | 106 fps in the first 5 s, then 120.0 fps: in step with the 120 Hz panel |
+| `es2gears_x11` | OpenGL ES through EGL (zink) | the gears on black | nothing printed (its output probably still buffered when the timeout stopped it); no crash |
+
+No GPU page fault, no crash, no FEX process left. **X11 programs under FEX draw on the GPU and show on
+Lomiri, through Vulkan, GLX and EGL.**
+
+**Found: opaque X11 windows are blended with the wallpaper.** `vkcube` clears its background with alpha
+0.2 and asks for an opaque window (`VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR`); on X11 an opaque window has
+depth 24, whose alpha is to be ignored. The port's backend hands every window and every DRI3 buffer to
+Lomiri as `BGRA_8888` (`xwayland-0002`, for depth 24 and 32 alike), a format Lomiri blends by its alpha.
+Android has no standard `BGRX` format: the same gap that made Unreal games see-through on Wayland,
+fixed there by UTDeck's Mesa patch 0005 (RGBA byte order, so an opaque swapchain is `RGBX_8888`). The
+gears looked right only because zink writes alpha 1 for a window without alpha. A Vulkan game that
+leaves alpha below 1, as Unreal games did, would show the wallpaper through. Asked from the port
+([stage6-port-items-for-giuliac-ut.md](stage6-port-items-for-giuliac-ut.md), P7, "Asked from UTDeck's
+step 3"). Not seen yet: whether Desk Job is affected.
+
+### Opaque windows: the port's fix, checked (2026-12-02)
+
+The port answered the same day (giuliac-ut `f64d8ee`, `xwayland-0003`, Xwayland `9c7cc4f5...` in image
+`3f6be1ed...`, installed on the Ace 5; read there: the image's file, no bind mount). Its findings:
+- Lomiri blends every X11 window whatever the format says: libhybris reports `BGRA_8888` as RGBA and
+  any other format as "external", which Mir also takes as having alpha. What decides the result is the
+  alpha the driver samples.
+- Qualcomm's own opaque `BGRX_8888` (0x112) is refused by gralloc. `RGBX_8888` samples alpha 1 but takes
+  no glamor upload.
+- The fix: only the window buffers of depth-24 windows (the buffers Lomiri gets, filled only by GPU
+  copies) are `RGBX_8888`; the copy drops the alpha and converts the byte order. A depth-24 DRI3 buffer
+  is no longer flipped. Depth 32 is unchanged.
+- Live test with a buffer whose alpha is 0x33: pure colours, in both of Lomiri's modes, copied and
+  presented; no GPU fault.
+
+**UTDeck's view: the right fix now, with a cost to measure.** It is correct for any game, whatever
+alpha it leaves. An opaque fullscreen game now costs two GPU copies per frame (about 10 MB read and 10 MB
+written each at 2400x1080), one more than UTDeck's Wayland path and two more than the flip the first
+build allowed. Two ways to cut it are written in the port-items document (P7, "Checked in UTDeck: the
+opaque fix"): one copy by a converting copy in Xwayland's Present path, or no copy if Xwayland marks
+depth-24 windows opaque and Mir and qtmir draw them without blending. Only if Desk Job's numbers ask
+for it.
+
+**Seen on the Ace 5** (image `3f6be1ed...`, the maintainer's OK and eyes, 15:47): x86-64 `vkcube` under
+FEX on `:0` for 12 s showed its cube on a solid dark grey background, the wallpaper no longer showing
+through; no error, no GPU page fault.
+
+**Also found by the port, and important for games:** Lomiri aborts when an X11 client dies before
+Lomiri has checked its first window (Mir 1.8.3's X11 code): every app closes, the phone locks, and the
+new Lomiri takes `:1`. A game that crashes at its first window would do that. Asked as a port item. On
+UTDeck's side: X11 games get the display from the session (the user manager's environment says
+`DISPLAY=:0`), and the launcher checks that its socket (`/tmp/.X11-unix/X0`, Lomiri's, owned by
+phablet) exists before it starts an X11 game.
+
+Next: Aperture Desk Job (step 2 of the order below).
 
 ## Sources
 

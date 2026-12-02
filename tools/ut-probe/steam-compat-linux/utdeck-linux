@@ -11,11 +11,18 @@
 #     /home/phablet/utdeck-probe/wine/runtime/lib/gpu/vulkan/icd.json", 2026-12-01: no Vulkan driver);
 #   - the x86 system with UTDeck's x86-64 Mesa (utdeck-probe/fex-rootfs, tools/fex-rootfs/) as Steam's
 #     graphics provider (on SteamOS: /usr/share/guestos/fex-mesa); steam-run.sh sets it too;
-#   - the game's window on Wayland: hidden Steam gives its games SDL_VIDEODRIVER=x11 and its invisible
-#     X screen (:50), and our Mesa draws on Wayland only. A game's own SDL2 may have no Wayland driver at
-#     all (Aperture Desk Job's has X11 only), so SDL_DYNAMIC_API hands its SDL calls to the runtime's
-#     SDL2 (soldier: 2.32, with Wayland), a switch SDL2 itself offers; pressure-vessel passes SDL_*
-#     into the container;
+#   - the game's window (2026-12-02, docs/ut-deck/x11-with-the-gpu.md). Hidden Steam gives its games its
+#     invisible X screen (:50, Xvfb, no GPU), so the window goes elsewhere:
+#     - on X11, the session's own display (Lomiri's Xwayland), when its X server offers DRI3: a port
+#       with Xwayland's DRI3 (giuliac-ut's P7) lets our Mesa draw there on the GPU (Vulkan, GLX, EGL).
+#       X11 is what Linux games are made for, and some present only through it (Aperture Desk Job's
+#       renderer, vkCreateXcbSurfaceKHR). The display is read from the session, not assumed: Lomiri
+#       moves to :1 after a crash (port item P7). The game keeps its own SDL;
+#     - on Wayland otherwise (as before X11 had the GPU): a game's own SDL2 may have no Wayland driver
+#       (Desk Job's has X11 only), so SDL_DYNAMIC_API hands its SDL calls to the runtime's SDL2
+#       (soldier: 2.32, with Wayland), a switch SDL2 itself offers;
+#     UTDECK_LINUX_WINDOW=x11 or wayland chooses by hand (a game's launch options in Steam);
+#     pressure-vessel passes DISPLAY, WAYLAND_DISPLAY and SDL_* into the container;
 #   - no LD_PRELOAD (Ubuntu Touch's ARM64 libtls-padding.so cannot load into x86 programs; Steam's FEX
 #     tool drops it too).
 #
@@ -50,8 +57,50 @@ log "  command: $*"
 unset VK_DRIVER_FILES VK_ICD_FILENAMES VK_ADD_DRIVER_FILES __EGL_VENDOR_LIBRARY_FILENAMES \
     __EGL_VENDOR_LIBRARY_DIRS LD_LIBRARY_PATH LD_PRELOAD
 export STEAM_COMPAT_GRAPHICS_PROVIDER=$X86/graphics_provider.json
-export SDL_VIDEODRIVER=wayland
-export SDL_DYNAMIC_API=/usr/lib/x86_64-linux-gnu/libSDL2-2.0.so.0
+
+# The session's X display, if its socket is there and its server offers DRI3 (asked with Python's
+# ctypes from libxcb, as ARM64 code; it opens no window, so it cannot trip Lomiri's abort on an X11
+# client that dies at its first window).
+x11_display() {
+    d=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^DISPLAY=//p')
+    case "$d" in :[0-9]*) ;; *) return 1 ;; esac
+    n=${d#:}; n=${n%%.*}
+    [ -S "/tmp/.X11-unix/X$n" ] || { log "  X11: the session's $d has no socket"; return 1; }
+    python3 -I - "$d" <<'PY' 2>> "$LOG" || { log "  X11: $d offers no DRI3 (no GPU for X11 here)"; return 1; }
+import ctypes, sys
+x = ctypes.CDLL("libxcb.so.1")
+d = ctypes.CDLL("libxcb-dri3.so.0")
+x.xcb_connect.restype = ctypes.c_void_p
+x.xcb_connect.argtypes = [ctypes.c_char_p, ctypes.c_void_p]
+x.xcb_connection_has_error.argtypes = [ctypes.c_void_p]
+x.xcb_get_extension_data.restype = ctypes.POINTER(ctypes.c_uint8 * 12)
+x.xcb_get_extension_data.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+x.xcb_disconnect.argtypes = [ctypes.c_void_p]
+c = x.xcb_connect(sys.argv[1].encode(), None)
+if not c or x.xcb_connection_has_error(c):
+    sys.exit(1)
+reply = x.xcb_get_extension_data(c, ctypes.addressof(ctypes.c_char.in_dll(d, "xcb_dri3_id")))
+present = bool(reply) and reply.contents[8] != 0   # xcb_query_extension_reply_t.present
+x.xcb_disconnect(c)
+sys.exit(0 if present else 1)
+PY
+    echo "$d"
+}
+WINDOW=${UTDECK_LINUX_WINDOW:-}
+XD=
+if [ "$WINDOW" != wayland ]; then
+    XD=$(x11_display) || XD=
+    [ -n "$XD" ] && WINDOW=x11 || WINDOW=wayland
+fi
+if [ "$WINDOW" = x11 ] && [ -n "$XD" ]; then
+    export DISPLAY=$XD SDL_VIDEODRIVER=x11
+    unset SDL_DYNAMIC_API
+    log "  window: X11 on $XD (DRI3)"
+else
+    export SDL_VIDEODRIVER=wayland
+    export SDL_DYNAMIC_API=/usr/lib/x86_64-linux-gnu/libSDL2-2.0.so.0
+    log "  window: Wayland${UTDECK_LINUX_WINDOW:+ (asked: $UTDECK_LINUX_WINDOW)}"
+fi
 # As Steam sets them for its own chain: the tools in use (this one, the runtime, FEX), which
 # pressure-vessel makes visible inside the container.
 export STEAM_COMPAT_TOOL_PATHS="${STEAM_COMPAT_TOOL_PATHS:+$STEAM_COMPAT_TOOL_PATHS:}$RT:$FEXT"

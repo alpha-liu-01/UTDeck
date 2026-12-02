@@ -17,11 +17,16 @@
 #
 # Graphics changes, x86-64 only (the i386 side keeps the image's Mesa until 32-bit Linux programs are
 # taken up):
-#   - Turnip, EGL and zink from build/zink-x86_64 replace the image's (Mesa 26.1.6 from the kisak PPA,
-#     built for desktop Linux GPUs, without the presenting patch Lomiri needs);
+#   - Turnip, EGL, GLX and zink from build/zink-x86_64 replace the image's (Mesa 26.1.6 from the kisak
+#     PPA, built for desktop Linux GPUs, without the presenting patch Lomiri needs). GLX and Vulkan's X11
+#     surfaces reach the GPU on ports whose Xwayland offers DRI3 (docs/ut-deck/x11-with-the-gpu.md);
 #   - the other Vulkan drivers (Intel, AMD, Nouveau, Apple, software ones) go, so the Vulkan loader
 #     finds only Turnip, and a failure shows instead of a silent software fallback;
-#   - the image's old Gallium library and DRI drivers (x86-64) go: they are the old Mesa's.
+#   - the image's old Gallium library and DRI drivers (x86-64) go: they are the old Mesa's;
+#   - so do the old Mesa's Vulkan layers (VkLayer_MESA_*: device_select, anti_lag, overlay,
+#     screenshot). device_select loads by itself into every Vulkan program and, under zink's GLX, died
+#     on "undefined symbol: vkGetDeviceProcAddr" and took the program with it (2026-12-02); it only
+#     chooses among several GPUs, and there is one. UTDeck's Mesa builds no layers.
 set -eu
 REPO_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 NAME=Ubuntu_24_04
@@ -70,7 +75,12 @@ for d in $L64 $L32; do
     done
 done
 rm -f "$L64"/libgallium-*.so "$L64"/dri/*.so "$L64"/libEGL_mesa.so* "$L64"/libGLX_mesa.so*
+rm -f "$L64"/libVkLayer_MESA_*.so "$L32"/libVkLayer_MESA_*.so usr/share/vulkan/implicit_layer.d/VkLayer_MESA_*.json \
+    usr/share/vulkan/explicit_layer.d/VkLayer_MESA_*.json
 cp -a "$MESA/stage/$L64/libgallium-"*.so "$MESA/stage/$L64/libvulkan_freedreno.so" "$MESA/stage/$L64/"libEGL_mesa.so* "$L64/"
+[ -f "$MESA/stage/$L64/libGLX_mesa.so.0" ] \
+    || { echo "the x86-64 Mesa has no GLX: rebuild it (build-zink.sh with X11, 2026-12-02)" >&2; exit 1; }
+cp -a "$MESA/stage/$L64/"libGLX_mesa.so* "$L64/"
 cp "$MESA/stage/usr/share/glvnd/egl_vendor.d/50_mesa.json" usr/share/glvnd/egl_vendor.d/50_mesa.json
 # One Vulkan driver file per architecture, by full path (the image's one named the library only, for both).
 cp "$MESA/stage/usr/share/vulkan/icd.d/freedreno_icd.x86_64.json" usr/share/vulkan/icd.d/
@@ -84,6 +94,20 @@ cat > usr/share/vulkan/icd.d/freedreno_icd.i686.json <<'EOF'
     "file_format_version": "1.0.1"
 }
 EOF
+
+# The library cache (etc/ld.so.cache), rebuilt now that the system's libraries
+# changed: pressure-vessel (Steam's container) follows the graphics provider's libraries through it,
+# and without our libgallium and libGLX_mesa listed it gave games no EGL ("Could not find
+# libgallium-26.3.1.so ... ignoring", 2026-12-01). The PC is x86-64, so ldconfig runs
+# natively, in a throwaway Ubuntu 24.04 container, the system's own release (ldconfig's -r option
+# needs root, which only the container has). Turnip is not checked: it has no soname, and Vulkan loads
+# it by its path.
+docker run --rm -v "$TREE:/r" ubuntu:24.04 sh -c \
+    "ldconfig -r /r && chown $(id -u):$(id -g) /r/etc/ld.so.cache"
+for f in libgallium-26.3.1.so libGLX_mesa.so.0 libEGL_mesa.so.0; do
+    strings etc/ld.so.cache | grep -qx "/lib/x86_64-linux-gnu/$f" \
+        || { echo "ld.so.cache does not list $f" >&2; exit 1; }
+done
 
 STAMP=$(date -u +%Y%m%d)
 {

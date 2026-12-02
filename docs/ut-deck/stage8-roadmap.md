@@ -353,3 +353,6 @@ run's values for the helper); then each item in a game.
    run only? **Answer: kept**, so the page shows what the menu set.
 2. The look: a panel in the middle, the game dimmed behind it, about a third of the width? **Answer: a
    third of the width, but on the left** (the game dimmed behind it).
+- 2026-12-02: the menu helper (`utdeck-input.py`, step 1) now skips Steam's virtual pad (`28de:11ff`),
+  which it would have taken as a second controller and grabbed with the real one; found through the
+  app's repeated-actions problem ([stage4.8-controller-ui.md](stage4.8-controller-ui.md)). Pushed to the Ace 5 the same day.

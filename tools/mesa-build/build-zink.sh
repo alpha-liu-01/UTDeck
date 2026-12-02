@@ -14,9 +14,17 @@
 #
 # EGL is built as a glvnd vendor library (libEGL_mesa.so.0), so a program uses it through the
 # phone's own libEGL.so.1 when __EGL_VENDOR_LIBRARY_FILENAMES points at our vendor file; nothing on
-# the phone changes. Wayland only for now, no GLX, no GBM, no LLVM. X11 has a GPU path on ports
-# with Xwayland's DRI3 (giuliac-ut's P7): turning it on is planned (docs/ut-deck/x11-with-the-gpu.md;
-# patch 0009 is already in the set for it).
+# the phone changes. No GBM, no LLVM.
+#
+# Wayland and X11 (since 2026-12-02, docs/ut-deck/x11-with-the-gpu.md): Vulkan's X11 surfaces, EGL's
+# X11 platform and GLX (libGLX_mesa.so.0, a glvnd vendor library too), all drawing with zink and
+# Turnip and handing frames to the X server through DRI3, with no copy. That needs an Xwayland with
+# DRI3 (giuliac-ut's P7); on other ports X11 clients get Mesa's error instead, as before. Patch 0009
+# makes the X11 swapchain wait for each frame on KGSL; 0010 and 0011 fill two gaps of Mesa's build
+# without libdrm (a KGSL-only Turnip): GLX's DRI3 and zink path, and Vulkan's dma-buf images for X11. With X11 built, EGL's default for a program
+# that names no platform becomes X11 (before: no default, eglGetDisplay failed); a Wayland display
+# passed by the program is still detected as Wayland. GLX stays out of the runtime's gl/ folder
+# (build-runtime.sh): hidden Steam has gl/ on its path and runs on Xvfb, where our GLX would fail.
 set -eu
 
 REPO_DIR=$(cd "$(dirname "$0")/../.." && pwd)
@@ -67,8 +75,8 @@ docker run --rm -u "$(id -u):$(id -g)" -e SETUP_ARGS="$SETUP_ARGS" -e LIBDIR="$L
         meson setup /out/build /mesa $SETUP_ARGS --wipe --wrap-mode=nofallback \
             --prefix=/usr --libdir=$LIBDIR --buildtype release -Db_ndebug=true \
             -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl -Dgallium-drivers=zink \
-            -Dplatforms=wayland -Degl=enabled -Dglvnd=enabled -Dopengl=true -Dgles1=disabled -Dgles2=enabled \
-            -Dglx=disabled -Dgbm=disabled -Dllvm=disabled -Dvulkan-layers= -Dtools= -Dvideo-codecs= \
+            -Dplatforms=wayland,x11 -Degl=enabled -Dglvnd=enabled -Dopengl=true -Dgles1=disabled -Dgles2=enabled \
+            -Dglx=dri -Dxlib-lease=disabled -Dgbm=disabled -Dllvm=disabled -Dvulkan-layers= -Dtools= -Dvideo-codecs= \
             -Dxmlconfig=disabled \
             > /out/meson-setup.log 2>&1 || { tail -40 /out/meson-setup.log; exit 1; }
         ninja -C /out/build > /out/ninja.log 2>&1 || { tail -40 /out/ninja.log; exit 1; }

@@ -2558,3 +2558,71 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   middle of a line. The idea that a script under 8 KB is read whole at start, so it is safe to edit, did
   not hold here. Nothing was lost (a scratch output folder); the check was run again on the unchanged
   file. Lesson: never edit a script while it runs, whatever its size; wait for it to end, or edit a copy.
+- **GLX never looked for DRI3 in our KGSL-only Mesa (X11 work, 2026-12-02; fixed by Mesa patch 0010).**
+  With Mesa built with X11, x86-64 `glxinfo` under FEX on the port's Xwayland said "glx: failed to create
+  drisw screen", while `eglinfo` on the same server gave zink on Turnip. Forcing zink made GLX say "DRI3
+  not available", though the server offers DRI3 1.2. Cause: Mesa builds a Turnip for KGSL only, plus zink,
+  without libdrm (its "pseudo-drm" platform), and turns on GLX's DRI3 and zink detection
+  (`GLX_USE_DRM`) only for the full "drm" platform. EGL's X11 code is guarded by another switch
+  (`HAVE_X11_DRM`) that covers pseudo-drm, so EGL worked. Patch 0010 sets `GLX_USE_DRM` for pseudo-drm
+  too (the code under it was already compiled and links without libdrm). Lesson: when one API works
+  and its sibling does not on the same server, compare the build switches each one is compiled under.
+- **An old Mesa's Vulkan layer crashed every zink program in the x86 system (X11 work, 2026-12-02; removed).**
+  The next `glxinfo` died with a segmentation fault. The x86 loader's trace (`LD_DEBUG=files`) ended in
+  "libVkLayer_MESA_device_select.so: undefined symbol: vkGetDeviceProcAddr (fatal)": the image's own
+  Mesa (26.1.6) had left its implicit Vulkan layers when `build-x86-system.sh` replaced its drivers, and
+  the Vulkan loader adds an implicit layer to every program by itself. `build-x86-system.sh` now removes
+  the old Mesa's layers too (moved aside on the phone). Lesson: replacing a driver package by hand means
+  removing all of its parts, layers included; list the package's files (`var/lib/dpkg/info/*.list`).
+- **Vulkan's X11 swapchain jumped to address 0x1 in our KGSL-only Mesa (X11 work, 2026-12-02; fixed by Mesa
+  patch 0011).** With the layer gone, `glxinfo` still crashed. Under FEX there is no debugger, so a small
+  x86-64 library of ours, preloaded, caught the signal and printed the return addresses found on the
+  stack (glibc's own `backtrace()` crashed on the bad address); `nm` on the PC build's unstripped
+  libraries named them: kopper (zink's presenting) creating an X11 swapchain, then Mesa's code for CPU
+  images reading DRM image settings, whose `same_gpu = true` sat where a function pointer was expected.
+  Cause: the same pseudo-drm gap. Without libdrm, `wsi_common_drm.c` (the code that hands Vulkan images
+  to an X server as dma-bufs) is not built, and the DRM case of `configure_image` is compiled out, while
+  the X11 code still asks for DRM images; the release build's `UNREACHABLE` let the compiler run the
+  CPU case instead. Patch 0011 builds that file in pseudo-drm builds (it needs libdrm only for a retrying
+  `ioctl` and for comparing PCI devices) and adds the DRM case back; the dma-buf implicit sync parts stay
+  off, so the Wayland path is unchanged. Lesson: an "unreachable" branch that is reached in a release
+  build gives a crash far from the cause; and a small crash catcher of our own works where no debugger
+  can run.
+- **Opaque X11 windows are blended with the wallpaper (X11 step 3, 2026-12-02; fixed in the port the same day).**
+  x86-64 `vkcube` on the port's Xwayland showed a light pink background: the wallpaper through its dark
+  grey clear colour, whose alpha is 0.2. It asks for an opaque window, and X11 ignores an opaque
+  (depth-24) window's alpha, but the port's backend gives every buffer to Lomiri as `BGRA_8888`, which
+  Lomiri blends. The gears tests looked right only because zink writes alpha 1. The same gap as Unreal's
+  see-through games on Wayland (Mesa patch 0005), met again on the server side. Lesson: test with a
+  program that leaves alpha below 1 (vkcube does); a test that happens to write alpha 1 hides this.
+  Fixed by giuliac-ut's `xwayland-0003` (window buffers of depth-24 windows are `RGBX_8888`). Its cost
+  was checked before accepting it: an opaque fullscreen game loses its flip and is copied twice per
+  frame. Lesson: a correct fix can still move a cost somewhere; write the cost down with the fix, and
+  measure it on the first real game before deciding whether to cut it.
+- **Every controller action repeated in UTDeck's app (2026-12-02; fixed in the app, 0.3.75, and the menu helper, both on the Ace 5).** With a
+  DualSense on Bluetooth and hidden Steam running, the maintainer saw every controller action in the app
+  fire again and again, a problem seen before but never caught. Read on the phone (read only, and a
+  probe with the system's SDL 2.30 as the app uses it): SDL lists two controllers, the DualSense
+  (`event10`) and "Steam Virtual Gamepad" (`event13`, `28de:11ff`, which the kernel names "Microsoft
+  X-Box 360 pad 0"), the pad hidden Steam makes for Steam Input. The app opens every controller SDL
+  lists (`Controllers::openAll`), so it read Steam's pad too; it held a copy of it that Steam had
+  already removed (`/dev/input/event13 (deleted)`), and the current one was made at 16:27:42, a minute
+  after Steam started: Steam makes and removes it as Steam Input switches on and off, which is why the
+  problem came and went. Three ways this repeats actions, all in the app: (1) the D-pad and stick
+  direction is remembered once for all pads (`m_nav_dir`), so one pad saying "down" and another "none"
+  flips it at every 33 ms poll and each flip sends a new key; (2) when Steam mirrors the DualSense onto
+  its pad, each button press arrives twice; (3) each time the number of controllers changes, the app
+  closes and reopens them all and forgets which buttons were held (`pad.held` starts at 0), so a held
+  button counts as a new press after every reopen. Lesson: a program that reads controllers itself must
+  skip the virtual ones other programs make (Steam's, and UTDeck's own "UTDeck virtual pad"), and keep
+  per-device state per device.
+  The maintainer confirmed it on the app's Controllers page: both listed, the DualSense responsive,
+  Steam's pad idle (so cause 1, the shared direction), and the problem gone once a game started (the
+  app's controller handling is off then). Fixed in `app/src/Controllers.cpp`: Steam's virtual pad
+  (`28de:11ff` or SDL's "Steam Virtual Gamepad") and UTDeck's own are listed with a note and never
+  read; each pad keeps its own direction; a pad just opened, or navigation just switched on, first
+  takes in what is held (a direction held then waits for its release). Also in
+  `tools/ut-probe/utdeck-input.py` (stage 8.2's menu helper), which would have taken Steam's pad as a
+  second controller: it skips `28de:11ff` (read with `EVIOCGID`, checked on the phone: the DualSense
+  `054c:0ce6`, Steam's pad `28de:11ff`). UTDeck 0.3.75 installed and the helper pushed the same day;
+  the maintainer checked it: no more repeated actions.

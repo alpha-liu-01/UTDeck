@@ -97,6 +97,14 @@ private:
     bool nintendo = false;       // buttons follow their labels for confirm and back (vendor 057e)
     QString style;               // "xbox", "playstation" or "nintendo": the labels on its buttons
     uint32_t held = 0;           // the buttons held at the last poll (bit = SDL's button number)
+    // Its own arrow key held and when that repeats next (ms since epoch): one per pad, so two pads
+    // never take turns setting it, each change sending a key (2026-12-02: Steam's idle virtual pad
+    // beside a DualSense made every direction fire again at each poll).
+    int nav_dir = 0;
+    qint64 nav_next = 0;
+    // Opened or navigation switched on since the last poll: the next poll only takes in what is
+    // already held, so a button or direction held across a reopen does not count as a new press.
+    bool fresh = true;
   };
 
   bool loadSdl();
@@ -121,8 +129,6 @@ private:
   bool m_controller_used = false;
   bool m_cursor_mode = false;
   QString m_style = QStringLiteral("xbox");
-  int m_nav_dir = 0;            // the arrow key held (0: none)
-  qint64 m_nav_next = 0;        // when it repeats next (ms since epoch)
   qint64 m_used_at = 0;         // when used() was last emitted
   qint64 m_back_since = 0;      // back held since (paused navigation), 0: not held
   QTimer m_poll;

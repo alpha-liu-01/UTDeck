@@ -67,3 +67,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libwayland-dev libdrm-dev libexpat1-dev zlib1g-dev libzstd-dev libelf-dev \
       libglvnd-dev libwayland-egl-backend-dev \
  && rm -rf /var/lib/apt/lists/*
+
+# X11 (docs/ut-deck/x11-with-the-gpu.md): Vulkan's X11 surfaces, EGL's X11 platform and GLX, for both
+# targets. Only useful on ports whose Xwayland offers DRI3 (giuliac-ut's P7); the libraries are the
+# ones Ubuntu's own Mesa links, all present on the phone and in FEX's Ubuntu 24.04 image.
+# x11proto-dev (glproto) is headers only, needed once.
+RUN apt-get update && apt-get install -y --no-install-recommends x11proto-dev \
+ && for a in arm64 amd64; do apt-get install -y --no-install-recommends \
+      libx11-dev:$a libx11-xcb-dev:$a libxext-dev:$a libxxf86vm-dev:$a libxshmfence-dev:$a \
+      libxcb1-dev:$a libxcb-glx0-dev:$a libxcb-shm0-dev:$a libxcb-present-dev:$a libxcb-dri3-dev:$a \
+      libxcb-sync-dev:$a libxcb-xfixes0-dev:$a libxcb-randr0-dev:$a || exit 1; done \
+ && rm -rf /var/lib/apt/lists/*

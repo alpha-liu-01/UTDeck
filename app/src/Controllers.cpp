@@ -212,7 +212,8 @@ void Controllers::setNavigation(bool on)
   if (on == m_navigation)
     return;
   m_navigation = on;
-  m_nav_dir = 0;
+  for (Pad& pad : m_pads)
+    pad.fresh = true;
   m_back_since = 0;
   emit navigationChanged();
   updateOpen();
@@ -294,12 +295,21 @@ void Controllers::openAll(const QString& decisions)
     const QString guid_text = QByteArray(reinterpret_cast<const char*>(guid.data), 16).toHex();
     const uint16_t bus = guid.data[0] | (guid.data[1] << 8);
     const uint16_t vendor = g_sdl.JoystickGetDeviceVendor(i);
-    const bool game_controller = g_sdl.IsGameController(i);
+    const uint16_t product = g_sdl.JoystickGetDeviceProduct(i);
+    // Virtual controllers other programs make from a real one: Steam's for Steam Input (28de:11ff,
+    // "Microsoft X-Box 360 pad" to the kernel, "Steam Virtual Gamepad" to SDL), which Steam makes and
+    // removes as Steam Input switches on and off, and UTDeck's own touch controls (stage 8.1). Listed,
+    // never read: read beside the real one, an idle one made every direction fire again and again
+    // (2026-12-02, docs/lessons-learned.md).
+    const bool steam_virtual = (vendor == 0x28de && product == 0x11ff) ||
+                               name == QLatin1String("Steam Virtual Gamepad");
+    const bool utdeck_virtual = name == QLatin1String("UTDeck virtual pad");
+    const bool game_controller = g_sdl.IsGameController(i) && !steam_virtual && !utdeck_virtual;
     QVariantMap& info = pad.info;
     info[QStringLiteral("name")] = name;
     info[QStringLiteral("ids")] = QStringLiteral("%1:%2")
                                       .arg(vendor, 4, 16, QLatin1Char('0'))
-                                      .arg(g_sdl.JoystickGetDeviceProduct(i), 4, 16, QLatin1Char('0'));
+                                      .arg(product, 4, 16, QLatin1Char('0'));
     info[QStringLiteral("bus")] = bus == 0x05 ? QStringLiteral("Bluetooth") : bus == 0x03 ? QStringLiteral("USB") : QString();
     info[QStringLiteral("driver")] = KernelDriver(path);
     info[QStringLiteral("games")] = game_controller ? tr("Xbox controller") : tr("Joystick (no Xbox layout)");
@@ -313,6 +323,11 @@ void Controllers::openAll(const QString& decisions)
     // Wine's registry setting (controllers.reg) is what lets these reach games at all.
     info[QStringLiteral("setting")] = vendor == 0x054c || vendor == 0x057e;
     info[QStringLiteral("problem")] = QString();
+    info[QStringLiteral("note")] =
+        steam_virtual ? tr("Made by Steam for Steam Input from a real controller; Steam gives it to games itself. "
+                           "UTDeck's app does not read it.")
+        : utdeck_virtual ? tr("UTDeck's touch controls during a game. The app does not read it.")
+                         : QString();
     info[QStringLiteral("live")] = game_controller;
     if (game_controller)
       pad.controller = g_sdl.GameControllerOpen(i);
@@ -507,6 +522,13 @@ void Controllers::navigate(Pad& pad)
   for (int b = 0; b < 15; ++b)
     if (g_sdl.GameControllerGetButton(pad.controller, b))
       now |= 1u << b;
+  if (pad.fresh)
+  {
+    // Just opened, or navigation just switched on: take in what is held, send nothing.
+    pad.fresh = false;
+    pad.held = now;
+    pad.nav_dir = -1;
+  }
   const uint32_t pressed = now & ~pad.held;
   pad.held = now;
   // Confirm and back, X and Y: by position, or by label on a Nintendo-style pad (A right, B bottom,
@@ -582,19 +604,25 @@ void Controllers::navigate(Pad& pad)
     dir = Qt::Key_Left;
   else if ((now & (1u << 14)) || lx > 0.5)
     dir = Qt::Key_Right;
-  if (dir != m_nav_dir)
+  if (pad.nav_dir == -1)
   {
-    m_nav_dir = dir;
+    // A direction already held when the pad was taken in waits for its release.
+    if (!dir)
+      pad.nav_dir = 0;
+  }
+  else if (dir != pad.nav_dir)
+  {
+    pad.nav_dir = dir;
     if (dir)
     {
       sendKey(dir);
-      m_nav_next = ms + 400;
+      pad.nav_next = ms + 400;
     }
   }
-  else if (dir && ms >= m_nav_next)
+  else if (dir && ms >= pad.nav_next)
   {
     sendKey(dir, true);
-    m_nav_next = ms + 120;
+    pad.nav_next = ms + 120;
   }
 
   // The right stick scrolls what is under the middle of the window (a wheel event), faster the

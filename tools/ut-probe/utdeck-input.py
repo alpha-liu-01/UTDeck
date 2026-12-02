@@ -91,6 +91,10 @@ UI_END_FF_ERASE = _ioc(1, "U", 203, FF_ERASE.size)
 EVIOCSFF = _ioc(1, "E", 0x80, 48)
 EVIOCGRAB = _ioc(1, "E", 0x90, 4)
 EVIOCGNAME = lambda n: _ioc(2, "E", 0x06, n)
+EVIOCGID = _ioc(2, "E", 0x02, 8)          # struct input_id: bus, vendor, product, version (u16 each)
+# Steam's virtual controller for Steam Input (vendor 28de, product 11ff): a copy of a real one, which
+# is read already; reading it too made every direction repeat in UTDeck's app (2026-12-02).
+STEAM_VIRTUAL = (0x28DE, 0x11FF)
 EVIOCGKEY = lambda n: _ioc(2, "E", 0x18, n)        # the keys held now
 EVIOCGBIT = lambda ev, n: _ioc(2, "E", 0x20 + ev, n)
 ABSINFO = struct.Struct("<iiiiii")                 # struct input_absinfo: value, min, max, fuzz, flat, res
@@ -322,7 +326,13 @@ class Controllers:
                 pass
             name = name.split(b"\0")[0].decode(errors="replace")
             keys = _bits(fd, EV_KEY, 0x300)
-            if BTN_SOUTH not in keys or name == NAME.decode():
+            ids = bytearray(8)
+            try:
+                fcntl.ioctl(fd, EVIOCGID, ids)
+            except OSError:
+                pass
+            _, vendor, product, _ = struct.unpack("<HHHH", ids)
+            if BTN_SOUTH not in keys or name == NAME.decode() or (vendor, product) == STEAM_VIRTUAL:
                 os.close(fd)
                 continue
             absinfo = {}

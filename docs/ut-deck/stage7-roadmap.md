@@ -312,3 +312,44 @@ with several builds runs the one first in the order above.
   off for measuring. Checked on the PC: the set applies, Turnip with X11 compiles with it (a throwaway
   build), and the shipped ARM64 build still builds. It has no effect until Mesa is built with X11
   ([x11-with-the-gpu.md](x11-with-the-gpu.md), step 1).
+- 2026-12-02: **Mesa built with X11 for both CPUs** (the maintainer: X11 first, then Desk Job; stage 8
+  waits). Vulkan's X11 surfaces, EGL's X11 platform and GLX, all through zink and Turnip; GLX kept in
+  the runtime's own `lib/gpu/glx/` so hidden Steam on Xvfb never loads it; the x86 system gets our GLX.
+  Every library the new files need is on the Ace 5 and in the x86 system. Details and what changes for
+  what already runs: [x11-with-the-gpu.md](x11-with-the-gpu.md), "Mesa built with X11". Next: the
+  x86-64 libraries into the phone's x86 system, then `vkcube`, `glxgears` and `es2gears_x11` under FEX on
+  `:0` (with the maintainer's OK).
+- 2026-12-02: **X11 tests on the Ace 5, steps 1 and 2** (the maintainer's OK; windows not yet): the x86-64
+  Mesa in the phone's x86 system; under FEX on `:0`, Vulkan offers X11 surfaces, EGL on X11 runs zink on
+  Turnip, and after three fixes GLX does too (OpenGL 4.6, accelerated): Mesa patch 0010 (GLX's DRI3 path
+  in Mesa's build without libdrm), the old Mesa's Vulkan layers removed from the x86 system, and Mesa
+  patch 0011 (Vulkan's dma-buf images for X11 in that build; without it every X11 swapchain crashed,
+  Desk Job's included). No GPU fault. Details: [x11-with-the-gpu.md](x11-with-the-gpu.md).
+- 2026-12-02: **X11 step 3: windows on the Ace 5.** x86-64 `vkcube` (Vulkan), `glxgears` (GLX, 120 fps in
+  step with the panel) and `es2gears_x11` (EGL) under FEX on `:0` drew on the GPU and showed on Lomiri;
+  no fault. One problem, asked from the port: an opaque X11 window is handed to Lomiri as `BGRA_8888`
+  and blended with the wallpaper (`vkcube`'s background, alpha 0.2, showed it through). Next: Desk Job.
+- 2026-12-02: **The port fixed opaque X11 windows** (giuliac-ut `f64d8ee`, image `3f6be1ed...`, installed):
+  depth-24 windows reach Lomiri as opaque `RGBX_8888` buffers. UTDeck's check: the right fix now; it costs
+  an opaque game two GPU copies per frame (one more than Wayland), to measure with Desk Job; two ways to
+  cut it are noted for the port. Also from the port: Lomiri aborts when an X11 client dies at its first
+  window and comes back on `:1`, so UTDeck takes the X display from the session and checks its socket.
+  Details: [x11-with-the-gpu.md](x11-with-the-gpu.md).
+- 2026-12-02: **`vkcube` solid with the port's fix**: on image `3f6be1ed...`, x86-64 `vkcube` under FEX on
+  `:0` showed a solid background (the maintainer looked); no fault. **X11 with the GPU works for x86-64
+  programs: Vulkan, GLX and EGL.** Next: Aperture Desk Job.
+- 2026-12-02: **Graphics paths and their copies written down** ([graphics-paths.md](graphics-paths.md)): every
+  way a picture reaches Lomiri (Windows and Linux games, Wayland and X11), with copies per frame (1 GPU
+  copy on Wayland, 2 on X11 for an opaque window after the port's fix, 0 for a transparent one), and
+  the ways to cut them: zero copies on Wayland by Turnip drawing into Lomiri's buffers (UTDeck's
+  Mesa), one or zero on X11 (the port), each to be measured on a real game first.
+- 2026-12-02: **Desk Job parked** (the maintainer started optimization A of
+  [graphics-paths.md](graphics-paths.md) first). Where it stopped, nothing of it on the phone yet:
+  `utdeck-linux` picks X11 when the session's X server offers DRI3 (display read from the session, its
+  socket checked; a DRI3 check through Python's ctypes, tried on the PC), else Wayland as before;
+  `build-x86-system.sh` also takes our GLX, removes the old Mesa's Vulkan layers and rebuilds
+  `ld.so.cache` (checked: our libraries listed). Open before pushing: `tar` could not read
+  `var/cache/ldconfig/aux-cache` (left root's by the cache step), so the tarball lacks that file, and the
+  script did not notice (`tar`'s error is lost in the pipe into `zstd`).
+- 2026-12-02: **Optimization A built** (Mesa patch 0012: on Wayland, Turnip draws straight into Lomiri's
+  gralloc buffers; off unless `UTDECK_WLEGL_DIRECT=1`). Both builds pass; not on the phone yet.

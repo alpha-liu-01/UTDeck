@@ -129,9 +129,18 @@ Page {
                             text: card.modelData.problem
                         }
 
+                        // A virtual controller (Steam's, UTDeck's touch controls): what it is.
                         Label {
                             width: parent.width
-                            visible: card.modelData.problem === ""
+                            visible: !!card.modelData.note
+                            wrapMode: Text.Wrap
+                            color: theme.palette.normal.backgroundSecondaryText
+                            text: card.modelData.note || ""
+                        }
+
+                        Label {
+                            width: parent.width
+                            visible: card.modelData.problem === "" && !card.modelData.note
                             wrapMode: Text.Wrap
                             text: i18n.tr("Games see: %1").arg(card.modelData.games)
                                   + (card.modelData.layout === "UTDeck's" ? i18n.tr(", with UTDeck's layout for this phone's driver") : "")
