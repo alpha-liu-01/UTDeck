@@ -438,8 +438,17 @@ class Menu:
         if os.environ.get("UTDECK_MENU_TOUCH", "") == "1":   # stage 8.3: the touch controls, on or off
             self.lines.append({"key": "touch", "label": "Touch controls",
                                "choices": [("on", "On"), ("off", "Off")], "now": "on"})
+            # stage 8.4: the edit mode, and the size and opacity of every control (kept for the game by the helper)
+            self.lines.append({"key": "tedit", "label": "Edit the controls"})
+            self.lines.append({"key": "tsize", "label": "Controls size",
+                               "choices": [(str(p), "%d %%" % p) for p in range(50, 151, 10)], "now": "100"})
+            self.lines.append({"key": "topacity", "label": "Controls opacity",
+                               "choices": [(str(p), "%d %%" % p) for p in (25, 50, 75, 100)], "now": "100"})
         self.lines.append({"key": "quit", "label": "Quit the game"})
-        self.local = {}                              # key -> what the helper itself does for a change
+        self.local = {}                              # key -> what the helper itself does for a change (True:
+                                                     # all of it, no hook)
+        self.actions = {}                            # key -> what a line without values does (A, a tap)
+        self.keep_hold = lambda: False               # the input stays held after closing (the edit mode)
         for line in self.lines:                      # a value outside the list is shown as it is
             if "choices" in line and line["now"] not in [c for c, _ in line["choices"]]:
                 line["choices"].append((line["now"], line["now"]))
@@ -512,7 +521,7 @@ class Menu:
 
     def release_if_rest(self, ctl):
         """After the menu closed: let the controllers go once they are at rest (at most 5 s later)."""
-        if not self.holding or self.shown:
+        if not self.holding or self.shown or self.keep_hold():
             return
         rest = ctl.at_rest()
         if rest or time.monotonic() >= self.release_by:
@@ -525,9 +534,17 @@ class Menu:
             if not rest:
                 log("menu: controllers let go after 5 s with something still held")
 
+    def set_now(self, key, value):
+        for line in self.lines:
+            if line["key"] == key and "choices" in line:
+                if value not in [c for c, _ in line["choices"]]:
+                    line["choices"].append((value, value))
+                line["now"] = value
+
     def apply(self, key, value):
-        if key in self.local:
-            self.local[key](value)
+        if key in self.local and self.local[key](value) is True:
+            log("menu: %s %s" % (key, value))
+            return
         if not self.hook:
             log("menu: %s %s (no hook: not applied)" % (key, value))
             return
@@ -572,6 +589,8 @@ class Menu:
             line["now"] = line.pop("pick")
             self.apply(key, line["now"])
             self.write()
+        elif key in self.actions:
+            self.actions[key]()
         elif key == "resume":
             self.close()
         elif key == "quit":
@@ -723,7 +742,7 @@ def load_layout(path):
         return controls
     for n, line in enumerate(lines, 1):
         words = line.split("#", 1)[0].split()
-        if not words:
+        if not words or words[0].startswith("@"):     # "@opacity X": for the drawing
             continue
         try:
             name, shape, cx, cy, size = words[0], words[1], float(words[2]), float(words[3]), float(words[4])
@@ -762,13 +781,24 @@ class Touch:
     TRIGGERS = {"lt": "z", "rt": "rz"}
     STICKS = {"ls": ("x", "y"), "rs": ("rx", "ry")}
 
-    def __init__(self, pad, path, on_menu, controls=True):
+    # 8.4's edit mode: Reset and Done, drawn by MangoHud at the same places (pills, centre, picture fractions)
+    EDIT_BUTTONS = {"reset": (0.44, 0.5, 0.09), "done": (0.56, 0.5, 0.09)}
+
+    def __init__(self, pad, path, on_menu, controls=True, conf=None):
         self.pad, self.on_menu = pad, on_menu
         self.button_until = 0.0     # the menu button shows until then, with the controls off
-        self.controls = load_layout(path)
+        self.default = load_layout(path)
+        self.conf_path = conf       # the game's edits (stage 8.4): utdeck-touch.conf next to its utdeck-env
+        self.conf = self.read_conf()
+        self.editing = False
+        self.edit_finger = None     # [id, target, fx0, fy0, dx, dy, moved]: the finger working the edit mode
+        self.drag = None            # (name, cx, cy) while a control is dragged
+        self.on_edit_done = None    # () -> None: edit mode ended (the helper lets the input go)
+        self.controls = {}
         self.fingers = {}           # id -> {"ctl", "x0", "y0", "x", "y", "w", "h", "t"}
         self.menu_fingers = {}      # id -> [x0, y0, x, y, w, h]: fingers on the menu (Wine's "*")
         self.on_menu_tap = None     # (fx, fy) -> None: a tap on the menu
+        self.menu_shown = lambda: False
         self.sent = {}              # (type, code) -> the value the pad has now
         self.state = None
         self.dirty = False
@@ -776,15 +806,11 @@ class Touch:
         self.sock_path = os.path.join(DIR, "touch")
         self.state_path = os.path.join(DIR, "touch-state")
         self.on_path = os.path.join(DIR, "touch.on")
-        # a copy of the layout under a fixed name, for the port's Xwayland (which serves every X11 game of the
-        # session and so cannot read a game's UTDECK_TOUCH_LAYOUT): port item P16, asked 2026-12-03
+        # the game's working layout (the default with the game's edits), under a fixed name: Wine and MangoHud read
+        # it (game-run.sh's UTDECK_TOUCH_LAYOUT), and so would the port's Xwayland, which serves every X11 game of
+        # the session (port item P16, asked 2026-12-03)
         self.layout_copy = os.path.join(DIR, "touch.layout")
-        try:
-            with open(path) as src, open(self.layout_copy + ".new", "w") as dst:
-                dst.write(src.read())
-            os.replace(self.layout_copy + ".new", self.layout_copy)
-        except OSError as e:
-            log("touch: layout not copied for Xwayland (%s)" % e)
+        self.rebuild()
         for f in (self.sock_path, self.state_path):
             try:
                 os.unlink(f)
@@ -800,8 +826,171 @@ class Touch:
         if not controls:
             log("touch: no touch controls for this game; a tap shows the menu button (%s)" % path)
         else:
-            log("touch: controls %s, %d from %s" % ("aside (a controller is connected)" if self.aside else "on",
-                                                   len(self.controls), path))
+            log("touch: controls %s, %d from %s%s" % (
+                "aside (a controller is connected)" if self.aside else "on", len(self.controls), path,
+                "" if not self.conf["pos"] and not self.conf["hide"] and self.conf["scale"] == 1.0 else
+                ", with this game's edits (%d moved, %d hidden, size %d %%)" % (
+                    len(self.conf["pos"]), len(self.conf["hide"]), round(self.conf["scale"] * 100))))
+
+    # --- stage 8.4: the game's edits and the working layout ---
+
+    def read_conf(self):
+        """The game's edits: "scale=1.0", "opacity=1.0", "pos=NAME CX CY" and "hide=NAME" lines."""
+        conf = {"scale": 1.0, "opacity": 1.0, "pos": {}, "hide": set()}
+        if not self.conf_path:
+            return conf
+        try:
+            lines = open(self.conf_path).read().splitlines()
+        except OSError:
+            return conf
+        for line in lines:
+            key, _, value = line.strip().partition("=")
+            try:
+                if key in ("scale", "opacity"):
+                    conf[key] = max(0.25, min(2.0, float(value)))
+                elif key == "pos":
+                    name, cx, cy = value.split()
+                    conf["pos"][name] = (float(cx), float(cy))
+                elif key == "hide":
+                    conf["hide"].add(value.strip())
+            except ValueError:
+                continue
+        return conf
+
+    def write_conf(self):
+        if not self.conf_path:
+            return
+        c = self.conf
+        lines = ["# UTDeck: this game's touch controls (stage 8.4), written by utdeck-input.py from the in-game menu",
+                 "scale=%.2f" % c["scale"], "opacity=%.2f" % c["opacity"]]
+        lines += ["pos=%s %.4f %.4f" % (n, x, y) for n, (x, y) in sorted(c["pos"].items())]
+        lines += ["hide=%s" % n for n in sorted(c["hide"])]
+        try:
+            with open(self.conf_path + ".new", "w") as f:
+                f.write("\n".join(lines) + "\n")
+            os.replace(self.conf_path + ".new", self.conf_path)
+        except OSError as e:
+            log("touch: the game's edits not saved (%s)" % e)
+
+    def rebuild(self):
+        """The working layout: the default, each control where the game's edits put it, at the overall size,
+        the hidden ones left out (kept in edit mode, where they are drawn faint), and written for Wine and
+        MangoHud with the opacity ("@opacity X")."""
+        c = self.conf
+        controls = {}
+        for name, d in self.default.items():
+            if name in c["hide"] and not self.editing:
+                continue
+            e = dict(d)
+            if name in c["pos"]:
+                e["cx"], e["cy"] = c["pos"][name]
+            e["size"] = d["size"] * c["scale"]
+            controls[name] = e
+        self.controls = controls
+        out = ["# UTDeck: this game's touch layout (the default and its edits), written by utdeck-input.py",
+               "@opacity %.2f" % c["opacity"]]
+        out += ["%-5s %-6s %.4f %.4f %.4f %s" % (n, e["shape"], e["cx"], e["cy"], e["size"], e["label"])
+                for n, e in controls.items()]
+        try:
+            with open(self.layout_copy + ".new", "w") as f:
+                f.write("\n".join(out) + "\n")
+            os.replace(self.layout_copy + ".new", self.layout_copy)
+        except OSError as e:
+            log("touch: working layout not written (%s)" % e)
+        # fingers on controls that are gone or moved stay with their control until they lift
+        self.fingers = {k: f for k, f in self.fingers.items() if f["ctl"] in self.controls}
+        self.dirty = True
+
+    def set_scale(self, percent):
+        self.conf["scale"] = int(percent) / 100.0
+        self.write_conf()
+        self.rebuild()
+        log("touch: controls size %s %%" % percent)
+
+    def set_opacity(self, percent):
+        self.conf["opacity"] = int(percent) / 100.0
+        self.write_conf()
+        self.rebuild()
+        log("touch: controls opacity %s %%" % percent)
+
+    def start_edit(self):
+        self.editing = True
+        self.fingers.clear()
+        self.rebuild()
+        self.update()
+        log("touch: edit mode (drag to move, tap to hide or show, Reset, Done)")
+
+    def end_edit(self):
+        self.editing = False
+        self.drag = self.edit_finger = None
+        self.rebuild()
+        self.update()
+        log("touch: edit mode done (%d moved, %d hidden)" % (len(self.conf["pos"]), len(self.conf["hide"])))
+        if self.on_edit_done:
+            self.on_edit_done()
+
+    def hit(self, fx, fy, aspect, items):
+        """Which of items {name: (shape, cx, cy, size)} a point (picture fractions) is on: the layout's rule."""
+        for name, (shape, cx, cy, size) in items.items():
+            dx, dy = (fx - cx) * aspect, fy - cy
+            if shape == "round" and math.hypot(dx, dy) <= 0.6 * size or \
+               shape == "pill" and abs(dx) <= 1.1 * size and abs(dy) <= 0.6 * size or \
+               shape == "dpad" and abs(dx) <= 0.55 * size and abs(dy) <= 0.55 * size or \
+               shape == "stick" and math.hypot(dx, dy) <= 0.75 * size:
+                return name
+        return None
+
+    def edit_event(self, kind, fid, x, y, w, h):
+        """A finger in edit mode: on Reset or Done, a tap does it; on a control, a drag moves it (its centre kept
+        inside the picture, 3 % from the sides, 5 % from the top and bottom) and a tap hides or shows it (the menu
+        button only moves)."""
+        fx, fy, aspect = x / w, y / h, w / h
+        if kind == "d":
+            if self.edit_finger:
+                return
+            target = self.hit(fx, fy, aspect, {k: ("pill",) + v for k, v in self.EDIT_BUTTONS.items()}) or \
+                self.hit(fx, fy, aspect, {n: (e["shape"], e["cx"], e["cy"], e["size"]) for n, e in self.controls.items()})
+            dx = dy = 0.0
+            if target in self.controls:
+                dx, dy = self.controls[target]["cx"] - fx, self.controls[target]["cy"] - fy
+            self.edit_finger = [fid, target, fx, fy, dx, dy, False]
+            return
+        f = self.edit_finger
+        if not f or f[0] != fid:
+            return
+        _, target, fx0, fy0, dx, dy, moved = f
+        if kind == "m":
+            if not moved and math.hypot((fx - fx0) * aspect, fy - fy0) > 0.02:
+                f[6] = moved = True
+            if moved and target in self.controls:
+                self.drag = (target, max(0.03, min(0.97, fx + dx)), max(0.05, min(0.95, fy + dy)))
+                self.update()
+            return
+        # up
+        self.edit_finger = None
+        if target in self.controls:
+            if moved and self.drag:
+                self.conf["pos"][target] = self.drag[1:]
+                log("touch: %s moved to %.3f %.3f" % (target, self.drag[1], self.drag[2]))
+            elif not moved and target != "menu":
+                if target in self.conf["hide"]:
+                    self.conf["hide"].discard(target)
+                else:
+                    self.conf["hide"].add(target)
+                log("touch: %s %s" % (target, "hidden" if target in self.conf["hide"] else "shown"))
+            self.drag = None
+            self.write_conf()
+            self.rebuild()
+            self.update()
+        elif target == "reset" and not moved:
+            self.conf["pos"].clear()
+            self.conf["hide"].clear()
+            self.write_conf()
+            self.rebuild()
+            self.update()
+            log("touch: layout reset (default positions, every control shown)")
+        elif target == "done" and not moved:
+            self.end_edit()
 
     def set_aside(self, aside, pad=None):
         """Off while a real controller is connected (pad None), on again with the new pad."""
@@ -839,14 +1028,20 @@ class Touch:
                 x, y, width, height = float(w[3]), float(w[4]), float(w[5]), float(w[6])
                 if width > 0 and height > 0:
                     self.menu_fingers[int(w[1])] = [x, y, x, y, width, height]
+                    if self.editing and not self.menu_shown():
+                        self.edit_event("d", int(w[1]), x, y, width, height)
                 return
             if w[:1] in (["m"], ["u"]) and len(w) >= 2 and int(w[1]) in self.menu_fingers:
                 f = self.menu_fingers[int(w[1])]
                 if w[0] == "m" and len(w) == 4:
                     f[2], f[3] = float(w[2]), float(w[3])
+                    if self.editing and not self.menu_shown():
+                        self.edit_event("m", int(w[1]), f[2], f[3], f[4], f[5])
                 elif w[0] == "u":
                     del self.menu_fingers[int(w[1])]
-                    if math.hypot(f[2] - f[0], f[3] - f[1]) / f[5] <= 0.04 and self.on_menu_tap:
+                    if self.editing and not self.menu_shown():
+                        self.edit_event("u", int(w[1]), f[2], f[3], f[4], f[5])
+                    elif math.hypot(f[2] - f[0], f[3] - f[1]) / f[5] <= 0.04 and self.on_menu_tap:
                         self.on_menu_tap(f[0] / f[4], f[1] / f[5])
                 return
             if w == ["c"]:
@@ -923,7 +1118,12 @@ class Touch:
         if changed:
             self.pad.sync()
         button = ["button=1"] if self.aside and time.monotonic() < self.button_until else []
-        state = "\n".join(["on=%d" % (not self.aside), "pressed=" + " ".join(pressed)] + button +
+        edit = []
+        if self.editing:                             # 8.4: MangoHud draws every control, the hidden ones faint
+            edit = ["edit=1", "hidden=" + " ".join(sorted(self.conf["hide"]))]
+            if self.drag:
+                edit.append("drag=%s %.4f %.4f" % self.drag)
+        state = "\n".join(["on=%d" % (not self.aside), "pressed=" + " ".join(pressed)] + button + edit +
                           [knobs[k] for k in sorted(knobs)]) + "\n"
         if state != self.state:
             self.state, self.dirty = state, True
@@ -955,6 +1155,7 @@ class Touch:
 
     def close(self):
         self.fingers.clear()
+        self.editing = False
         self.update()
         self.sock.close()
         for f in (self.sock_path, self.state_path, self.on_path, self.layout_copy):
@@ -1034,10 +1235,24 @@ def run(parent=None, want_pad=True, want_menu=False):
             if menu and not menu.shown:
                 menu_step(menu, ctl, "open")
         try:
-            touch = Touch(pad, layout, open_menu, controls=want_pad)
+            touch = Touch(pad, os.environ.get("UTDECK_TOUCH_DEFAULT", "") or layout, open_menu, controls=want_pad,
+                          conf=os.environ.get("UTDECK_TOUCH_CONF", "") or None)
             if menu:
                 touch.on_menu_tap = menu.tap
+                touch.menu_shown = lambda: menu.shown
                 menu.local["touch"] = lambda v: user_off.__setitem__(0, v == "off")
+                # stage 8.4
+                menu.set_now("tsize", str(round(touch.conf["scale"] * 100)))
+                menu.set_now("topacity", str(round(touch.conf["opacity"] * 100)))
+                menu.local["tsize"] = lambda v: touch.set_scale(v) or True
+                menu.local["topacity"] = lambda v: touch.set_opacity(v) or True
+
+                def edit():
+                    menu.close()
+                    touch.start_edit()
+                menu.actions["tedit"] = edit
+                menu.keep_hold = lambda: touch.editing
+                touch.on_edit_done = lambda: setattr(menu, "release_by", time.monotonic() + 5.0)
         except OSError as e:
             log("touch: controls not started (%s)" % e)
     stop = []

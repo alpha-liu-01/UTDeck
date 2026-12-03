@@ -617,3 +617,32 @@ Wine patch; the MangoHud patch; the app's switch; the menu by touch; then a game
   games: the stage's exit (a game with a mouse launcher and a gamepad in game, played with touch only) is met.
   Left: Proton's base with its copies of the patches (Wine 0031 and 0032, built, not tried on the phone); Linux
   games (L16, port item P16); moving and resizing the controls (8.4); the trackpad line in the menu (8.5).
+
+## 8.4: editing the controls (planned and built 2026-12-03)
+
+After the Dolphin port's overlay customization (its stage 3.3b: Edit Layout, Adjust Controls, Toggle Controls,
+Reset). **The maintainer's answers:** one size for all controls (as Dolphin's scale), and hiding a control by a tap
+in edit mode.
+- **The menu** gets, with touch controls: "Edit the controls" (closes the menu and starts the edit mode), "Controls
+  size" (50-150 %) and "Controls opacity" (25-100 %), applied with A or a tap like the other lines.
+- **The edit mode**: the game gets no input meanwhile (the menu's hold stays: Wine sends every finger to the
+  helper, winebus keeps the pads' reports). A drag moves a control (its centre kept 3 % from the sides and 5 %
+  from the top and bottom); a tap hides or shows it (the menu button only moves, so the menu stays reachable by
+  touch); "Reset" puts the default positions back and shows every control (size and opacity stay); "Done" ends it.
+  MangoHud (patch 0009) draws every control with its area over a light dimming, the hidden ones faint and crossed
+  out, the dragged one where the finger has it; it reads the layout every picture while editing.
+- **Kept per game** in `utdeck-touch.conf` next to the game's `utdeck-env` (`scale=`, `opacity=`, `pos=NAME CX CY`,
+  `hide=NAME`). The helper writes the game's working layout (the default with the edits, `@opacity X` first) as
+  `utdeck-input/touch.layout`, which Wine and MangoHud read (`UTDECK_TOUCH_LAYOUT`); the helper reads the default
+  (`UTDECK_TOUCH_DEFAULT`) and the edits (`UTDECK_TOUCH_CONF`). Wine needed no change: in edit mode it sends every
+  finger to the helper as for the menu, and it reads the layout again when the file changes.
+- Tried on the PC with stand-ins: the menu line starts the edit mode with the input held; a drag moved A and was
+  saved; a tap hid LT (kept in the layout while editing, gone after Done); a tap on the menu button did nothing;
+  Done let the input go; size 120 % scaled every control; Reset put A back and kept the size. MangoHud built with
+  no new warnings.
+- 2026-12-03: **the edit mode on the Ace 5** (Celeste; the new MangoHud, helper and `game-run.sh` pushed): the size
+  (120, 100, 130, 100 %) and opacity (25, 100 %) changed from the menu; in edit mode the left stick was moved, RB
+  hidden and shown again across two visits, Reset and Done used; the maintainer: every item works. Celeste's
+  `utdeck-touch.conf` holds what was last set (the defaults, after a Reset). Not shown in this run's logs: the
+  edits kept across a restart (one game run; the restart's log line would read "with this game's edits").
+  **8.4 done**, that check left for the next game played by touch.

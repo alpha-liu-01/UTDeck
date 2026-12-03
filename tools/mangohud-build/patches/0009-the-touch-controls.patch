@@ -18,9 +18,13 @@ With the controls off, a tap shows the layout's menu button for 3 s (the state's
 drawn. The menu by touch: utdeck_menu.cpp writes where it drew the panel and each line, in fractions of the
 picture, next to the menu file ("<menu file>.geom": "panel=", "value=", one "row=TOP BOTTOM" a line, written
 when it changes), and the helper looks taps up there.
+Stage 8.4, the edit mode: the layout's "@opacity X" line scales how visible the controls are; with the state's
+"edit=1" every control is drawn with its area (the hidden ones, "hidden=...", faint and crossed out; the one
+being dragged, "drag=NAME CX CY", where the finger has it, outlined in amber) over a light dimming, with Reset
+and Done at the centre and a line saying what the mode does, and the layout is read again every picture.
 
 --- a/src/meson.build	2026-12-03 14:46:38.021537429 -0500
-+++ b/src/meson.build	2026-12-03 15:20:17.909146234 -0500
++++ b/src/meson.build	2026-12-03 16:05:16.612462755 -0500
 @@ -54,6 +54,7 @@
    'overlay_params.cpp',
    'font.cpp',
@@ -30,7 +34,7 @@ when it changes), and the helper looks taps up there.
    'font_unispace.c',
    'logging.cpp',
 --- a/src/overlay.cpp	2026-12-03 14:46:38.021674511 -0500
-+++ b/src/overlay.cpp	2026-12-03 15:20:17.909383993 -0500
++++ b/src/overlay.cpp	2026-12-03 16:05:16.612599334 -0500
 @@ -28,6 +28,7 @@
  #include "net.h"
  #include "fex.h"
@@ -48,7 +52,7 @@ when it changes), and the helper looks taps up there.
  }
  
 --- a/src/utdeck_menu.cpp	2026-12-03 14:46:38.021790070 -0500
-+++ b/src/utdeck_menu.cpp	2026-12-03 16:02:41.462509993 -0500
++++ b/src/utdeck_menu.cpp	2026-12-03 16:05:16.612709422 -0500
 @@ -13,6 +13,7 @@
  #include <sys/stat.h>
  #include <algorithm>
@@ -132,7 +136,7 @@ when it changes), and the helper looks taps up there.
        const auto& it = s.items[i];
        bool sel = (int)i == s.sel;
 --- a/src/utdeck_menu.h	2026-12-03 14:46:38.021897268 -0500
-+++ b/src/utdeck_menu.h	2026-12-03 15:20:17.909550421 -0500
++++ b/src/utdeck_menu.h	2026-12-03 16:05:16.612772753 -0500
 @@ -9,5 +9,8 @@
  bool utdeck_menu_shown();
  // Draws the menu over everything else in the current ImGui frame, if it is open.
@@ -144,8 +148,8 @@ when it changes), and the helper looks taps up there.
 +struct ImFont;
 +ImFont* utdeck_menu_font();
 --- a/src/utdeck_touch.cpp	1969-12-31 19:00:00.000000000 -0500
-+++ b/src/utdeck_touch.cpp	2026-12-03 16:05:15.858689008 -0500
-@@ -0,0 +1,238 @@
++++ b/src/utdeck_touch.cpp	2026-12-03 18:03:46.504544897 -0500
+@@ -0,0 +1,303 @@
 +// UTDeck (stage 8.3): the touch controls, an on-screen gamepad drawn over the game. UTDeck's Wine sends the
 +// fingers on the controls to UTDeck's input helper (utdeck-input.py), which works UTDeck's virtual pad with
 +// them. This part only draws:
@@ -155,7 +159,12 @@ when it changes), and the helper looks taps up there.
 +// - with what is pressed from "$UTDECK_TOUCH_SOCKET-state" (the helper rewrites it, at most 60 times a second):
 +//   "pressed=NAME ...", "ls=NX NY CX CY" / "rs=..." (a held stick: its knob, -1..1, and where the finger
 +//   landed, the floating centre, in picture fractions), "dpad=HX HY" (the D-pad's direction), "button=1" (with
-+//   the controls off: a tap showed the menu button, which alone is drawn then, for 3 s).
++//   the controls off: a tap showed the menu button, which alone is drawn then, for 3 s), and in 8.4's edit mode
++//   "edit=1", "hidden=NAME ..." and "drag=NAME CX CY" (a control being dragged, drawn where the finger has it);
++// - the layout's "@opacity X" line scales how visible the controls are (the game's choice in the menu).
++// The edit mode draws every control (the hidden ones faint and crossed out) over a light dimming, with Reset and
++// Done at the centre (pills at 0.44 and 0.56 of the width, half the height, 0.09 high: the helper looks taps up
++// at the same places), and reads the layout again every picture so that a moved control lands at once.
 +// Translucent, brighter where pressed; drawn on ImGui's foreground list before the in-game menu, so the menu
 +// covers them.
 +#include "utdeck_touch.h"
@@ -195,6 +204,11 @@ when it changes), and the helper looks taps up there.
 +   off_t layout_size = -1, state_size = -1;
 +   ino_t state_ino = 0;
 +   double next_layout_look = 0;
++   float opacity = 1.0f;
++   bool edit = false;
++   std::set<std::string> hidden;
++   std::string drag_name;
++   float drag_cx = 0, drag_cy = 0;
 +   std::vector<Control> controls;
 +   std::set<std::string> pressed;
 +   std::map<std::string, Knob> knobs;
@@ -217,10 +231,16 @@ when it changes), and the helper looks taps up there.
 +   std::ifstream f(s.layout_path);
 +   std::string line;
 +   s.controls.clear();
++   s.opacity = 1.0f;
 +   while (std::getline(f, line)) {
 +      size_t hash = line.find('#');
 +      if (hash != std::string::npos)
 +         line.erase(hash);
++      if (line.compare(0, 8, "@opacity") == 0) {
++         float o = strtof(line.c_str() + 8, nullptr);
++         s.opacity = std::max(0.1f, std::min(2.0f, o > 0 ? o : 1.0f));
++         continue;
++      }
 +      std::istringstream in(line);
 +      Control c;
 +      if (!(in >> c.name >> c.shape >> c.cx >> c.cy >> c.size))
@@ -242,6 +262,9 @@ when it changes), and the helper looks taps up there.
 +   s.knobs.clear();
 +   s.hx = s.hy = 0;
 +   s.button = false;
++   s.edit = false;
++   s.hidden.clear();
++   s.drag_name.clear();
 +   while (std::getline(f, line)) {
 +      size_t eq = line.find('=');
 +      if (eq == std::string::npos)
@@ -252,6 +275,15 @@ when it changes), and the helper looks taps up there.
 +         std::string name;
 +         while (in >> name)
 +            s.pressed.insert(name);
++      } else if (key == "edit") {
++         s.edit = line.substr(eq + 1) == "1";
++      } else if (key == "hidden") {
++         std::string name;
++         while (in >> name)
++            s.hidden.insert(name);
++      } else if (key == "drag") {
++         if (!(in >> s.drag_name >> s.drag_cx >> s.drag_cy))
++            s.drag_name.clear();
 +      } else if (key == "button") {
 +         s.button = line.substr(eq + 1) == "1";
 +      } else if (key == "dpad") {
@@ -292,8 +324,8 @@ when it changes), and the helper looks taps up there.
 +   struct stat st;
 +   s.on = stat(s.on_path.c_str(), &st) == 0;
 +   double now = now_s();
-+   if (now >= s.next_layout_look) {   // the layout changes rarely (8.4's editing): once a second
-+      s.next_layout_look = now + 1.0;
++   if (now >= s.next_layout_look) {   // the layout changes rarely: once a second, every picture while editing
++      s.next_layout_look = now + (s.edit ? 0.0 : 1.0);
 +      if (stat(s.layout_path.c_str(), &st) == 0 &&
 +          (mtime_ns(st) != s.layout_mtime || st.st_size != s.layout_size)) {
 +         read_layout(s);
@@ -309,14 +341,14 @@ when it changes), and the helper looks taps up there.
 +         s.state_ino = st.st_ino;
 +      }
 +   }
-+   return s.on || s.button;
++   return s.on || s.button || s.edit;
 +}
 +
 +void utdeck_touch_draw()
 +{
 +   TouchState& s = state();
 +   std::lock_guard<std::mutex> lk(s.mtx);
-+   if ((!s.on && !s.button) || s.controls.empty())
++   if ((!s.on && !s.button && !s.edit) || s.controls.empty())
 +      return;
 +   ImDrawList* dl = ImGui::GetForegroundDrawList();
 +   ImFont* font = utdeck_menu_font();
@@ -325,11 +357,19 @@ when it changes), and the helper looks taps up there.
 +   if (W < 64 || H < 64 || !font)
 +      return;
 +
-+   const ImU32 fill = IM_COL32(255, 255, 255, 34);
-+   const ImU32 fill_on = IM_COL32(255, 255, 255, 120);
-+   const ImU32 line = IM_COL32(255, 255, 255, 110);
-+   const ImU32 text = IM_COL32(255, 255, 255, 190);
++   // the colours at a control's visibility: the game's opacity, and in edit mode at least 60 %, a hidden one 35 %
++   ImU32 fill, fill_on, line, text;
++   auto set_alpha = [&](float a) {
++      auto c = [&](int v) { return IM_COL32(255, 255, 255, (int)std::min(255.0f, v * a)); };
++      fill = c(34);
++      fill_on = c(120);
++      line = c(110);
++      text = c(190);
++   };
 +   const float stroke = std::max(2.0f, H * 0.003f);
++   const ImU32 accent = IM_COL32(255, 196, 64, 255);
++   if (s.edit)
++      dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(0, 0, 0, 70));
 +
 +   auto label_at = [&](const std::string& t, ImVec2 c, float px) {
 +      ImVec2 sz = font->CalcTextSizeA(px, FLT_MAX, 0.0f, t.c_str());
@@ -337,10 +377,23 @@ when it changes), and the helper looks taps up there.
 +   };
 +
 +   for (const Control& c : s.controls) {
-+      if (!s.on && c.name != "menu")   // the controls off: only the menu button a tap showed
++      if (!s.on && !s.edit && c.name != "menu")   // the controls off: only the menu button a tap showed
 +         continue;
-+      ImVec2 ctr(c.cx * W, c.cy * H);
++      bool hidden = s.edit && s.hidden.count(c.name) > 0;
++      bool dragged = s.edit && c.name == s.drag_name;
++      set_alpha(s.edit ? (hidden ? 0.35f : std::max(0.6f, s.opacity)) : s.opacity);
++      ImVec2 ctr = dragged ? ImVec2(s.drag_cx * W, s.drag_cy * H) : ImVec2(c.cx * W, c.cy * H);
 +      float d = c.size * H;
++      if (s.edit) {   // its area, and a cross over a hidden one
++         float hw = c.shape == "pill" ? d * 1.1f : c.shape == "stick" ? d * 0.75f : d * 0.6f;
++         float hh = c.shape == "stick" ? d * 0.75f : d * 0.6f;
++         dl->AddRect(ImVec2(ctr.x - hw, ctr.y - hh), ImVec2(ctr.x + hw, ctr.y + hh), dragged ? accent : line,
++                     d * 0.1f, 0, stroke);
++         if (hidden) {
++            dl->AddLine(ImVec2(ctr.x - hw, ctr.y - hh), ImVec2(ctr.x + hw, ctr.y + hh), line, stroke);
++            dl->AddLine(ImVec2(ctr.x - hw, ctr.y + hh), ImVec2(ctr.x + hw, ctr.y - hh), line, stroke);
++         }
++      }
 +      bool on = s.pressed.count(c.name) > 0;
 +      if (c.shape == "round") {
 +         dl->AddCircleFilled(ctr, d / 2, on ? fill_on : fill, 48);
@@ -383,9 +436,25 @@ when it changes), and the helper looks taps up there.
 +         dl->AddCircle(knob, d * 0.22f, line, 48, stroke);
 +      }
 +   }
++
++   if (s.edit) {   // Reset and Done, and what the mode does
++      struct { const char* label; float cx; ImU32 col; } buttons[2] = {
++         {"Reset", 0.44f, IM_COL32(80, 84, 96, 235)}, {"Done", 0.56f, IM_COL32(52, 98, 190, 245)}};
++      float d = 0.09f * H;
++      for (auto& b : buttons) {
++         ImVec2 c(b.cx * W, 0.5f * H);
++         dl->AddRectFilled(ImVec2(c.x - d, c.y - d / 2), ImVec2(c.x + d, c.y + d / 2), b.col, d / 2);
++         ImVec2 sz = font->CalcTextSizeA(d * 0.45f, FLT_MAX, 0.0f, b.label);
++         dl->AddText(font, d * 0.45f, ImVec2(c.x - sz.x / 2, c.y - sz.y / 2), IM_COL32(255, 255, 255, 255), b.label);
++      }
++      const char* hint = "Drag a control to move it, tap it to hide or show it";
++      float px = 0.04f * H;
++      ImVec2 sz = font->CalcTextSizeA(px, FLT_MAX, 0.0f, hint);
++      dl->AddText(font, px, ImVec2(W / 2 - sz.x / 2, 0.5f * H + d), IM_COL32(255, 255, 255, 220), hint);
++   }
 +}
 --- a/src/utdeck_touch.h	1969-12-31 19:00:00.000000000 -0500
-+++ b/src/utdeck_touch.h	2026-12-03 15:20:17.909696551 -0500
++++ b/src/utdeck_touch.h	2026-12-03 16:05:16.612894430 -0500
 @@ -0,0 +1,7 @@
 +// UTDeck (stage 8.3): the touch controls, drawn from the layout file and the input helper's state file.
 +#pragma once
@@ -395,7 +464,7 @@ when it changes), and the helper looks taps up there.
 +// Draws the controls in the current ImGui frame, under the in-game menu, if they are on.
 +void utdeck_touch_draw();
 --- a/src/vulkan.cpp	2026-12-03 14:46:38.023560303 -0500
-+++ b/src/vulkan.cpp	2026-12-03 15:20:17.909978705 -0500
++++ b/src/vulkan.cpp	2026-12-03 16:05:16.613049944 -0500
 @@ -65,6 +65,7 @@
  #include "imgui_utils.h"
  #include "fps_limiter.h"

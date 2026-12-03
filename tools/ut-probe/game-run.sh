@@ -247,10 +247,19 @@ fi
 # elsewhere stays the mouse. Not for native or Linux programs (Wine sorts the fingers), nor an install script.
 # Every Windows game with the menu gets the layout and the socket, for the menu by touch: with the controls off
 # (or none), a tap shows the layout's menu button for 3 s, and a tap on it opens the menu.
+# Stage 8.4: the controls can be moved, hidden and resized per game (the menu's edit mode); the game's edits are
+# kept in utdeck-touch.conf next to its utdeck-env, and the helper writes the working layout (the default with
+# the edits) into its folder, which Wine and MangoHud read (UTDECK_TOUCH_LAYOUT); the helper reads the default
+# (UTDECK_TOUCH_DEFAULT) and the edits (UTDECK_TOUCH_CONF).
 touch=0
 if [ $menu = 1 ] && [ $NATIVE = 0 ] && [ -f "$W/touch-default.layout" ]; then
-    export UTDECK_TOUCH_LAYOUT=$W/touch-default.layout \
-        UTDECK_TOUCH_SOCKET=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/utdeck-input/touch
+    tdir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/utdeck-input
+    export UTDECK_TOUCH_LAYOUT=$tdir/touch.layout UTDECK_TOUCH_SOCKET=$tdir/touch \
+        UTDECK_TOUCH_DEFAULT=$W/touch-default.layout
+    case "$LABEL" in
+    steam-*) [ -n "${STEAM_COMPAT_DATA_PATH:-}" ] && export UTDECK_TOUCH_CONF=$STEAM_COMPAT_DATA_PATH/utdeck-touch.conf ;;
+    own-*) export UTDECK_TOUCH_CONF=$W/own/${LABEL#own-}/utdeck-touch.conf ;;
+    esac
     [ "${UTDECK_TOUCH_CONTROLS:-0}" = 1 ] && touch=1
 fi
 # The limit (stage 6.7): off or a whole number of frames a second, 15 to 240 (the app offers the ones
