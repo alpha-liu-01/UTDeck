@@ -140,12 +140,28 @@ fi
 
 # Hidden Steam's ARM64 graphics settings, and in the chain phase what game-run.sh's env.sh set for ARM64
 # programs (Mesa's paths, MangoHud's ARM64 layer, zink forced, GStreamer's ARM64 plugins, Wine's own):
-# none of it may reach the container (see the top). MangoHud for x86-64 games comes with stage 7.5 step 2.
+# none of it may reach the container (see the top). The overlay and the frame rate limit (stage 7.5 step
+# 2) come back below, as the x86 system's x86-64 MangoHud.
 unset VK_DRIVER_FILES VK_ICD_FILENAMES VK_ADD_DRIVER_FILES __EGL_VENDOR_LIBRARY_FILENAMES \
     __EGL_VENDOR_LIBRARY_DIRS LD_LIBRARY_PATH LD_PRELOAD VK_ADD_LAYER_PATH MESA_LOADER_DRIVER_OVERRIDE \
     GST_PLUGIN_PATH GST_REGISTRY_1_0 MANGOHUD MANGOHUD_CONFIGFILE VK_LOADER_LAYERS_ENABLE \
     WINEPREFIX WINEDEBUG WINEDLLOVERRIDES HODLL
 [ -n "${UTDECK_LINUX_PRELOAD:-}" ] && export LD_PRELOAD="$UTDECK_LINUX_PRELOAD"
+# The overlay and the frame rate limit (game-run.sh's settings file for this run): UTDeck's x86-64
+# MangoHud in the x86 system, an implicit Vulkan layer that MANGOHUD=1 enables. Steam's container takes
+# the graphics provider's Vulkan layers with its drivers, and passes these variables in; the settings
+# file is under the home folder, which the container shares.
+if [ -n "${UTDECK_LINUX_MANGOHUD:-}" ]; then
+    export MANGOHUD=1 MANGOHUD_CONFIGFILE="$UTDECK_LINUX_MANGOHUD" \
+        VK_LOADER_LAYERS_ENABLE="${UTDECK_LINUX_MANGOHUD_LAYERS:-VK_LAYER_MANGOHUD_overlay_x86_64}"
+    log "  overlay: UTDeck's x86-64 MangoHud, settings $UTDECK_LINUX_MANGOHUD"
+fi
+# The limit on the panel's refresh grid (MangoHud patch 0004): the display service's timing file is in
+# /run, which the container replaces with its own; its folder is shown to the container read-only.
+if [ -n "${UTDECK_DISPLAY_TIMING:-}" ] && [ -d "${UTDECK_DISPLAY_TIMING%/*}" ]; then
+    export PRESSURE_VESSEL_FILESYSTEMS_RO="${PRESSURE_VESSEL_FILESYSTEMS_RO:+$PRESSURE_VESSEL_FILESYSTEMS_RO:}${UTDECK_DISPLAY_TIMING%/*}"
+    log "  limit: the display's timing ($UTDECK_DISPLAY_TIMING) shown to the container"
+fi
 for v in ${UTDECK_LINUX_ENV:-}; do
     case "$v" in
     [A-Za-z_]*=*) n=${v%%=*}; case "$n" in *[!A-Za-z0-9_]*) continue ;; esac; export "$v"; log "  UTDECK_LINUX_ENV: $v" ;;
@@ -237,7 +253,7 @@ export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=${SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS:-0}
 export STEAM_COMPAT_TOOL_PATHS="${STEAM_COMPAT_TOOL_PATHS:+$STEAM_COMPAT_TOOL_PATHS:}${SCOUT:+$SCOUT:}$RT:$FEXT"
 export STEAM_COMPAT_MOUNTS="${STEAM_COMPAT_MOUNTS:+$STEAM_COMPAT_MOUNTS:}${SCOUT:+$SCOUT:}$RT:$FEXT"
 
-env | grep -E '^(STEAM_COMPAT_[A-Z_]+|SteamAppId|SteamGameId|STEAM_RUNTIME[A-Z_]*|PRESSURE_VESSEL_[A-Z_]+|FEX_[A-Z_]+|LD_LIBRARY_PATH|LD_PRELOAD|VK_[A-Z_]+|__EGL_VENDOR_LIBRARY_FILENAMES|MESA_[A-Z_]+|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|SDL_VIDEODRIVER|SDL_DYNAMIC_API|SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS|DESKTOP_FILE_HINT|UTDECK_IN_SCOPE|PWD)=' \
+env | grep -E '^(STEAM_COMPAT_[A-Z_]+|SteamAppId|SteamGameId|STEAM_RUNTIME[A-Z_]*|PRESSURE_VESSEL_[A-Z_]+|FEX_[A-Z_]+|LD_LIBRARY_PATH|LD_PRELOAD|VK_[A-Z_]+|__EGL_VENDOR_LIBRARY_FILENAMES|MESA_[A-Z_]+|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|SDL_VIDEODRIVER|SDL_DYNAMIC_API|SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS|MANGOHUD|MANGOHUD_CONFIGFILE|vblank_mode|DESKTOP_FILE_HINT|UTDECK_IN_SCOPE|PWD)=' \
     | sed 's/^/  env: /' | sort >> "$LOG"
 if [ -n "$SCOUT" ]; then
     log "  runs: $FEXT/fex-compat-tool $VERB -- $RT/_v2-entry-point --verb=$VERB -- $SCOUT/scout-on-soldier-entry-point-v2 -- ..."

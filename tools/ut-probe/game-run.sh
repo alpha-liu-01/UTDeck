@@ -218,11 +218,20 @@ fi
 # own 10-pixel margin there (-90 is 100 in all).
 overlay=${UTDECK_OVERLAY:-off} limit=${UTDECK_FPS_LIMIT:-off}
 [ "${UTDECK_SETUP_RUN:-0}" = 1 ] && overlay=off limit=off
-# A Steam Linux game (x86-64 under FEX): the runtime's MangoHud is an ARM64 layer, which an x86-64 game
-# cannot load (utdeck-linux clears it anyway); MangoHud for x86-64 games is stage 7.5 step 2.
-if [ "$MACH" = chain ] && { [ "$overlay" != off ] || [ "$limit" != off ]; }; then
-    echo "overlay ($overlay) and frame rate limit ($limit): not yet for Linux x86-64 games (no x86-64 MangoHud, stage 7.5 step 2)" >> $B.log
-    overlay=off limit=off
+# A Steam Linux game (x86-64 under FEX, stage 7.5 step 2): the runtime's MangoHud is an ARM64 layer,
+# which an x86-64 game cannot load; the x86 system has UTDeck's x86-64 build of the same MangoHud
+# (tools/fex-rootfs/build-x86-system.sh), which Steam's container takes from it as the graphics provider.
+# Ubuntu's MangoHud 0.7 (an x86 system from before 2026-12-03) has none of UTDeck's patches: the overlay
+# and the limit stay off with it.
+MH_LAYER=$W/runtime/lib/gpu/layers/MangoHud.json MH_NAME=VK_LAYER_MANGOHUD_overlay_aarch64
+if [ "$MACH" = chain ]; then
+    MH_LAYER=$HOME/utdeck-probe/fex-rootfs/Ubuntu_24_04/usr/share/vulkan/implicit_layer.d/MangoHud.x86_64.json
+    MH_NAME=VK_LAYER_MANGOHUD_overlay_x86_64
+    if [ -f "$MH_LAYER" ] && ! grep -q '"/usr/lib/x86_64-linux-gnu/libMangoHud.so"' "$MH_LAYER"; then
+        [ "$overlay" != off ] || [ "$limit" != off ] && \
+            echo "overlay ($overlay) and frame rate limit ($limit): the x86 system has Ubuntu's MangoHud, not UTDeck's (update the x86 system), left off" >> $B.log
+        overlay=off limit=off
+    fi
 fi
 case "$overlay" in fps|frametime|full|off) ;; *) echo "overlay: unknown setting \"$overlay\", left off" >> $B.log; overlay=off ;; esac
 # The limit (stage 6.7): off or a whole number of frames a second, 15 to 240 (the app offers the ones
@@ -433,7 +442,7 @@ if [ "${UTDECK_FEX_STATS:-0}" = 1 ]; then
     else echo "fex: statistics on, on the overlay" >> $B.log; fi
 fi
 if [ "$overlay" != off ] || [ "$limit" != off ]; then
-    if [ -f $W/runtime/lib/gpu/layers/MangoHud.json ]; then
+    if [ -f "$MH_LAYER" ]; then
         pos=${UTDECK_OVERLAY_POSITION:-top-left}
         case "$pos" in top-left) side=100 ;; top-right) side=-90 ;; top-center) side=0 ;; *) pos=top-left side=100 ;; esac
         {
@@ -461,11 +470,17 @@ if [ "$overlay" != off ] || [ "$limit" != off ]; then
             fi
         } > $B.overlay.conf
         # The layer's name once, before any other layers already asked for.
-        layers=VK_LAYER_MANGOHUD_overlay_aarch64
+        layers=$MH_NAME
         for l in $(echo "${VK_LOADER_LAYERS_ENABLE:-}" | tr ',' ' '); do
-            [ "$l" = VK_LAYER_MANGOHUD_overlay_aarch64 ] || layers="$layers,$l"
+            [ "$l" = $MH_NAME ] || layers="$layers,$l"
         done
-        export MANGOHUD=1 MANGOHUD_CONFIGFILE=$B.overlay.conf VK_LOADER_LAYERS_ENABLE=$layers
+        if [ "$MACH" = chain ]; then
+            # utdeck-linux clears every ARM64 setting before Steam's container starts, then sets the
+            # x86-64 layer's from this (MANGOHUD=1 enables it; its name for Vulkan's loader as here).
+            export UTDECK_LINUX_MANGOHUD=$B.overlay.conf UTDECK_LINUX_MANGOHUD_LAYERS=$layers
+        else
+            export MANGOHUD=1 MANGOHUD_CONFIGFILE=$B.overlay.conf VK_LOADER_LAYERS_ENABLE=$layers
+        fi
         [ "$overlay" != off ] && echo "overlay: $overlay, $pos" >> $B.log
         [ "$limit" != off ] && echo "frame rate limit: $fps" >> $B.log
         # OpenGL games (through zink) with a limit (stage 6.3, F12): no vsync wait, the limit alone paces
@@ -480,7 +495,7 @@ if [ "$overlay" != off ] || [ "$limit" != off ]; then
             echo "opengl: no vsync wait (vblank_mode=0), the limit paces" >> $B.log
         fi
     else
-        echo "overlay ($overlay) and frame rate limit ($limit) asked, but this runtime has no MangoHud (lib/gpu/layers)" >> $B.log
+        echo "overlay ($overlay) and frame rate limit ($limit) asked, but there is no MangoHud ($MH_LAYER)" >> $B.log
     fi
 fi
 # NTSync (stage 6.4): where the kernel has the ntsync driver (/dev/ntsync; on the OnePlus Ace 5 the
@@ -788,6 +803,13 @@ esac
 # Pause (stage 3.6): UTDECK_PAUSE=1 freezes the game's Windows processes while Lomiri's lock screen
 # is up, the screen is off or another app is in front, and wakes them on return; off unless set.
 [ "${UTDECK_PAUSE:-0}" = 1 ] && { python3 "$W/utdeck-pause.py" "$G" "$B.log" & PP=$!; }
+# The volume buttons (stage 7.5, L14): they set the "multimedia" role's volume, which env.sh's PULSE_PROP
+# gives the game's connection; a library that makes its streams with a role of its own (OpenAL Soft 1.19.1
+# in Steam's Linux runtime blanks it, SDL2 says "game") won over it, and the game played at a fixed 100 %.
+# The helper gives such streams of this run's processes the role's volume and mute, and follows them.
+# Streams with the role are left alone (Wine's). UTDECK_VOLUME_FOLLOW=0 turns it off for a game.
+[ "${UTDECK_VOLUME_FOLLOW:-1}" != 0 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] \
+    && { python3 -I "$W/utdeck-volume.py" $$ "$B.log" & VP=$!; }
 # Keep-awake (stage 4.7): UTDECK_KEEP_AWAKE=1 keeps the screen on while the game is in front (played
 # with a controller, nobody touches the screen, and its timeout turned it off mid-game); not for an
 # install script. Released when the game ends, or as soon as this helper ends for any reason.
@@ -1001,6 +1023,7 @@ steam_cores_back   # before Steam's cloud sync, which starts when this script en
 [ -n "${RP:-}" ] && kill $RP 2>/dev/null   # Steam's memory helper, if it still waits
 [ -n "${FP:-}" ] && kill $FP 2>/dev/null   # Steam back to its desktop layout (the helper logs it)
 [ -n "${CW:-}" ] && kill $CW 2>/dev/null   # the close watcher of a Steam Linux game
+[ -n "${VP:-}" ] && kill $VP 2>/dev/null   # the volume follower
 [ -n "${BP:-}" ] && wait $BP   # its summary line, within 2 s of the game's end
 [ -n "${PP:-}" ] && wait $PP
 # Every frame of the run, summed up (stage 6.1, F14): a runtime without patch 0031 writes none.

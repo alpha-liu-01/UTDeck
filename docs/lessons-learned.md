@@ -2731,3 +2731,19 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   made for a controller (no mouse or keyboard support). Lessons: test the platform with a program that
   shows exactly what it receives, and read what the game itself supports, before suspecting the
   platform.
+- **The volume buttons did not reach a Linux game's sound (stage 7.5, 2026-12-03; L14, fixed).** Lomiri got the buttons
+  (its popup showed), but on Ubuntu Touch they set the volume of a media role, and Goat Simulator's stream
+  had none: the OpenAL Soft in Steam's runtime (1.19.1) blanks `media.role` on every stream it makes, which
+  beats the role UTDeck gives the program's connection (`PULSE_PROP`). Found by comparing the client's and
+  the stream's properties (`pactl list clients`, `pactl list sink-inputs`) and reading that OpenAL's source.
+  Lesson: a property set on the connection is only a default; a library can still overwrite it per
+  stream. And a second one: giving the game's streams the right volume was not enough, because the sound
+  indicator chooses which role the buttons change from the streams that play (none of the multimedia role:
+  the ringtone's). Measure what the buttons change before deciding what to follow.
+
+- **A "nothing is running" check matched its own command (2026-12-02/03, UTDeck's tooling).** The bracket trick
+  (`pgrep -f "[g]ame-run.sh"`) keeps a pattern from matching itself, but not from matching the rest of the
+  same command line: an adb command that checked for `[g]ame-run.sh` and then moved `game-run.sh.new` into
+  place found itself and stopped (harmless: nothing was moved); twice a kill by such a pattern ended the
+  command that ran it. Lesson: run the check in a call of its own, with nothing else on the line, and kill
+  by pid.

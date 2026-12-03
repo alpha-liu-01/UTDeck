@@ -7,7 +7,8 @@
 #
 #   tools/fex-rootfs/build-x86-system.sh   -> build/fex-rootfs/utdeck-x86-system-<date>.tar.zst
 #
-# Needs: TARGET=x86_64 tools/mesa-build/build-zink.sh first (build/zink-x86_64/stage), unsquashfs, and
+# Needs: TARGET=x86_64 tools/mesa-build/build-zink.sh first (build/zink-x86_64/stage),
+# TARGET=x86_64 tools/mangohud-build/build-mangohud.sh (build/mangohud-x86_64/stage), unsquashfs, and
 # Python's xxhash (FEX publishes XXH3-64 hashes; a throwaway environment under build/fex-rootfs is made
 # for it if the PC has none).
 #
@@ -26,7 +27,11 @@
 #   - so do the old Mesa's Vulkan layers (VkLayer_MESA_*: device_select, anti_lag, overlay,
 #     screenshot). device_select loads by itself into every Vulkan program and, under zink's GLX, died
 #     on "undefined symbol: vkGetDeviceProcAddr" and took the program with it (2026-12-02); it only
-#     chooses among several GPUs, and there is one. UTDeck's Mesa builds no layers.
+#     chooses among several GPUs, and there is one. UTDeck's Mesa builds no layers;
+#   - UTDeck's MangoHud (0.8.4 with UTDeck's patches, x86-64, stage 7.5 step 2) replaces the image's
+#     (Ubuntu's 0.7.1): the overlay and the frame rate limit for Linux games, the same as the runtime's
+#     ARM64 one gives Windows games. Its Vulkan layer (VK_LAYER_MANGOHUD_overlay_x86_64) loads only when
+#     game-run.sh asks for it (MANGOHUD=1); Steam's container takes it from the graphics provider.
 set -eu
 REPO_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 NAME=Ubuntu_24_04
@@ -34,6 +39,7 @@ URL=https://rootfs.fex-emu.gg/Ubuntu_24_04/2026-08-11/Ubuntu_24_04.sqsh
 XXH3=3517e0e5ea25a473
 OUT=$REPO_DIR/build/fex-rootfs
 MESA=$REPO_DIR/build/zink-x86_64
+MH=$REPO_DIR/build/mangohud-x86_64
 TREE=$OUT/$NAME
 L64=usr/lib/x86_64-linux-gnu
 L32=usr/lib/i386-linux-gnu
@@ -41,6 +47,8 @@ L32=usr/lib/i386-linux-gnu
 [ -f "$MESA/stage/$L64/libvulkan_freedreno.so" ] \
     || { echo "no x86-64 Mesa: run TARGET=x86_64 tools/mesa-build/build-zink.sh first" >&2; exit 1; }
 grep -q "^target: x86_64" "$MESA/BUILD-INFO" || { echo "$MESA is not an x86_64 build" >&2; exit 1; }
+[ -f "$MH/stage/$L64/libMangoHud.so" ] && grep -q "^target: x86_64" "$MH/BUILD-INFO" \
+    || { echo "no x86-64 MangoHud: run TARGET=x86_64 tools/mangohud-build/build-mangohud.sh first" >&2; exit 1; }
 command -v unsquashfs > /dev/null || { echo "unsquashfs is missing (squashfs-tools)" >&2; exit 1; }
 
 # The image, checked (a download goes into its own folder, as data).
@@ -95,6 +103,13 @@ cat > usr/share/vulkan/icd.d/freedreno_icd.i686.json <<'EOF'
 }
 EOF
 
+# The overlay: UTDeck's MangoHud in place of Ubuntu's (its files, not its package entry: nothing in the
+# x86 system runs apt). The layer library, its OpenGL and shim companions, and the layer's description,
+# which names the library by its full path.
+rm -rf "$L64/mangohud" usr/share/vulkan/implicit_layer.d/MangoHud.x86_64.json usr/bin/mangohud
+cp -a "$MH/stage/$L64/"libMangoHud*.so "$L64/"
+cp "$MH/stage/usr/share/vulkan/implicit_layer.d/MangoHud.x86_64.json" usr/share/vulkan/implicit_layer.d/
+
 # The library cache (etc/ld.so.cache), rebuilt now that the system's libraries
 # changed: pressure-vessel (Steam's container) follows the graphics provider's libraries through it,
 # and without our libgallium and libGLX_mesa listed it gave games no EGL ("Could not find
@@ -113,11 +128,13 @@ done
 
 STAMP=$(date -u +%Y%m%d)
 {
-    echo "UTDeck x86 system $STAMP (stage 7.3)"
+    echo "UTDeck x86 system $STAMP (stage 7.3, the overlay from stage 7.5)"
     echo "base: $URL (XXH3-64 $XXH3)"
     echo "graphics, x86-64: UTDeck's Mesa"
     sed 's/^/  /' "$MESA/BUILD-INFO"
     echo "graphics, i386: the image's Mesa (not changed yet)"
+    echo "overlay, x86-64: UTDeck's MangoHud"
+    sed 's/^/  /' "$MH/BUILD-INFO"
 } > UTDECK-BUILD-INFO
 cd "$OUT"
 rm -f utdeck-x86-system-*.tar.zst

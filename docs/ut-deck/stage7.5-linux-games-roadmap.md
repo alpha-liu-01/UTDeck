@@ -46,6 +46,9 @@ Open, each found with Desk Job (details in [stage7-roadmap.md](stage7-roadmap.md
 | L9 | UTDeck's hidden library acted on the controller during a Linux game: it started Tales of Arise, then wiliwili, behind Desk Job; two runs at once then left the first game running with the app believing none ran | the app's controller navigation followed only its window being active, and during Desk Job (its X11 window in front, attributed to UTDeck's app) the hidden app kept the controllers open the whole run; the app also never refused a second game | UTDeck: navigation off whenever a game owns the front (app 0.3.76); `Library::play()` refuses a second game while one runs |
 | L10 | held sideways on the landscape X screen, Desk Job's borderless fullscreen came up fullscreen in one start of five; otherwise Lomiri's bar stays, the window is 2780x1192 and the game, drawing 2780x1264, makes GPU write faults | the game asks for fullscreen 2 ms after mapping and Mir applies it, then 35 ms later Lomiri requests the restored state: `Stage.qml` applies the app's saved window state when the surface is first drawn unless `window.state` already reads fullscreen (a race) | the port: **fixed** 2026-12-03 (giuliac-ut `cfd0e85`, image `5006d032...`: `mir1-0004`, the main cause, Mir wrote its old copy of the state back over the request; `qtmir-0005`, Lomiri's saved state at the first frame; P14) |
 | L11 | in fullscreen Desk Job on the landscape X screen, touch works on the OK button shown at launch, then no menu answers a tap | not UTDeck's: X11 touch is right (UTDeck's `inputtest-x11`: all nine targets, dots under the finger, a trail while dragging), and Desk Job's menus are made for a controller (keyboard and mouse are not supported; touch is used in one scene, writing a name) | none; the touch in that scene to check when a run gets there |
+| L12 | Desk Job at the full 2780x1264 is GPU-bound: the GPU at its top clock (903 MHz) and 97-99 % busy, 30 fps held, dropping to 22 in heavier scenes, at 8-10 W | the X screen offers one mode, its own size (Xwayland emulates smaller modes only with `wp_viewporter`, which Mir 1.8.3 lacks, port note), so a game's resolution list has nothing smaller | to decide: a game's own render scale where it has one, or a lower resolution for X11 games from UTDeck (step 6, L5) or the port (`wp_viewporter`) |
+| L13 | Goat Simulator's Linux build (OpenGL through zink) runs slower than its 32-bit Windows build: 35 fps at 640x480, 4.2 W | (1) its saved "auto" clock profile (from the Windows build) capped the cores and the GPU, and the biggest core sat at 100 % at its 1939 MHz ceiling; (2) under FEX a Linux game's whole graphics driver (Mesa's GL state tracker, zink and Turnip, all x86-64 code in the x86 system) is emulated with the game, while for a Windows game the Vulkan driver (Turnip) is always ARM64 code, reached through Wine's thunks, and so is DXVK for an x86-64 game (ARM64EC; a 32-bit game's DXVK is emulated, as Goat Simulator's Windows build's is); OpenGL through zink is also the heaviest driver path | to measure: the same run at full speed, with FEX's statistics; then FEX's thunks (its forwarding of GL and Vulkan calls to the phone's ARM64 libraries) as the real cure, if Steam's FEX tool can use them in its container |
+| L14 | in Goat Simulator (Linux, X11, fullscreen) the volume buttons do not change the volume | the buttons reach Lomiri (its volume popup shows), but they set the volume of the "multimedia" media role (ayatana-indicator-sound, PulseAudio's stream-restore; the sink itself stays at 100 %), and the game's stream has no role: OpenAL Soft 1.19.1 (Steam's runtime, which the game plays through) blanks `media.role` and `phonon.streamid` on every stream it makes (`prop_filter`, always, no setting), which wins over the `media.role=multimedia` that `PULSE_PROP` gives the game's client; newer OpenAL Soft no longer does it | UTDeck: `utdeck-volume.py`, started by `game-run.sh` for every game: the game's streams without the multimedia role follow that role's volume and mute (**fixed** 2026-12-03, with Goat Simulator) |
 | L6 | the x86 system (`fex-rootfs`) is pushed by hand; the runtime on the phone still has Mesa without X11 | not packaged yet | UTDeck: a runtime release with patches 0009-0012 and X11, and the x86 system as a download the app installs, as the runtime is |
 
 ## UTDeck's settings for a Linux game
@@ -240,4 +243,104 @@ press, the screen's full landscape size.
   made for a controller: keyboard and mouse are not supported by the game, and its touchscreen use is one
   scene (writing the player's name). The OK button answering at launch fits that (a dialog before the
   game's own menus). Left: the touch in that scene, when a run reaches it.
+
+- 2026-12-03: **Step 2 built and put on the phone, not yet tried.** UTDeck's MangoHud 0.8.4 with its six patches
+  for x86-64 (`TARGET=x86_64 tools/mangohud-build/build-mangohud.sh`: native in the same container, X11 and
+  Wayland, FEX statistics; it needs `libwayland-client`, `libxkbcommon` and glibc 2.38, all in the x86
+  system). `build-x86-system.sh` puts it in place of Ubuntu's MangoHud 0.7.1 (layer
+  `VK_LAYER_MANGOHUD_overlay_x86_64`, by its full path). `game-run.sh` gives a Linux game the same overlay
+  and limit file as a Windows game (left off, with a log line, while the x86 system still has Ubuntu's
+  MangoHud); `utdeck-linux` sets `MANGOHUD=1`, the file and the layer's name after clearing the ARM64
+  settings, and shows the display service's timing folder (`/run/utdeck`, which the container replaces)
+  to the container read-only (`PRESSURE_VESSEL_FILESYSTEMS_RO`), for the limit on the panel's refresh grid.
+  On the phone: the x86 system's MangoHud swapped by hand (Ubuntu's kept in
+  `fex-rootfs/ubuntu-mangohud-0.7-backup-20261203`), both scripts pushed (no game running).
+- 2026-12-03: **Step 2 works with Desk Job** (00:46:37, overlay full, limit 30, the maintainer: "information on
+  MangoHud seems okay"). The run's log: the display service set the panel to 60.08 Hz for the limit
+  (30.04 fps), `utdeck-linux` set the x86-64 layer and showed `/run/utdeck` to the container, and the
+  x86-64 MangoHud logged inside Steam's container "fps limit on the display's grid: period 16643222 ns"
+  (patch 0004 read the timing file), its thermal zone and the phone's battery (patches 0002, 0005, 0006).
+  The maintainer's screenshot: "VULKAN 30 fps, 33.3 ms, min 31.3 max 35.4", CPU 26 %, GPU 87 % at
+  834 MHz, 72/77 degC, RAM 7.9 GiB, battery 92 %, 8.1 W, placed as on Windows games. No GPU fault. The
+  game later fell to 22 fps: the sampler shows the GPU at its top clock and 97-99 % busy, temperatures
+  steady (GPU 76-81 degC), so the game's load at 2780x1264, not throttling: L12. Not tried yet: FEX's
+  statistics from inside the container, and an OpenGL Linux game (zink) with the overlay.
+
+- 2026-12-03: **FEX's statistics work for Linux games** (01:01:40, `UTDECK_FEX_STATS=1` in Desk Job's advanced
+  lines): `FEX_PROFILESTATS=1` reached the container, FEX wrote its counters for each emulated process
+  (`/dev/shm/fex-<pid>-stats`, the game's among them: pid 89146), and the x86-64 MangoHud showed them (the
+  maintainer: "FEX seems to have very little load", as expected once the game's code is translated). The
+  setting is a line to type, not a switch: step 6 (the game's page) should offer it as one.
+- 2026-12-03: **Goat Simulator switched to its Linux build** (the maintainer's OK; for an OpenGL Linux game with
+  the overlay). Its Linux launch entries have a 32-bit (`Binaries/linux-x86`) and a 64-bit
+  (`Binaries/linux-amd64`) build, read from Steam's app data on the phone; Steam starts the 64-bit one.
+  Hidden Steam stopped, `set-default.py --app 265930 utdeck-linux`, Steam started: it installed the Linux
+  depot (265932) by downloading only 29 MB (the Windows and Linux builds share the game's data), the
+  Windows binaries went, both Linux ones came. The Windows prefix (`compatdata/265930/pfx`, its saves)
+  stays. Back to Windows: `set-default.py --app 265930 utdeck-proton`.
+- 2026-12-03: **Goat Simulator's Linux build runs, slowly (L13).** 01:10:57, overlay full, limit 60: the picture
+  right and playable (the maintainer), the overlay's API line reads "ZINK" (MangoHud sits under zink, at
+  Vulkan, and names zink's engine). 35 fps at its lowest resolution (640x480), 4.2 W, slower than its
+  32-bit Windows build. The run's log: the game's saved `UTDECK_CLOCKS=auto` (set for the Windows build)
+  put ceilings on every core and the GPU (policy7 1939200, policy2 1920000, policy5 1075200, policy0
+  672000, gpu 629000 kHz) and turned the CPU boost off; the sampler: the biggest core (c7) at 100 % at its
+  1939 MHz ceiling, the middle cores 74 %, the GPU 61 % at 231 MHz. So one thread is CPU-bound, at a
+  capped clock. Why that thread is so busy: the game and its whole graphics driver run as emulated x86-64
+  code (see L13); a Windows game's Vulkan driver is ARM64.
+- 2026-12-03: **Goat Simulator at full speed with FEX's statistics** (01:19:48, no clock profile, 640x480): about
+  46 fps (35 under the auto profile) at 8.2-8.4 W. The sampler: the biggest core at 97-99 % at its full
+  3244 MHz, the middle cores 62-66 %, the GPU 68-72 % busy at its lowest clock (231 MHz). So one emulated
+  thread is the limit even unthrottled, and the GPU has room: L13's second part. A screen capture
+  (`mirscreencast`) showed MangoHud's FEX lines present: "FEX-2607-76-g37265b1", type Linux64, SIGBUS, SMC
+  and soft-float all 0, the JIT's top threads and load empty. The JIT's load counts only the time FEX
+  spends translating new code, which is near zero once a game's code is translated; the cost of running
+  the translated code (the game and its driver) does not appear there, only as CPU load. New: L14, the
+  volume buttons do nothing during this game.
+
+- 2026-12-03: Goat Simulator's picture at 640x480 fits the screen's height (4:3, black at the sides, the
+  overlay over the game; the maintainer): what the screen capture showed, turned. Not a problem.
+- 2026-12-03: **Step 3, part 1 built locally, not released** (the maintainer: more changes are likely tonight; the
+  x86 system as a download and the app's part wait). `PARTS="gpu overlay" build-runtime.sh` on top of the
+  last full build: runtime `11.16-20261203` (`build/runtime/utdeck-runtime-11.16-20261203.tar.xz`, 232 MB,
+  1.3 GB unpacked) with Mesa 26.3.1 and patches 0000-0007 and 0009-0012 (Turnip `5ab5541c...`, gallium
+  `6cd9f5a0...`), zink's GLX in `lib/gpu/glx/` (`15cb813f...`), and the ARM64 MangoHud rebuilt after the
+  build script's new x86-64 target (`f33dedbe...`, target aarch64). The phone still runs
+  `runtime-11.16-20261201.2` with Turnip and 0012 put in by hand and no `glx/`.
+- 2026-12-03: **Runtime `11.16-20261203` installed on the Ace 5** (the maintainer's OK, `runtime-push.sh`, no game
+  running): `wine/runtime` points at it, its Turnip (`5ab5541c...`) and GLX (`15cb813f...`) as built, and
+  `lib/gpu/glx/` present; `runtime-11.16-20261201.2` kept for going back, `runtime-11.16-20261201`
+  removed. The scripts it installs match the repository (`game-run.sh` `2e7b1954...`). Hidden Steam,
+  started before the switch, still has the old runtime's libraries loaded until its next start.
+- 2026-12-03: **L14's cause found.** With Goat Simulator playing, the volume popup shows (Lomiri gets the
+  buttons) but the sound stays. `pactl list sink-inputs`: the game's stream ("Playback Stream",
+  application GoatGame) has `media.role = hex:` and `phonon.streamid = hex:` (empty), so stream-restore
+  files it by application name at 100 %, outside the "multimedia" role the buttons set; the game's
+  client has `media.role = "multimedia"` (from `PULSE_PROP`, which reached the container). The game's
+  sound goes through `libopenal.so.1.19.1` (Steam's runtime), whose PulseAudio backend makes every stream
+  with a property list that blanks both (`Alc/backends/pulseaudio.c`, lines 1798-1800, 786), and a
+  stream's own value wins over its client's. Current OpenAL Soft makes streams without it. Steam's FEX
+  tool drops `LD_PRELOAD`, so a library shim in the container is no way in; the fix goes on the phone's
+  side.
+- 2026-12-03: **L14's fix built: `tools/ut-probe/utdeck-volume.py`.** It runs beside the game (started by
+  `game-run.sh`, every game but install scripts; `UTDECK_VOLUME_FOLLOW=0` turns it off), connected to
+  PulseAudio through the phone's libpulse. It reads the "multimedia" role's volume and mute from
+  stream-restore (the store the buttons write), and gives them to every sound stream of a process in
+  game-run.sh's own group (its scope or unit, compared by `/proc/<pid>/cgroup`) that lacks the role,
+  then follows each change of the role and each new stream. Never above 100 % (where such a stream plays
+  without it) nor above the role. Streams with the role (Wine's) are left to PulseAudio. Tried alone on
+  the Ace 5: a short system sound played with `media.role=game` in the helper's group was at the role's
+  48 % within 0.4 s, one log line. Added to `runtime-push.sh` and `home-files.sh` (the app's click).
+- 2026-12-03: **L14, first try with Goat Simulator: the game's streams took the multimedia volume (48 %), but the
+  buttons still did nothing.** Measured with the role volumes logged while the maintainer pressed: with no
+  stream of the multimedia role playing, the sound indicator turns the buttons to the "alert" role (the
+  ringtone's volume: 40 % went to 14 % and back to 18 %, multimedia unchanged). A paused (corked)
+  multimedia stream does not count; one that plays does (a silent file played with the role: multimedia
+  48 % to 44 % and back, alert unchanged). So `utdeck-volume.py` now also plays a silent stream with the
+  multimedia role (8 kHz mono, 2 s blocks) while it follows at least one of the game's streams, and stops
+  it when the last one goes; tried alone on the Ace 5 (started with a test stream, gone 1 s after it). The
+  ringtone's volume is left at 18 % by the test presses.
+- 2026-12-03: **L14 fixed: the volume buttons work in Goat Simulator** (01:59:35, the maintainer). The run's log:
+  the helper started its silent multimedia stream, took the game's stream (role none) at the multimedia
+  volume, stopped the silence when the game closed that stream and started it again with the game's next
+  one (#38, then #40).
 
