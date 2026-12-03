@@ -1,0 +1,366 @@
+UTDeck (stage 8.2): the in-game menu, drawn from the file UTDeck's input helper writes.
+
+UTDeck's input helper (tools/ut-probe/utdeck-input.py) owns the in-game menu: a controller's Home button
+opens it, the helper holds the controllers while it is open, and it writes what the menu shows into a small
+file in memory, named by UTDECK_MENU_FILE ("title=", "sel=", one "item=LABEL|VALUE" a line, "hint="),
+replaced whole on each change and removed when the menu closes. This patch only draws that file, so the
+menu's behaviour can change without rebuilding MangoHud.
+
+- One stat() of the file a picture (in before_present); the file is read again only when it changed.
+- A value picked in the menu but not applied yet (the helper adds "|pending" after it) is drawn in amber.
+- While it exists: the game dimmed, and a panel on the left third of the picture (wider on a narrow one)
+  with the game's name, the lines (the selected one marked, its value between "<" and ">"), and the hints.
+  Drawn on ImGui's foreground list, over the HUD; the panel is opaque, so the HUD does not show through.
+- The text is a 26th of the picture's height (smaller if the widest line would not fit), from its own
+  48-pixel copy of MangoHud's font, added to the font atlas only for a game with UTDECK_MENU_FILE, so it
+  stays sharp at a phone's resolution.
+- With the HUD hidden (no_display=1, how game-run.sh loads MangoHud for a frame limit alone or for the
+  menu alone) the drawing pass runs while the menu is open; MangoHud's own n_frames count stays 0 then,
+  so that test also lets the menu through.
+
+--- a/src/font.cpp	2026-05-27 10:08:11.000000000 -0400
++++ b/src/font.cpp	2026-12-03 14:29:45.548386858 -0500
+@@ -4,6 +4,7 @@
+ #include "font_default.h"
+ #include "IconsForkAwesome.h"
+ #include "forkawesome.h"
++#include "utdeck_menu.h"
+ 
+ void create_fonts(ImFontAtlas* font_atlas, const overlay_params& params, ImFont*& small_font, ImFont*& text_font, ImFont*& secondary_font)
+ {
+@@ -118,5 +119,6 @@
+    else
+       text_font = font_atlas->Fonts[0];
+ 
++   utdeck_menu_add_font(font_atlas);   // UTDeck: the in-game menu's font, last
+    font_atlas->Build();
+ }
+--- a/src/meson.build	2026-05-27 10:08:11.000000000 -0400
++++ b/src/meson.build	2026-12-03 14:29:45.548472075 -0500
+@@ -53,6 +53,7 @@
+   'overlay.cpp',
+   'overlay_params.cpp',
+   'font.cpp',
++  'utdeck_menu.cpp',
+   'keybinds.cpp',
+   'font_unispace.c',
+   'logging.cpp',
+--- a/src/overlay.cpp	2026-05-27 10:08:11.000000000 -0400
++++ b/src/overlay.cpp	2026-12-03 14:29:45.548571478 -0500
+@@ -27,6 +27,7 @@
+ #include "fps_metrics.h"
+ #include "net.h"
+ #include "fex.h"
++#include "utdeck_menu.h"
+ #include "ftrace.h"
+ 
+ #ifdef __linux__
+@@ -742,6 +743,8 @@
+        ImGui::End();
+        ImGui::PopStyleVar();
+      }
++
++   utdeck_menu_draw();   // UTDeck: the in-game menu, over everything, while it is open
+ }
+ 
+ void init_cpu_stats(overlay_params& params)
+--- a/src/utdeck_menu.cpp	1969-12-31 19:00:00.000000000 -0500
++++ b/src/utdeck_menu.cpp	2026-12-03 14:29:55.268182249 -0500
+@@ -0,0 +1,232 @@
++// UTDeck (stage 8.2): the in-game menu. UTDeck's input helper (utdeck-input.py) owns the menu: its lines,
++// the selected one, what each does. While the menu is open it keeps a small file in memory, named by
++// UTDECK_MENU_FILE, replaced whole on each change and removed when the menu closes:
++//   title=<the game's name>
++//   sel=<the selected line, from 0>
++//   item=<label>|<value>        one per line, value empty for a line without one; "|pending" after the
++//                               value: picked but not applied yet (A applies it), drawn in amber
++//   hint=<a line of hints>
++// This part only draws it: a panel on the left third of the picture, the game dimmed behind it.
++#include "utdeck_menu.h"
++
++#include <imgui.h>
++#include <sys/stat.h>
++#include <algorithm>
++#include <cfloat>
++#include <cstdlib>
++#include <cstring>
++#include <fstream>
++#include <mutex>
++#include <string>
++#include <vector>
++
++#include "font_default.h"
++
++namespace {
++
++const char* kFontName = "utdeck-menu";
++const float kFontPx = 48.0f;    // baked size; drawn at about a 26th of the picture's height
++
++struct MenuItem {
++   std::string label, value;
++   bool pending;
++};
++
++struct MenuState {
++   std::mutex mtx;
++   bool init = false;
++   std::string path;
++   bool shown = false;
++   // what the file was when last read
++   ino_t ino = 0;
++   off_t size = -1;
++   long long mtime_ns = -1;
++   std::string title, hint;
++   int sel = 0;
++   std::vector<MenuItem> items;
++};
++
++MenuState& state()
++{
++   static MenuState s;
++   return s;
++}
++
++const char* menu_path()
++{
++   const char* p = getenv("UTDECK_MENU_FILE");
++   return (p && *p) ? p : nullptr;
++}
++
++void read_file(MenuState& s)
++{
++   std::ifstream f(s.path);
++   std::string line;
++   s.title.clear();
++   s.hint.clear();
++   s.items.clear();
++   s.sel = 0;
++   while (std::getline(f, line)) {
++      if (line.compare(0, 6, "title=") == 0)
++         s.title = line.substr(6);
++      else if (line.compare(0, 4, "sel=") == 0)
++         s.sel = atoi(line.c_str() + 4);
++      else if (line.compare(0, 5, "hint=") == 0)
++         s.hint = line.substr(5);
++      else if (line.compare(0, 5, "item=") == 0) {
++         std::string rest = line.substr(5);
++         size_t bar = rest.find('|');
++         if (bar == std::string::npos)
++            s.items.push_back({rest, "", false});
++         else {
++            std::string value = rest.substr(bar + 1);
++            size_t bar2 = value.find('|');
++            bool pending = bar2 != std::string::npos && value.substr(bar2 + 1) == "pending";
++            if (bar2 != std::string::npos)
++               value.erase(bar2);
++            s.items.push_back({rest.substr(0, bar), value, pending});
++         }
++      }
++   }
++}
++
++ImFont* menu_font()
++{
++   ImFontAtlas* atlas = ImGui::GetIO().Fonts;
++   if (atlas)
++      for (ImFont* f : atlas->Fonts)
++         if (f && f->ConfigData && strcmp(f->ConfigData->Name, kFontName) == 0)
++            return f;
++   return ImGui::GetFont();
++}
++
++} // namespace
++
++bool utdeck_menu_check()
++{
++   MenuState& s = state();
++   std::lock_guard<std::mutex> lk(s.mtx);
++   if (!s.init) {
++      s.init = true;
++      if (const char* p = menu_path())
++         s.path = p;
++   }
++   if (s.path.empty())
++      return false;
++   struct stat st;
++   if (stat(s.path.c_str(), &st) != 0) {
++      s.shown = false;
++      s.mtime_ns = -1;
++      return false;
++   }
++   long long mt = (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
++   // The helper replaces the file whole (a rename), so a change is a new inode as well as a new time.
++   if (!s.shown || st.st_ino != s.ino || st.st_size != s.size || mt != s.mtime_ns) {
++      read_file(s);
++      s.ino = st.st_ino;
++      s.size = st.st_size;
++      s.mtime_ns = mt;
++   }
++   s.shown = true;
++   return true;
++}
++
++bool utdeck_menu_shown()
++{
++   MenuState& s = state();
++   std::lock_guard<std::mutex> lk(s.mtx);
++   return s.shown;
++}
++
++void utdeck_menu_add_font(ImFontAtlas* atlas)
++{
++   if (!atlas || !menu_path())
++      return;
++   static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x2018, 0x201F, 0x2026, 0x2026, 0 };
++   ImFontConfig cfg;
++   cfg.OversampleH = 1;
++   cfg.OversampleV = 1;
++   cfg.PixelSnapH = true;
++   strncpy(cfg.Name, kFontName, sizeof(cfg.Name) - 1);
++   atlas->AddFontFromMemoryCompressedBase85TTF(GetDefaultCompressedFontDataTTFBase85(), kFontPx, &cfg, ranges);
++}
++
++void utdeck_menu_draw()
++{
++   MenuState& s = state();
++   std::lock_guard<std::mutex> lk(s.mtx);
++   if (!s.shown)
++      return;
++
++   ImDrawList* dl = ImGui::GetForegroundDrawList();
++   ImFont* font = menu_font();
++   const ImVec2 screen = ImGui::GetIO().DisplaySize;
++   const float W = screen.x, H = screen.y;
++   if (W < 64 || H < 64 || !font)
++      return;
++
++   // The panel: a third of the width on a landscape picture, wider where that would be too narrow.
++   float pw = std::min(W, std::max(W / 3.0f, H * 0.62f));
++   float pad = pw * 0.07f;
++   float inner = pw - 2 * pad;
++
++   // The text size: a 26th of the height, smaller if the widest line would not fit.
++   const float probe = 100.0f;
++   auto width_at = [&](const std::string& t, float px) {
++      return font->CalcTextSizeA(px, FLT_MAX, 0.0f, t.c_str()).x;
++   };
++   float need = width_at(s.title, probe) * 1.2f;
++   need = std::max(need, width_at(s.hint, probe) * 0.8f);
++   for (const auto& it : s.items) {
++      float w = width_at(it.label, probe);
++      if (!it.value.empty())
++         w += width_at("    < " + it.value + " >", probe);
++      need = std::max(need, w + probe * 0.6f);
++   }
++   float fs = H / 26.0f;
++   if (need > 0)
++      fs = std::min(fs, inner * probe / need);
++   fs = std::max(fs, 12.0f);
++
++   const ImU32 dim = IM_COL32(0, 0, 0, 120);
++   const ImU32 panel = IM_COL32(16, 18, 24, 255);
++   const ImU32 edge = IM_COL32(70, 130, 230, 255);
++   const ImU32 selbg = IM_COL32(52, 98, 190, 255);
++   const ImU32 text = IM_COL32(236, 238, 242, 255);
++   const ImU32 soft = IM_COL32(160, 166, 178, 255);
++   const ImU32 rule = IM_COL32(255, 255, 255, 40);
++   const ImU32 amber = IM_COL32(255, 196, 64, 255);   // a value picked, not applied yet
++
++   dl->AddRectFilled(ImVec2(pw, 0), ImVec2(W, H), dim);
++   dl->AddRectFilled(ImVec2(0, 0), ImVec2(pw, H), panel);
++   dl->AddRectFilled(ImVec2(pw - std::max(2.0f, fs * 0.08f), 0), ImVec2(pw, H), edge);
++
++   float y = H * 0.07f;
++   float tfs = fs * 1.2f;
++   dl->AddText(font, tfs, ImVec2(pad, y), text, s.title.c_str());
++   y += tfs * 1.5f;
++   dl->AddLine(ImVec2(pad, y), ImVec2(pw - pad, y), rule, std::max(1.0f, fs * 0.04f));
++   y += fs * 0.7f;
++
++   const float row = fs * 1.9f;
++   const float tx = pad + fs * 0.45f;
++   for (size_t i = 0; i < s.items.size(); i++) {
++      const auto& it = s.items[i];
++      bool sel = (int)i == s.sel;
++      float ty = y + (row - fs) * 0.5f;
++      if (sel)
++         dl->AddRectFilled(ImVec2(pad, y), ImVec2(pw - pad, y + row), selbg, fs * 0.25f);
++      dl->AddText(font, fs, ImVec2(tx, ty), text, it.label.c_str());
++      if (!it.value.empty()) {
++         std::string v = sel ? "< " + it.value + " >" : it.value;
++         float vw = width_at(v, fs);
++         dl->AddText(font, fs, ImVec2(pw - pad - fs * 0.45f - vw, ty), it.pending ? amber : sel ? text : soft, v.c_str());
++      }
++      y += row;
++   }
++
++   if (!s.hint.empty()) {
++      float hfs = fs * 0.8f;
++      dl->AddText(font, hfs, ImVec2(pad, H - H * 0.06f - hfs), soft, s.hint.c_str());
++   }
++}
+--- a/src/utdeck_menu.h	1969-12-31 19:00:00.000000000 -0500
++++ b/src/utdeck_menu.h	2026-12-03 14:29:45.548724125 -0500
+@@ -0,0 +1,13 @@
++// UTDeck (stage 8.2): the in-game menu, drawn from the file UTDeck's input helper writes.
++#pragma once
++
++struct ImFontAtlas;
++
++// Looks at the menu file (one stat a picture) and reads it again when it changed; true while it exists.
++bool utdeck_menu_check();
++// Whether the last check found the menu open.
++bool utdeck_menu_shown();
++// Draws the menu over everything else in the current ImGui frame, if it is open.
++void utdeck_menu_draw();
++// Adds the menu's own, larger font to a font atlas (only when a game has the menu).
++void utdeck_menu_add_font(ImFontAtlas* atlas);
+--- a/src/vulkan.cpp	2026-12-03 14:29:45.487759833 -0500
++++ b/src/vulkan.cpp	2026-12-03 14:29:45.548866419 -0500
+@@ -64,6 +64,7 @@
+ #endif
+ #include "imgui_utils.h"
+ #include "fps_limiter.h"
++#include "utdeck_menu.h"
+ 
+ using namespace std;
+ 
+@@ -190,6 +191,8 @@
+    ImVec2 window_size;
+ 
+    struct swapchain_stats sw_stats;
++
++   bool utdeck_menu;   /* UTDeck: the in-game menu is open (looked at once a picture, in before_present) */
+ };
+ 
+ // single global lock, for simplicity
+@@ -506,7 +509,7 @@
+    struct device_data *device_data = data->device;
+    struct instance_data *instance_data = device_data->instance;
+ 
+-   if (get_params()->no_display)
++   if (get_params()->no_display && !data->utdeck_menu)   /* UTDeck: the menu is drawn without the HUD too */
+       return;
+ 
+    auto saved_imgui_context = get_current_imgui_contexts();
+@@ -839,7 +842,7 @@
+    ImDrawData* draw_data = ImGui::GetDrawData();
+    struct device_data *device_data = data->device;
+ 
+-   if (!draw_data || draw_data->TotalVtxCount == 0 || get_params()->no_display)
++   if (!draw_data || draw_data->TotalVtxCount == 0 || (get_params()->no_display && !data->utdeck_menu))
+    {
+       make_imgui_contexts_current(saved_imgui_context);
+       return nullptr;
+@@ -1555,8 +1558,10 @@
+    struct overlay_draw *draw = NULL;
+ 
+    snapshot_swapchain_frame(swapchain_data);
++   swapchain_data->utdeck_menu = utdeck_menu_check();
+ 
+-   if (swapchain_data->sw_stats.n_frames > 0) {
++   /* UTDeck: with the HUD hidden (no_display) n_frames stays 0, and the menu is drawn all the same */
++   if (swapchain_data->sw_stats.n_frames > 0 || swapchain_data->utdeck_menu) {
+       compute_swapchain_display(swapchain_data);
+       draw = render_swapchain_display(swapchain_data, present_queue,
+                                       wait_semaphores, n_wait_semaphores,

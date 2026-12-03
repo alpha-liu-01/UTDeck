@@ -260,6 +260,105 @@ before touch controls: it is useful at once with a controller, and touch editing
   50 % and lasts until the stick is back under 30 %. Nothing is drawn yet (step 2).
   With that, three gentle pushes (each to 192 of 255) moved three lines, B closed, the hold went, and
   nothing felt stuck in Celeste afterwards (the maintainer). **Step 1 done.**
+- 2026-12-03: **8.2 step 2 (the drawing) built: MangoHud patch 0007** (`tools/mangohud-build/patches/`). A new
+  file, `utdeck_menu.cpp`, looks at `UTDECK_MENU_FILE` once a picture (one `stat`, read again only when it
+  changed) and, while the file exists, draws the game dimmed and a panel on the left third (wider on a narrow
+  picture): the game's name, the lines with the selected one on a blue bar and its value as `< 60 fps >`, and
+  the hint line. Drawn on ImGui's foreground list (over the HUD). The text is a 26th of the picture's height
+  (smaller if the widest line would not fit), from its own 48-pixel copy of MangoHud's font, added to the
+  font atlas only for a game with the menu, so it stays sharp at 1264 pixels. MangoHud skips its whole
+  drawing pass when the HUD is hidden (`no_display`), and its frame count, which gates the pass, then stays
+  at 0: both let the menu through. No new build warnings.
+- 2026-12-03: **the drawing on the Ace 5, run 1** (Celeste through Steam, the full overlay, a genuine DualSense;
+  the new `libMangoHud.so` in the runtime, the one before kept as `utdeck-probe/input/libMangoHud.so.0006`;
+  `UTDECK_MENU_FILE` in Celeste's `utdeck-env` and a menu-only helper, `utdeck-menutest`, with its files in a
+  separate folder, standing in for `game-run.sh`). PS opened the panel, the D-pad moved the bar and changed
+  values (logged only: no hook yet), B closed it; the text sharp, everything fitted (the maintainer's
+  screenshot: a 926-pixel panel at 2780x1264). Celeste still took the pad's input, as expected before the
+  winebus patch. One flaw: the panel was 93 % opaque and the full HUD showed faintly through it; now opaque.
+- 2026-12-03: **run 2: the drawing with the HUD hidden** (Celeste with the overlay off and a 60 fps limit, so
+  MangoHud loaded with `no_display=1`): no overlay before the menu, the opaque panel while open, nothing left
+  after B (the maintainer). Celeste's test lines taken out again; the new `libMangoHud.so` stays in the runtime
+  (it changes nothing for a game without the menu). **Step 2 done.**
+- 2026-12-03: **8.2 step 3 (`game-run.sh` and the items) built**, not yet on the phone:
+  - `game-run.sh` turns the menu on for every game where the ARM64 MangoHud is there (not an install script,
+    not yet a Steam Linux game, whose x86-64 MangoHud runs in Steam's container; `UTDECK_MENU=0` turns it
+    off for a game): it exports `UTDECK_MENU_FILE`, loads MangoHud for every such game (hidden when the
+    overlay and the limit are off), and starts the helper with `--menu` (plus `--pad` where touch controls
+    are on). The helper gets the run's values as they were taken (limit, overlay, the level held), the
+    game's name (Steam's manifest, or the game's `game.conf`), the port's level names, and the frame
+    limits to offer (the display service's modes, worked out as the app does).
+  - the run's state file `$B.menu` holds what a change needs: the pid that holds the port's services, the
+    display request and the performance hold to replace, the hold's clock ceilings, and the game's
+    `utdeck-env`.
+  - **`menu-action.sh`** (the helper's hook) carries out each change: a frame limit through a new display
+    request, then the old one released (the newest wins, so the panel never drops back in between) and
+    MangoHud's settings written again with the exact cap; the overlay by writing MangoHud's settings again
+    (it rereads them); a performance level through a new hold with the same ceilings, then the old one
+    released; Quit through Wine's `taskkill` without `/f` for the game's programs (SIGTERM for a native one),
+    Force quit through `wineserver -k` (SIGKILL). Each change is kept in the game's `utdeck-env` (replaced
+    in place, as the app's page writes it) and logged ("menu: ..."). Tried on the PC with a fake run: the
+    settings file keeps its comments and other lines, bad values are refused and logged.
+  - MangoHud's settings are now written by `overlay-conf.sh`, shared by `game-run.sh` and the hook (the same
+    text as before).
+  - Known gaps: an OpenGL game started without a limit keeps its own vsync when the menu sets one
+    (`vblank_mode=0` is set only at the start); the level is kept as `UTDECK_THERMAL_LEVEL`, which the game's
+    page shows among the advanced lines; the game still gets the controllers while the menu is open until
+    the winebus patch (step 4).
+- 2026-12-03: **step 3's first test on the Ace 5 (Celeste, a DualSense): the game ended at the first frame limit
+  change.** The menu opened with the right values ("Celeste", Off, Full, Default), and the hook did its part
+  (display requests 2-5 for 24, 28, 30 and 40, each replacing the last, the panel at 60 Hz for 30 and back at
+  120 Hz for 40), but the game had stopped presenting at the first change: MangoHud reads a changed settings
+  file on its watcher's thread and replaces the frame limiter and the overlay's lines there, while the game's
+  thread uses them (lessons-learned). Two changes:
+  - **MangoHud patch 0008**: the watcher only marks the file as changed; the presenting thread reads it at the
+    start of its next frame (Vulkan's before_present, OpenGL's imgui_render).
+  - **Left/Right pick, A applies** (the maintainer: stepping through the values applied each one, switching the
+    panel's mode on the way to 30). A picked value is drawn in amber with the hint "A: apply"; moving to
+    another line or closing the menu drops it. Tried on the PC through the helper's commands: three steps
+    right, then A, gave a single "fps 30".
+  The menu's 40 stayed in Celeste's `utdeck-env` (`UTDECK_FPS_LIMIT=40`), as the hook keeps each change.
+- 2026-12-03: **with patch 0008 and the apply button, on the Ace 5** (the new `libMangoHud.so` and helper pushed;
+  Celeste, a DualSense):
+  - **Frame limit**: 40 (the value kept from the crashed run) to 30 with Left and A: display request 7 replaced
+    request 6, the panel at 60 Hz, the game kept running at 30. The kept value started the next run at 30.
+  - **Overlay**: full to frame rate ended the game the first time, but cleanly ("exit 0", no error), at the moment
+    of the A press: Celeste still reads the pad while the menu is open, and the presses of both menu visits had
+    walked Celeste's own main menu down to Exit, which the A chose. Not MangoHud: the same reread had just
+    survived the limit change. In the next run, frame rate to frame time worked (the maintainer).
+  - **Performance level**: gpu with A: hold 3 at level 4 replaced hold 2 (level 1), and the service ended hold 3
+    with the game ("thermal level now 4").
+  - **The apply button**: "nice" (the maintainer).
+  - **Quit the game** not shown to work yet: the run ended without the menu's quit line (the last menu visit
+    logged no "quit ask"), so again through Celeste's own menu. To try once the game no longer gets the pad.
+  - Steam's install script for Celeste ran without the menu, as meant (`UTDECK_SETUP_RUN`).
+  Celeste's `utdeck-env` now holds what the menu set: `UTDECK_FPS_LIMIT=30`, `UTDECK_OVERLAY=frametime`,
+  `UTDECK_THERMAL_LEVEL=4` (kept, the maintainer's choice).
+- 2026-12-03: **8.2 step 4 (the hold in Wine) built: Wine patch 0034** (Proton's base: 0030), "winebus: hold the
+  controllers while UTDeck's in-game menu is open". While `$UTDECK_MENU_FILE.hold` exists,
+  `bus_event_queue_input_report()` keeps each device's newest report instead of queueing it (SDL, evdev and
+  hidraw alike); once the file is gone, the bus's own loop queues each kept report, so the game sees the pad
+  as it is then; a newer report replaces the kept one, a removed device loses it. One `stat` at most every
+  4 ms. The evdev bus waited with no timeout, so while reports are kept it wakes every 20 ms (a pad at rest
+  sends nothing); the SDL bus already wakes every 10 ms. Built into the default runtime (`winebus.so` with the
+  hold, no new warnings).
+  The helper now takes the event nodes (`EVIOCGRAB`) only for a native program (`UTDECK_NATIVE=1`): for a
+  Windows game the grab would hide the Home button's release from Wine's SDL reader (the press comes before
+  the menu opens), and the game would see Home held afterwards; Wine holds everything there instead.
+- 2026-12-03: **the hold on the Ace 5** (the new `winebus.so` in the runtime, the one before kept as
+  `utdeck-probe/input/winebus.so.before-0034`; the new helper; Celeste through Steam, a genuine DualSense, whose
+  raw node Celeste reads): the log reads "the controllers held by Wine, not taken while it is open". Celeste
+  ignored every press made in the menu, and the pad worked normally after it closed (the maintainer). In the
+  same run: frame limit 60 (display request 10 replacing 9), overlay full, performance level 3 (hold 2 replacing
+  hold 1), each with A, and **Quit the game** (A, A): "taskkill /im Celeste.exe", and the game was gone within
+  7 s with "exit 0". Proton's base built with its copy of the patch (0030), not yet tried on the phone.
+  **8.2 done** for Windows games with a controller: every item works during a game, and the game gets none of
+  the menu's input. Left for later: "Back to the library" (check 3: `lomiri-app-launch` cannot bring UTDeck
+  to the front during a game), opening the menu by touch (8.3), Steam Linux games (their x86-64 MangoHud
+  needs patches 0007 and 0008 in the x86 system, and `UTDECK_MENU_FILE` reaching Steam's container), a
+  native program's Quit (SIGTERM, not tried yet), and Force quit (not needed so far). To reach users: a
+  runtime release (Wine patch 0034 / 0030, MangoHud 0007 and 0008) and an app update (the new
+  `menu-action.sh` and `overlay-conf.sh`, the new `game-run.sh` and helper).
 
 ## 8.2 in detail: the in-game menu (planned 2026-12-02)
 

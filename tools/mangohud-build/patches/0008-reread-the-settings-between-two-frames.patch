@@ -1,0 +1,128 @@
+UTDeck (stage 8.2): MangoHud's settings read again between two frames, not on its watcher's thread.
+
+MangoHud watches its settings file (inotify) and, when it changes, reads it again on the watcher's own
+thread. That reading (parse_overlay_config) does more than fill in the settings: it replaces the frame
+limiter (a new fpsLimiter in the global fps_limiter) and clears and rebuilds the HUD's list of lines
+(HUDElements.ordered_functions), while the thread that presents the game's frames is using both: the
+limiter at the start of every vkQueuePresentKHR, the list while it draws the HUD. The in-game menu changes
+the frame limit and the overlay during a game by rewriting the run's settings file, and the first change
+ended the game: Celeste (Direct3D 11 through DXVK, the full overlay on, 2026-12-03) stopped presenting within
+the same tenth of a second as the two rereads and its process ended, before anything else changed.
+
+Now, for the Vulkan layer and the OpenGL hooks, the watcher only marks the file as changed (and renews its
+watch on the same path after a rename), and the presenting thread reads it again at the start of its next
+frame (notifier_apply: in before_present, before the frame's statistics and drawing, and at the start of
+imgui_render for OpenGL), under the notifier's lock as before. So the limiter is replaced between two
+presents and the HUD is rebuilt between two drawings. mangoapp keeps the old way (deferred is false by
+default).
+
+--- a/src/gl/gl_hud.cpp	2026-05-27 10:08:11.000000000 -0400
++++ b/src/gl/gl_hud.cpp	2026-12-03 14:27:12.335426783 -0500
+@@ -94,6 +94,7 @@
+ 
+     is_blacklisted(true);
+     notifier.params = &params;
++    notifier.deferred = true;   /* UTDeck: reread on the presenting thread (imgui_render) */
+     start_notifier(notifier);
+     window_size = ImVec2(params.width, params.height);
+     init_system_info();
+@@ -207,6 +208,8 @@
+     if (!imgui_contexts.imgui)
+         return;
+ 
++    notifier_apply(notifier);   /* UTDeck: changed settings, between two frames */
++
+     static int control_client = -1;
+     if (params.control >= 0) {
+         control_client_check(params.control, control_client, deviceName);
+--- a/src/notify.cpp	2026-05-27 10:08:11.000000000 -0400
++++ b/src/notify.cpp	2026-12-03 14:27:12.334297359 -0500
+@@ -25,6 +25,17 @@
+                 // In the case of IN_DELETE_SELF, some editors may do a save-to-temp-file/delete-original/move-temp-file
+                 // so sleep a little to let file to be replaced
+                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
++                if (nt->deferred) {
++                    /* UTDeck: parse_overlay_config also replaces the frame limiter and rebuilds the HUD's
++                     * list of lines, which the presenting thread uses at the same time: done there instead
++                     * (notifier_apply). Only the watch is renewed here, on the same path. */
++                    if (event->mask & IN_DELETE_SELF) {
++                        inotify_rm_watch(nt->fd, nt->wd);
++                        nt->wd = inotify_add_watch(nt->fd, nt->path.c_str(), IN_MODIFY | IN_DELETE_SELF);
++                    }
++                    nt->pending = true;
++                    continue;
++                }
+                 parse_overlay_config(&local_params, getenv("MANGOHUD_CONFIG"), false);
+                 if ((event->mask & IN_DELETE_SELF) || (nt->params->config_file_path != local_params.config_file_path)) {
+                     SPDLOG_DEBUG("Watching config file: {}", local_params.config_file_path.c_str());
+@@ -48,6 +59,7 @@
+         return false;
+     }
+ 
++    nt.path = nt.params->config_file_path;
+     nt.wd = inotify_add_watch(nt.fd, nt.params->config_file_path.c_str(), IN_MODIFY | IN_DELETE_SELF);
+     if (nt.wd < 0) {
+         close(nt.fd);
+@@ -61,6 +73,14 @@
+     return true;
+ }
+ 
++void notifier_apply(notify_thread& nt)
++{
++    if (!nt.deferred || !nt.params || !nt.pending.exchange(false))
++        return;
++    std::lock_guard<std::mutex> lk(nt.mutex);
++    parse_overlay_config(nt.params, getenv("MANGOHUD_CONFIG"), false);
++}
++
+ void stop_notifier(notify_thread& nt)
+ {
+     if (nt.fd < 0)
+--- a/src/notify.h	2026-05-27 10:08:11.000000000 -0400
++++ b/src/notify.h	2026-12-03 14:27:12.329142040 -0500
+@@ -2,6 +2,8 @@
+ #ifndef MANGOHUD_NOTIFY_H
+ #define MANGOHUD_NOTIFY_H
+ 
++#include <atomic>
++#include <string>
+ #include <thread>
+ #include <mutex>
+ #include "overlay_params.h"
+@@ -13,9 +15,17 @@
+     bool quit = false;
+     std::mutex mutex;
+     std::thread thread;
++    /* UTDeck: deferred = the watcher only marks the file as changed (pending), and the thread that
++     * presents the game's frames reads it again (notifier_apply), between two frames. path: the file
++     * watched, kept from the start. */
++    bool deferred = false;
++    std::atomic<bool> pending{false};
++    std::string path;
+ };
+ 
+ bool start_notifier(notify_thread& nt);
+ void stop_notifier(notify_thread& nt);
++/* UTDeck: reads the settings again if the file changed; called by the presenting thread. */
++void notifier_apply(notify_thread& nt);
+ 
+ #endif //MANGOHUD_NOTIFY_H
+--- a/src/vulkan.cpp	2026-12-03 14:01:10.162374006 -0500
++++ b/src/vulkan.cpp	2026-12-03 14:27:12.335131514 -0500
+@@ -1557,6 +1557,8 @@
+ {
+    struct overlay_draw *draw = NULL;
+ 
++   /* UTDeck: changed settings are read here, between two frames, not on the watcher's thread */
++   notifier_apply(swapchain_data->device->instance->notifier);
+    snapshot_swapchain_frame(swapchain_data);
+    swapchain_data->utdeck_menu = utdeck_menu_check();
+ 
+@@ -2077,6 +2079,7 @@
+ #ifdef __linux__
+       init_system_info();
+       instance_data->notifier.params = &instance_data->params;
++      instance_data->notifier.deferred = true;   /* UTDeck: reread on the presenting thread */
+       start_notifier(instance_data->notifier);
+ #endif
+ 

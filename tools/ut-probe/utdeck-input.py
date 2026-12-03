@@ -41,16 +41,19 @@ The menu (8.2, docs/ut-deck/stage8-roadmap.md): the helper reads every game cont
 (phablet is in android_input) without taking it, and a Home press (BTN_MODE) opens the menu. While it is
 open:
 - $XDG_RUNTIME_DIR/utdeck-input/menu holds what it shows (replaced whole on each change, removed when it
-  closes): "title=", "sel=" (the selected line, from 0), one "item=LABEL|VALUE" per line, "hint=".
+  closes): "title=", "sel=" (the selected line, from 0), one "item=LABEL|VALUE" per line ("item=LABEL|VALUE|
+  pending" for a value picked but not applied yet), "hint=".
   game-run.sh gives its path to MangoHud and Wine as UTDECK_MENU_FILE.
-- "<menu file>.hold" exists, and UTDeck's Wine drops the controllers' reports while it does (its winebus
-  patch), so the game gets nothing; the helper also takes the event nodes for itself (EVIOCGRAB), so
-  Lomiri and SDL readers get nothing either. When the menu closes, the file goes at once, but the hold
-  and the grabs stay until every button is up and every stick is back (at most 5 s), so the game never
-  sees a button stuck down.
-Moves: up and down (D-pad or left stick) choose a line, left and right change its value, A does it, B or
-Home closes. The lines: Resume; Frame limit, Overlay and Performance level (each changed at once); Quit
-the game (a second A confirms; if the game is still there 10 s later the line becomes Force quit).
+- "<menu file>.hold" exists, and UTDeck's Wine keeps the controllers' reports while it does (its winebus
+  patch, Wine patch 0034), so a Windows game gets nothing; for a native program the helper takes the event
+  nodes for itself instead (EVIOCGRAB), so it gets nothing either. When the menu closes, the file goes at
+  once, but the hold and the grabs stay until every button is up and every stick is back (at most 5 s), so
+  the game never sees a button stuck down.
+Moves: up and down (D-pad or left stick) choose a line, left and right pick a value, A applies it (or does
+the line), B or Home closes. A picked value is only shown (marked as pending) until A applies it; moving to
+another line or closing the menu drops it, so stepping through the values (a frame limit switches the
+panel's mode) changes nothing. The lines: Resume; Frame limit, Overlay and Performance level; Quit the game
+(a second A confirms; if the game is still there 10 s later the line becomes Force quit).
 Values and choices come from the environment game-run.sh sets: UTDECK_MENU_TITLE, UTDECK_FPS_LIMIT and
 UTDECK_MENU_FPS_CHOICES ("30 45 60 ..."), UTDECK_OVERLAY, UTDECK_THERMAL_LEVEL and UTDECK_MENU_LEVELS
 ("1:name,2:name,..."; no list, no line). A change runs UTDECK_MENU_HOOK with two words (fps 30, overlay
@@ -293,13 +296,17 @@ def _bits(fd, ev, count):
 
 class Controllers:
     """Every game controller's event node: read without taking it while the menu is closed (Home opens
-    it), taken (EVIOCGRAB) while it is open. A controller: a node with the gamepad's south button.
-    UTDeck's own pad is left out (the helper writes it). Looked for again every 2 s, for pads that come
-    and go."""
+    it), taken (EVIOCGRAB) while it is open, for a native program (UTDECK_NATIVE=1, which game-run.sh
+    sets) or without game-run.sh. A Windows game's controllers are held by UTDeck's Wine instead (its
+    winebus patch, while the hold file exists), and are not taken: taken, the node would hide the Home
+    button's release from Wine's SDL reader (the press comes before the menu opens), and the game would
+    see Home held after the menu. A controller: a node with the gamepad's south button. UTDeck's own pad
+    is left out (the helper writes it). Looked for again every 2 s, for pads that come and go."""
 
     def __init__(self):
         self.devs = {}              # fd -> {"path", "name", "abs": {code: (min, max, flat)}, "grabbed"}
         self.next_scan = 0.0
+        self.take = os.environ.get("UTDECK_NATIVE", "1") != "0"
 
     def scan(self):
         now = time.monotonic()
@@ -368,6 +375,8 @@ class Controllers:
         return [EVENT.unpack_from(data, i)[2:] for i in range(0, len(data) - EVENT.size + 1, EVENT.size)]
 
     def grab(self, on):
+        if not self.take:
+            return
         for fd, d in list(self.devs.items()):
             if d["grabbed"] == on:
                 continue
@@ -442,10 +451,12 @@ class Menu:
 
     def write(self):
         out = ["title=" + self.title, "sel=%d" % self.sel]
+        pending = False
         for line in self.lines:
             value = ""
             if "choices" in line:
-                value = dict(line["choices"]).get(line["now"], line["now"])
+                shown = line.get("pick", line["now"])
+                value = dict(line["choices"]).get(shown, shown)
             label = line["label"]
             if line["key"] == "quit":
                 if self.quit_state == "confirm":
@@ -454,8 +465,13 @@ class Menu:
                     label = "Quitting..."
                 elif self.quit_state == "force":
                     label = "Force quit (the game did not close)"
-            out.append("item=%s|%s" % (label, value))
-        out.append("hint=A: choose   B: back   Left/Right: change")
+            if "pick" in line:
+                out.append("item=%s|%s|pending" % (label, value))
+                pending = True
+            else:
+                out.append("item=%s|%s" % (label, value))
+        out.append("hint=A: apply   B: back   Left/Right: change" if pending else
+                   "hint=A: choose   B: back   Left/Right: change")
         tmp = self.path + ".new"
         with open(tmp, "w") as f:
             f.write("\n".join(out) + "\n")
@@ -480,6 +496,7 @@ class Menu:
         self.shown = False
         if self.quit_state == "confirm":
             self.quit_state = None
+        self.drop_picks()
         try:
             os.unlink(self.path)
         except FileNotFoundError:
@@ -513,27 +530,41 @@ class Menu:
         except OSError as e:
             log("menu: hook failed (%s)" % e)
 
+    def drop_picks(self):
+        """Values picked but not applied are dropped (moving away, closing)."""
+        for line in self.lines:
+            line.pop("pick", None)
+
     def move(self, dy):
         self.sel = (self.sel + dy) % len(self.lines)
         if self.quit_state == "confirm":
             self.quit_state = None
+        self.drop_picks()
         self.write()
 
     def change(self, dx):
+        """Left and right pick a value; nothing is applied until A."""
         line = self.lines[self.sel]
         if "choices" not in line:
             return
         keys = [c for c, _ in line["choices"]]
-        i = keys.index(line["now"]) if line["now"] in keys else 0
+        cur = line.get("pick", line["now"])
+        i = keys.index(cur) if cur in keys else 0
         i = max(0, min(len(keys) - 1, i + dx))
-        if keys[i] != line["now"]:
-            line["now"] = keys[i]
-            self.apply(line["key"], line["now"])
-            self.write()
+        if keys[i] == line["now"]:
+            line.pop("pick", None)
+        else:
+            line["pick"] = keys[i]
+        self.write()
 
     def activate(self):
-        key = self.lines[self.sel]["key"]
-        if key == "resume":
+        line = self.lines[self.sel]
+        key = line["key"]
+        if "pick" in line:
+            line["now"] = line.pop("pick")
+            self.apply(key, line["now"])
+            self.write()
+        elif key == "resume":
             self.close()
         elif key == "quit":
             if self.quit_state is None:
@@ -675,7 +706,9 @@ def run(parent=None, want_pad=True, want_menu=False):
     menu = ctl = mi = None
     if want_menu:
         menu, ctl, mi = Menu(MENU_FILE), Controllers(), MenuInput()
-        log("menu: ready (%s)" % ", ".join(l["label"] for l in menu.lines))
+        log("menu: ready (%s); the controllers %s while it is open" % (
+            ", ".join(l["label"] for l in menu.lines),
+            "taken" if ctl.take else "held by Wine, not taken"))
     stop = []
     signal.signal(signal.SIGTERM, lambda *a: stop.append(1))
     signal.signal(signal.SIGINT, lambda *a: stop.append(1))

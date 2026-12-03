@@ -30,6 +30,7 @@ and cpu 7 at idle (`min_cpus` 0), the GPU's governor `msm-adreno-tz` with its ow
 | **P12** Mir's warning on every game frame | **done** (2026-12-02, `tools/mir1/`; Lomiri logged 0 lines in 20 s of Celeste, 1200 before); installed on the Ace 5 by the maintainer the same day (the packaged path holds `5a26e728…`, no bind mount, after a boot at 10:50) | every game: Lomiri logs one line per frame (3600 a minute at 60 fps); see P12 |
 | **P13** Lomiri aborts when a minimized X11 window is activated | **fixed in the port** (2026-12-02, `tools/qtmir/` `qtmir-0003`, qtmir's server library `46b1afe7...`; live-tested, in image `67923212...`, installed on the Ace 5 the same day (boot clean); see P13, "Done in the port") | X11 games that minimize themselves on focus loss (SDL), Desk Job first |
 | **P14** Lomiri undoes an X11 game's fullscreen right after it starts | **fixed in the port** (2026-12-02: `mir1-0004`, the real cause, in Mir; `qtmir-0005`, the race UTDeck read in Lomiri; live with Desk Job: 6 of 6 starts fullscreen, 3 played into the level with no GPU fault; in image `5006d032...`, installed on the Ace 5 on 2026-12-03 (boot clean); see P14, "Done in the port") | X11 games that ask for fullscreen right after mapping (Desk Job), or before it (SDL2) |
+| **P15** lower resolutions for X11 games | **asked** (2026-12-03, see P15 below): Xwayland emulates a smaller mode by itself (no `wp_viewporter` in Mir), screen-shaped modes, fit with bars, touch scaled | X11 games held by the GPU at the full size (UTDeck stage 7.5, L12: Desk Job at 2780x1264) |
 
 UTDeck's 6.7 (the display choices in the app) needs nothing more from the port (`DisplayTiming1` runs)
 and can be done meanwhile.
@@ -1152,6 +1153,74 @@ Read in `mir1-0004` and `qtmir-0005`, and on the Ace 5 (read only): the phone ru
   landscape X screen, P13 and P14 are kept. The flag is read by Qt WebEngine only: UTDeck's app, Wine,
   the X11 games and Steam's own browser (CEF, Chromium Embedded Framework, which does not read this
   variable) are not touched, and `DISPLAY` stays `:0`.
+
+## P15. Lower resolutions for X11 games (asked 2026-12-03)
+
+Found in UTDeck's stage 7.5 (L12) with Aperture Desk Job (x86-64 Linux, Vulkan, X11, fullscreen on the
+landscape X screen, image `cddddcbf...`). At the screen's full 2780x1264 the game is held by the GPU:
+the GPU at its top clock (903 MHz), 97-99 % busy, 30 fps, falling to 22 in heavier scenes, 8-10 W. A
+Windows game can run at a smaller size of the screen's own shape (Wine patch 0008's modes, scaled to the
+screen by Wine); an X11 game cannot: its resolution list has one entry, the screen's own size.
+
+**Why, read in the port's Xwayland source (23.2.6 with Ubuntu's patches, `out/xwayland-build/src`):**
+- A game changes resolution by asking for a smaller RandR mode (or XF86VidMode). Xwayland fakes it for
+  that game alone (`xwl_output_add_emulated_mode_for_client`): the game sees a smaller screen and makes
+  its window that size, and Xwayland shows the window stretched to the output with a viewport
+  (`xwl_window_enable_viewport`: `wp_viewport_set_source` the mode, `set_destination` the output). Pointer
+  positions are scaled back (`scale_x`, `scale_y`, `xwayland-input.c` around line 641).
+- That needs `wp_viewporter` (a Wayland extension: a surface shown at another size than its buffer's).
+  Mir 1.8.3 does not offer it, so `xwl_screen_has_resolution_change_emulation()` is false and
+  `output_get_rr_modes()` (`xwayland-output.c`) lists only the output's own mode.
+- `-force-xrandr-emulation` lists the fake modes anyway, but nothing would then scale the window: it
+  would show at its small size.
+- The fake modes (`xwl_output_fake_modes`) are a fixed list of 4:3, 16:10 and 16:9 sizes, and the
+  viewport stretches each to the whole output: on a 2.2:1 panel every one is stretched out of shape.
+
+**Asked: Xwayland emulates a smaller mode by itself when the compositor has no `wp_viewporter`** (one
+component, which the port already builds and patches; Mir and qtmir stay as they are):
+1. **Modes of the screen's shape.** Next to the fake list, the output's own shape at the heights
+   Wine patch 0008 uses for Windows games (540, 720, 864, 900), each as wide as the shape makes it,
+   rounded down to a multiple of 8, smaller than the output: on 2780x1264 that is **1184x540,
+   1576x720, 1896x864, 1976x900**. For a portrait output the same sizes turned.
+2. **Xwayland scales.** `xwl_screen_has_resolution_change_emulation()` true without a viewporter on
+   this backend, and where `xwl_window_should_enable_viewport()` would enable a viewport, the window is
+   instead marked as scaled (its emulated mode and the output's size, `scale_x`/`scale_y` set as
+   `xwl_window_enable_viewport()` sets them). For such a window, `xwl_window_attach_buffer()` attaches
+   an **output-sized buffer** that Xwayland draws with the GPU: the window's picture scaled into it
+   (glamor, for example RENDER's Composite with a scale transform and a bilinear filter), not the
+   window's own buffer. The surface then stays the output's size, so Lomiri sees no change. A few such
+   buffers in turn, reused only after the compositor releases them, as the window buffers are now.
+3. **Shape kept.** A mode of another shape (a game's 1920x1080 on 2.2:1) scaled to fit and centred,
+   black bars at the sides, rather than stretched (UTDeck's default for Windows games is the same, its
+   "Fit"); a mode of the screen's shape fills it exactly.
+4. **No flip while scaled.** `xwl_present_check_flip()` refuses a scaled window, so Present copies into
+   the window's pixmap and step 2 draws from it. Back at the output's own size the flips (and the
+   port's opaque-buffer path) work as now. The output-sized buffer is opaque for a depth-24 window, as
+   patch 0003 makes the window's own.
+5. **Touch scaled too.** `xwl_touch_send_event()` today maps a touch's surface position to the screen
+   without `scale_x`/`scale_y`, so with any emulated mode a tap would land off target. With step 3's
+   bars the offset as well; a touch on a bar goes to the nearest edge or is dropped.
+6. **Damage**: the whole output-sized buffer, in surface coordinates.
+
+The cost: one GPU pass per frame, writing the output's 3.5 million pixels, and no flip of the game's
+own buffer while scaled. At 1576x720 the game draws about a third of the pixels it draws now, so it
+should still be a large gain for a GPU-bound game; UTDeck measures it.
+
+**For UTDeck:** nothing to set in UTDeck: the game offers the new sizes in its own resolution list, and
+switching back to the screen's size is the old path. UTDeck checks, with Desk Job:
+- its resolution list offers the four screen-shaped sizes, and the old fake ones;
+- at 1576x720: the picture fills the screen, in shape; the frame rate, GPU load and clock and the power
+  against 2780x1264, each at the same spot for 30 s, with the overlay;
+- taps on the menu's corners land (and UTDeck's `inputtest-x11` taught to set a mode, for exact
+  positions);
+- a 16:9 mode shows with bars, its taps right;
+- back at 2780x1264: flipped again (no copy), as before;
+- no GPU faults in the kernel log, in the game's context or Lomiri's.
+No hardware limit is touched: only less drawing.
+
+Not asked: `wp_viewporter` in Mir (route B in UTDeck's notes). It would scale in Lomiri instead of in
+Xwayland and suit Wayland clients too, but needs Mir, qtmir's drawing and Lomiri's direct path changed
+together, and the mode list would still need step 1.
 
 ## A correction to the port's notes
 

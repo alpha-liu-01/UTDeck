@@ -1,0 +1,260 @@
+From: UTDeck
+Subject: [PATCH] winebus: hold the controllers while UTDeck's in-game menu is open
+
+UTDeck's in-game menu (stage 8.2) opens over a running game with a controller's Home button, and the
+game must not get the presses meant for the menu. UTDeck's input helper takes the controllers' event
+nodes for itself while the menu is open (EVIOCGRAB), but a game can still read a pad another way: a
+PlayStation or Nintendo pad through its raw HID node (the UTDeck patch that keeps it as its raw self),
+and Steam Input's virtual pad, which Steam feeds from the real pad's raw node. Every one of these
+reaches a Windows game through this driver, and all its backends (SDL, evdev, hidraw) hand each new
+report to bus_event_queue_input_report().
+
+The helper creates "$UTDECK_MENU_FILE.hold" when the menu opens and removes it once every button is up
+again after it closes. While the file exists, each report is kept instead of queued, the newest one per
+device. When it is gone, the bus's loop queues each device's kept report (bus_event_queue_flush_held),
+so the game sees the pad as it is then and no button stays down; a newer report from the device simply
+replaces the kept one, and a device that goes away loses it. The file is looked at with one stat() at
+most every 4 ms. The evdev bus waited with no timeout, so while reports are kept it wakes every 20 ms
+(a pad at rest sends nothing); the SDL bus already wakes every 10 ms. Without UTDECK_MENU_FILE (a game
+not started by UTDeck's game-run.sh) nothing changes.
+
+Not covered: a stick or trigger already held when the menu opens stays held in the game until the menu
+closes (a neutral report would need each backend's layout).
+---
+diff --git a/dlls/winebus.sys/unix_private.h b/dlls/winebus.sys/unix_private.h
+--- a/dlls/winebus.sys/unix_private.h
++++ b/dlls/winebus.sys/unix_private.h
+@@ -238,6 +238,8 @@
+ extern void bus_event_queue_destroy(struct list *queue);
+ extern BOOL bus_event_queue_device_removed(struct list *queue, struct unix_device *device);
+ extern BOOL bus_event_queue_device_created(struct list *queue, struct unix_device *device, struct device_desc *desc);
++extern void bus_event_queue_flush_held(struct list *queue);
++extern BOOL bus_event_held_waiting(void);
+ extern BOOL bus_event_queue_input_report(struct list *queue, struct unix_device *device,
+                                          BYTE *report, USHORT length);
+ extern BOOL bus_event_queue_pop(struct list *queue, struct bus_event *event);
+diff --git a/dlls/winebus.sys/unixlib.c b/dlls/winebus.sys/unixlib.c
+--- a/dlls/winebus.sys/unixlib.c
++++ b/dlls/winebus.sys/unixlib.c
+@@ -24,6 +24,11 @@
+ 
+ #include <stdarg.h>
+ #include <stdlib.h>
++#include <stdio.h>
++#include <string.h>
++#include <pthread.h>
++#include <time.h>
++#include <sys/stat.h>
+ 
+ #include "ntstatus.h"
+ #define WIN32_NO_STATUS
+@@ -348,10 +353,150 @@
+     }
+ }
+ 
++/* UTDeck (stage 8.2): the controllers held while UTDeck's in-game menu is open. UTDeck's input helper
++ * creates "$UTDECK_MENU_FILE.hold" when the menu opens and removes it once every button is up again after
++ * it closes. While the file exists, every controller report (from SDL, evdev and hidraw alike: they all
++ * come through bus_event_queue_input_report) is kept instead of queued, the newest one per device, so the
++ * game sees no presses meant for the menu. When the file is gone, each device's kept report is queued
++ * (bus_event_queue_flush_held, from the bus's own loop), so the game sees the pad as it is then and no
++ * button stays down; a new report from the device replaces the kept one. The file is looked at with one
++ * stat() at most every 4 ms. Without UTDECK_MENU_FILE nothing changes. */
++struct utdeck_held_report
++{
++    struct list entry;
++    struct list *queue;
++    struct unix_device *device;
++    USHORT length;
++    BYTE buffer[1];
++};
++
++static pthread_mutex_t utdeck_held_cs = PTHREAD_MUTEX_INITIALIZER;
++static struct list utdeck_held = LIST_INIT(utdeck_held);
++static volatile LONG utdeck_held_count;
++
++static BOOL utdeck_hold_active(void)
++{
++    static char path[4096];
++    static volatile int state; /* 0 not looked up, 1 a menu file, -1 none */
++    static volatile LONGLONG next_ns;
++    static volatile BOOL active;
++    struct timespec ts;
++    struct stat st;
++    LONGLONG now;
++
++    if (!state)
++    {
++        const char *file = getenv("UTDECK_MENU_FILE");
++        if (file && *file && strlen(file) + sizeof(".hold") <= sizeof(path))
++        {
++            snprintf(path, sizeof(path), "%s.hold", file);
++            state = 1;
++        }
++        else state = -1;
++    }
++    if (state < 0) return FALSE;
++
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    now = ts.tv_sec * 1000000000LL + ts.tv_nsec;
++    if (now < next_ns) return active;
++    active = !stat(path, &st);
++    next_ns = now + 4000000;
++    return active;
++}
++
++/* keeps the newest report of a device while the menu is open; FALSE if it could not */
++static BOOL utdeck_hold_report(struct list *queue, struct unix_device *device, BYTE *report, USHORT length)
++{
++    struct utdeck_held_report *held, *old = NULL;
++
++    if (!(held = malloc(offsetof(struct utdeck_held_report, buffer[length])))) return FALSE;
++    held->queue = queue;
++    held->device = device;
++    held->length = length;
++    memcpy(held->buffer, report, length);
++
++    pthread_mutex_lock(&utdeck_held_cs);
++    LIST_FOR_EACH_ENTRY(old, &utdeck_held, struct utdeck_held_report, entry)
++        if (old->device == device) break;
++    if (&old->entry != &utdeck_held)
++    {
++        list_remove(&old->entry); /* its reference to the device goes to the new one */
++        free(old);
++    }
++    else if (unix_device_incref(device) == 1) /* being destroyed: dropped, as queue_input_report does */
++    {
++        pthread_mutex_unlock(&utdeck_held_cs);
++        free(held);
++        return TRUE;
++    }
++    else utdeck_held_count++;
++    list_add_tail(&utdeck_held, &held->entry);
++    pthread_mutex_unlock(&utdeck_held_cs);
++    return TRUE;
++}
++
++/* forgets a device's kept report (a newer report came, or the device went) */
++static void utdeck_drop_held(struct unix_device *device)
++{
++    struct utdeck_held_report *held, *next;
++    struct unix_device *drop = NULL;
++
++    if (!utdeck_held_count) return;
++    pthread_mutex_lock(&utdeck_held_cs);
++    LIST_FOR_EACH_ENTRY_SAFE(held, next, &utdeck_held, struct utdeck_held_report, entry)
++    {
++        if (held->device != device) continue;
++        list_remove(&held->entry);
++        utdeck_held_count--;
++        drop = held->device;
++        free(held);
++        break;
++    }
++    pthread_mutex_unlock(&utdeck_held_cs);
++    if (drop) unix_device_decref(drop);
++}
++
++static BOOL queue_input_report(struct list *queue, struct unix_device *device, BYTE *report, USHORT length);
++
++/* the bus's loop: once the menu has let go, its kept reports are queued */
++void bus_event_queue_flush_held(struct list *queue)
++{
++    struct utdeck_held_report *held, *next;
++    struct list flush = LIST_INIT(flush);
++
++    if (!utdeck_held_count || utdeck_hold_active()) return;
++    pthread_mutex_lock(&utdeck_held_cs);
++    LIST_FOR_EACH_ENTRY_SAFE(held, next, &utdeck_held, struct utdeck_held_report, entry)
++    {
++        if (held->queue != queue) continue;
++        list_remove(&held->entry);
++        utdeck_held_count--;
++        list_add_tail(&flush, &held->entry);
++    }
++    pthread_mutex_unlock(&utdeck_held_cs);
++
++    LIST_FOR_EACH_ENTRY_SAFE(held, next, &flush, struct utdeck_held_report, entry)
++    {
++        list_remove(&held->entry);
++        queue_input_report(queue, held->device, held->buffer, held->length);
++        unix_device_decref(held->device);
++        free(held);
++    }
++}
++
++/* whether a bus loop should wake up now and then to queue the kept reports */
++BOOL bus_event_held_waiting(void)
++{
++    return utdeck_held_count != 0;
++}
++
+ BOOL bus_event_queue_device_removed(struct list *queue, struct unix_device *device)
+ {
+     ULONG size = sizeof(struct bus_event_entry);
+-    struct bus_event_entry *entry = malloc(size);
++    struct bus_event_entry *entry;
++
++    utdeck_drop_held(device);
++    entry = malloc(size);
+     if (!entry) return FALSE;
+ 
+     if (unix_device_incref(device) == 1) /* being destroyed */
+@@ -389,6 +534,14 @@
+ 
+ BOOL bus_event_queue_input_report(struct list *queue, struct unix_device *device, BYTE *report, USHORT length)
+ {
++    /* UTDeck: held while the in-game menu is open (above) */
++    if (utdeck_hold_active() && utdeck_hold_report(queue, device, report, length)) return TRUE;
++    utdeck_drop_held(device);
++    return queue_input_report(queue, device, report, length);
++}
++
++static BOOL queue_input_report(struct list *queue, struct unix_device *device, BYTE *report, USHORT length)
++{
+     ULONG size = offsetof(struct bus_event_entry, event.input_report.buffer[length]);
+     struct bus_event_entry *entry = malloc(size);
+     if (!entry) return FALSE;
+diff --git a/dlls/winebus.sys/bus_sdl.c b/dlls/winebus.sys/bus_sdl.c
+--- a/dlls/winebus.sys/bus_sdl.c
++++ b/dlls/winebus.sys/bus_sdl.c
+@@ -1257,6 +1257,7 @@
+ 
+     do
+     {
++        bus_event_queue_flush_held(&event_queue); /* UTDeck: the in-game menu let go */
+         if (bus_event_queue_pop(&event_queue, result)) return STATUS_PENDING;
+         if (pSDL_WaitEventTimeout(&event, 10) != 0) process_device_event(&event);
+         else check_all_devices_effects_state();
+diff --git a/dlls/winebus.sys/bus_udev.c b/dlls/winebus.sys/bus_udev.c
+--- a/dlls/winebus.sys/bus_udev.c
++++ b/dlls/winebus.sys/bus_udev.c
+@@ -2196,13 +2196,14 @@
+     struct pollfd pfd[MAX_DEVICES];
+     struct base_device *impl;
+     char ctrl = 0;
+-    int i, count;
++    int i, count, n;
+ 
+     /* cleanup previously returned event */
+     bus_event_cleanup(result);
+ 
+     while (ctrl != 'q')
+     {
++        bus_event_queue_flush_held(&event_queue); /* UTDeck: the in-game menu let go */
+         if (bus_event_queue_pop(&event_queue, result)) return STATUS_PENDING;
+ 
+         pthread_mutex_lock(&udev_cs);
+@@ -2212,7 +2213,11 @@
+         close_count = 0;
+         pthread_mutex_unlock(&udev_cs);
+ 
+-        while (poll(pfd, count, -1) <= 0) {}
++        /* UTDeck: while reports are kept for the in-game menu, wake up every 20 ms to queue them once it
++         * lets go (a pad at rest sends nothing) */
++        do n = poll(pfd, count, bus_event_held_waiting() ? 20 : -1);
++        while (n < 0 || (n == 0 && !bus_event_held_waiting()));
++        if (!n) continue;
+ 
+         pthread_mutex_lock(&udev_cs);
+         if (pfd[0].revents)

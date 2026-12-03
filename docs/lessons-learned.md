@@ -2800,3 +2800,33 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   loading, everything asleep means a hang; and start it once more unchanged before changing anything,
   to tell a race from a real fault. If it happens again: note the settings and try the same run with
   the overlay off.
+- **The performance overlay showed through the in-game menu (stage 8.2, 2026-12-03; fixed).** The menu's first
+  drawing (MangoHud patch 0007) gave its panel a slightly see-through background (93 % opaque), meant to keep
+  a hint of the game behind it. With the full overlay on, the overlay's lines sat right under the panel's
+  title and stayed readable through it, so the two texts mixed (the maintainer's screenshot). Fixed by
+  making the panel fully opaque; the game is still dimmed to the panel's right. Lesson: a panel drawn over
+  other text must hide it completely; "see-through" only works over a picture, and the screenshot with
+  every layer on (here the full overlay) is the one to check.
+- **Celeste ended at the first frame limit change from the in-game menu (stage 8.2, 2026-12-03; fixed).** The
+  menu's first live test: stepping the frame limit (Off, 24, 28, 30, 40, each applied at once) ended the game.
+  The run's frame times stop at the first change (24 fps), Lomiri removed the game's window half a second
+  later, and only then did the panel switch modes for the later steps, so the mode changes were not the
+  cause. What happened at that moment: MangoHud read its rewritten settings file again (logged twice). In
+  MangoHud that reading runs on its file watcher's own thread and, besides the settings, replaces the frame
+  limiter and rebuilds the overlay's list of lines, while the game's presenting thread is using both. Fixed
+  by MangoHud patch 0008: the watcher only marks the file as changed, and the presenting thread reads it
+  between two frames. The design was also wrong for this item: every step of Left/Right was applied, so
+  going from Off to 30 asked the display service for 24 and 28 on the way and switched the panel's mode
+  each time; now Left/Right only pick (the value drawn in amber) and A applies. Lessons: a program's "it
+  rereads its config while running" is a claim to test under load before building on it (stage 5.2 had
+  written it down without trying it during a game); and a setting that costs something to apply (a panel
+  mode switch, a new performance hold) wants an explicit apply, not one per step.
+- **Celeste quit by itself during a menu test, which looked like a second crash (stage 8.2, 2026-12-03; known,
+  step 4).** Right after the overlay change from the in-game menu, Celeste was gone, at the very moment the
+  settings were reread, so MangoHud was the first suspect again. The run's log said otherwise: "exit 0" (the
+  real crash before had "exit 1"), and the same reread had worked for the frame limit a minute earlier. The
+  game still gets the pad while the menu is open (holding it is step 4), and the D-pad presses of two menu
+  visits had walked Celeste's own main menu down to Exit, which the A that applied the overlay then chose.
+  The next run did the same change without trouble. Lesson: before blaming the code just changed, read how
+  the program ended (its exit code, an error line) and what else reached it at that moment; a test that
+  leaves the game its input can end the game through the game's own menu.

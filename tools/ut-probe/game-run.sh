@@ -157,7 +157,7 @@ UTDECK_KEEP_RUNS=${UTDECK_KEEP_RUNS:-20}
     }' | while read -r old; do
     o=$W/games/$old
     rm -f -- "$o.log" "$o.sensors" "$o.frames" "$o".frametimes.* "$o.overlay.conf" "$o.focus" \
-        "$o.focus.closed" "$o.steam-cores"
+        "$o.focus.closed" "$o.steam-cores" "$o.menu" "$o.menu.lock"
 done
 B=$W/games/$LABEL-$(date +%Y%m%d-%H%M%S)
 export UTDECK_FRAMESTATS=$B.frames
@@ -203,19 +203,14 @@ fi
 #   top-right; UTDECK_FPS_LIMIT = off or 15 to 240 (stage 6.7). The app offers what divides the panel's
 #   modes where the display service lists them; elsewhere 28, 30, 40, 45, 48 or 60 (each divides a
 #   refresh rate phones' panels offer: 144/5, 60/2, 120/3, 90/2, 144/3, 60).
-# Either one on: the runtime's MangoHud layer (lib/gpu/layers, listed by env.sh) is enabled by name,
-# with a settings file for this run next to its logs ($B.overlay.conf; it replaces one a game's own
-# settings may name). legacy_layout=0 shows exactly the listed items, in that order. A limit without
-# the overlay loads MangoHud hidden (no_display: about 0.06 ms a picture). The limit sleeps before the
-# picture is handed over (fps_limit_method=early): 3-15 times evener than MangoHud's default (late) and
-# DXVK's own limiter, at a lower CPU load (stage 5.2's measurements), and the same for every API
-# (Direct3D through DXVK and VKD3D-Proton, OpenGL through zink). Both off (and Steam's install
-# scripts): nothing is set, so nothing is loaded. Left out of the overlay on purpose: the CPU power
-# line (a phone has no source for it) and the VRAM lines (a phone's GPU shares its memory). Left and
-# right sit 100 pixels in from the side, clear of the screen's rounded corners: MangoHud adds
-# offset_x in every position, so the right side takes a negative one (MangoHud reads it with strtol,
-# and the sign survives its unsigned type: GCC converts modulo, checked on the phone), and keeps its
-# own 10-pixel margin there (-90 is 100 in all).
+# Either one on, or the in-game menu (stage 8.2, below): the runtime's MangoHud layer (lib/gpu/layers,
+# listed by env.sh) is enabled by name, with a settings file for this run next to its logs
+# ($B.overlay.conf, written by overlay-conf.sh; it replaces one a game's own settings may name). A limit
+# or the menu without the overlay loads MangoHud hidden (no_display: about 0.06 ms a picture). The limit
+# sleeps before the picture is handed over (fps_limit_method=early): 3-15 times evener than MangoHud's
+# default (late) and DXVK's own limiter, at a lower CPU load (stage 5.2's measurements), and the same for
+# every API (Direct3D through DXVK and VKD3D-Proton, OpenGL through zink). All off (and Steam's install
+# scripts): nothing is set, so nothing is loaded.
 overlay=${UTDECK_OVERLAY:-off} limit=${UTDECK_FPS_LIMIT:-off}
 [ "${UTDECK_SETUP_RUN:-0}" = 1 ] && overlay=off limit=off
 # A Steam Linux game (x86-64 under FEX, stage 7.5 step 2): the runtime's MangoHud is an ARM64 layer,
@@ -234,6 +229,18 @@ if [ "$MACH" = chain ]; then
     fi
 fi
 case "$overlay" in fps|frametime|full|off) ;; *) echo "overlay: unknown setting \"$overlay\", left off" >> $B.log; overlay=off ;; esac
+# The in-game menu (stage 8.2, docs/ut-deck/stage8-roadmap.md): a controller's Home button opens it over
+# the game. UTDeck's input helper (utdeck-input.py, started below) owns it and writes what it shows into
+# UTDECK_MENU_FILE, which UTDeck's MangoHud draws (its patch 0007) and UTDeck's Wine reads to hold the
+# controllers while it is open; its changes go through menu-action.sh. On for every game where the ARM64
+# MangoHud is there to draw it; not for an install script, nor (yet) a Steam Linux game, whose x86-64
+# MangoHud runs in Steam's container. UTDECK_MENU=0 (a game's utdeck-env) turns it off for a game.
+menu=0
+if [ "${UTDECK_MENU:-1}" != 0 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] && [ "$MACH" != chain ] \
+    && [ -f "$MH_LAYER" ] && [ -f "$W/utdeck-input.py" ] && [ -f "$W/menu-action.sh" ]; then
+    menu=1
+    export UTDECK_MENU_FILE=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/utdeck-input/menu
+fi
 # The limit (stage 6.7): off or a whole number of frames a second, 15 to 240 (the app offers the ones
 # the display service's modes divide, 90 and 120 among them where the panel has them).
 case "$limit" in
@@ -249,17 +256,25 @@ esac
 # MangoHud (patch 0004) places each frame at the phase the service finds for this game. Even frames
 # at the limit, as on the Steam Deck. No service, or no mode that fits (28, 48 on a 60/90/120 Hz
 # panel): the limit as set, and the file only if the service gives one.
-fps=$limit
+# With the in-game menu the limit can change during the game (menu-action.sh asks the service the same way),
+# so the timing file's name is given to MangoHud even without a limit at the start; the file itself exists
+# only while the service holds the panel for a cap. The request's number goes to the menu's state file.
+fps=$limit cap_id=
+DT=io.github.alphaliu01.utdeck.DisplayTiming1
+DTO=/io/github/alphaliu01/utdeck/DisplayTiming1
 if [ "$limit" != off ] && command -v busctl > /dev/null; then
-    DT=io.github.alphaliu01.utdeck.DisplayTiming1
-    DTO=/io/github/alphaliu01/utdeck/DisplayTiming1
     if r=$(busctl --system call $DT $DTO $DT RequestCap du "$limit" $$ 2> /dev/null); then
         # "ddtu CAP RATE PERIOD ID" (cut, not set: the game's arguments stay in "$@")
         fps=$(echo "$r" | cut -d' ' -f2)
+        cap_id=$(echo "$r" | cut -d' ' -f5)
         timing=$(busctl --system get-property $DT $DTO $DT TimingFile 2> /dev/null | sed -n 's/^s "\(.*\)"$/\1/p')
         [ -n "$timing" ] && export UTDECK_DISPLAY_TIMING=$timing
-        echo "display: limit $limit as $fps fps at $(echo "$r" | cut -d' ' -f3) Hz (request $(echo "$r" | cut -d' ' -f5)), timing ${timing:-none}" >> $B.log
+        echo "display: limit $limit as $fps fps at $(echo "$r" | cut -d' ' -f3) Hz (request $cap_id), timing ${timing:-none}" >> $B.log
     fi
+fi
+if [ $menu = 1 ] && [ -z "${UTDECK_DISPLAY_TIMING:-}" ] && command -v busctl > /dev/null; then
+    timing=$(busctl --system get-property $DT $DTO $DT TimingFile 2> /dev/null | sed -n 's/^s "\(.*\)"$/\1/p')
+    [ -n "$timing" ] && export UTDECK_DISPLAY_TIMING=$timing
 fi
 # The game in front (stage 6.9, with giuliac-ut's item 12, UTDeck's port item P1): where the phone offers
 # io.github.alphaliu01.utdeck.Performance1, this script holds it for as long as it runs (it waits for the
@@ -370,6 +385,7 @@ clocks_auto_ceilings() {
             if (cnt["gpu"] > 0) print "gpu", down("gpu", top("gpu") * ("gpu" in pct ? pct["gpu"] : 0.70))
         }'
 }
+hold_id= menu_levels= ceil_args=
 if [ "$level" != off ] && command -v busctl > /dev/null; then
     PF=io.github.alphaliu01.utdeck.Performance1
     PFO=/io/github/alphaliu01/utdeck/Performance1
@@ -409,6 +425,10 @@ if [ "$level" != off ] && command -v busctl > /dev/null; then
         name=$(busctl --system get-property $PF $PFO $PF Levels 2> /dev/null | tr -d '"' |
             awk -v l="$now" '{ for (i = 3; i < NF; i += 2) if ($i == l) print $(i + 1) }')
         echo "performance: held (hold ${r#u }), thermal level ${now:-?} ${name:-}, the clock caps lifted" >> $B.log
+        # for the in-game menu: the hold's number and the levels as "1:name,2:name,..."
+        hold_id=${r#u }
+        menu_levels=$(busctl --system get-property $PF $PFO $PF Levels 2> /dev/null | tr -d '"' |
+            awk '{ s = ""; for (i = 3; i < NF; i += 2) s = s (s == "" ? "" : ",") $i ":" $(i + 1); print s }')
         [ -n "$set_ceil" ] && echo "performance: clock ceilings (kHz) $set_ceil" >> $B.log
         # Stage 6.9: under a clock profile the boost only pins each core at its ceiling while the frame
         # cap leaves it idle part of each frame (Stray: the same frame rate, more power), so it is off
@@ -441,34 +461,11 @@ if [ "${UTDECK_FEX_STATS:-0}" = 1 ]; then
     if [ "$overlay" = off ]; then echo "fex: statistics on, not shown (the overlay is off)" >> $B.log
     else echo "fex: statistics on, on the overlay" >> $B.log; fi
 fi
-if [ "$overlay" != off ] || [ "$limit" != off ]; then
+if [ "$overlay" != off ] || [ "$limit" != off ] || [ $menu = 1 ]; then
     if [ -f "$MH_LAYER" ]; then
         pos=${UTDECK_OVERLAY_POSITION:-top-left}
-        case "$pos" in top-left) side=100 ;; top-right) side=-90 ;; top-center) side=0 ;; *) pos=top-left side=100 ;; esac
-        {
-            echo "# UTDeck: the performance overlay ($overlay, $pos) and the frame rate limit ($limit) for this run, written by game-run.sh"
-            echo "legacy_layout=0"
-            if [ "$overlay" = off ]; then
-                echo "no_display=1"
-            else
-                echo "position=$pos"
-                echo "offset_x=$side"
-                echo "background_alpha=0.4"
-            fi
-            case "$overlay" in
-            fps) printf '%s\n' fps fps_only ;;
-            frametime) printf '%s\n' fps frametime frame_timing ;;
-            full) printf '%s\n' fps frametime frame_timing cpu_stats cpu_temp cpu_mhz gpu_stats gpu_temp \
-                      gpu_core_clock ram battery battery_watt throttling_status ;;
-            esac
-            # More of MangoHud's options for this game (stage 6.8, a game's advanced settings), one per
-            # word, e.g. UTDECK_OVERLAY_EXTRA=fex_stats (FEX's statistics, with FEX_PROFILESTATS=1).
-            [ "$overlay" != off ] && for o in ${UTDECK_OVERLAY_EXTRA:-}; do echo "$o"; done
-            if [ "$limit" != off ]; then
-                echo "fps_limit=$fps"
-                echo "fps_limit_method=early"
-            fi
-        } > $B.overlay.conf
+        . $W/overlay-conf.sh
+        overlay_conf "$overlay" "$pos" "$limit" "$fps" > $B.overlay.conf
         # The layer's name once, before any other layers already asked for.
         layers=$MH_NAME
         for l in $(echo "${VK_LOADER_LAYERS_ENABLE:-}" | tr ',' ' '); do
@@ -526,10 +523,59 @@ fi
 # Not for an install script. Without a writable /dev/uinput the helper logs why and ends. Started before the
 # controllers are looked at and the game starts, and waited for (up to 2 s), so the pad is there from the
 # game's first look for controllers (some games look only once).
-IP=
-[ "${UTDECK_TOUCH_CONTROLS:-0}" = 1 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] && [ -f "$W/utdeck-input.py" ] \
-    && { python3 -I "$W/utdeck-input.py" run --parent $$ --log "$B.log" & IP=$!; }
-if [ -n "$IP" ]; then
+# Stage 8.2: the same helper keeps the in-game menu (menu=1, above), so with the menu it runs with every game,
+# the pad only where touch controls are on. What the menu shows comes from this run's settings as they
+# were taken (the limit and overlay after their checks, the level held); the game's name from Steam's
+# manifest or the game's game.conf. The menu's changes go through menu-action.sh with this run's state
+# file ($B.menu: the service requests to replace, the clock ceilings, where the game's settings are kept),
+# and are written into the game's utdeck-env, so its page shows what the menu set.
+IP= in_args=
+[ "${UTDECK_TOUCH_CONTROLS:-0}" = 1 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] && in_args=--pad
+if [ $menu = 1 ]; then
+    in_args="$in_args --menu"
+    title= envf=
+    case "$LABEL" in
+    steam-*)
+        if [ -n "${STEAM_COMPAT_DATA_PATH:-}" ]; then
+            envf=$STEAM_COMPAT_DATA_PATH/utdeck-env
+            title=$(sed -n 's/^[[:space:]]*"name"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' \
+                "${STEAM_COMPAT_DATA_PATH%/compatdata/*}/appmanifest_${LABEL#steam-}.acf" 2> /dev/null | head -1)
+        fi ;;
+    own-*)
+        envf=$W/own/${LABEL#own-}/utdeck-env
+        title=$(sed -n 's/^NAME=//p' "$W/own/${LABEL#own-}/game.conf" 2> /dev/null | head -1) ;;
+    esac
+    # the levels only where the run holds one (no hold: level off, or no service)
+    [ -n "$hold_id" ] || menu_levels=
+    fps_choices=$(busctl --system get-property $DT $DTO $DT Modes 2> /dev/null | awk '
+        # every whole rate a mode divides (within 1 %), down to 24, and the fixed list, as the app offers
+        { for (i = 3; i < NF; i += 2) { r = $i + 0; for (n = 1; n <= 10 && r / n >= 23.5; n++) {
+              f = int(r / n + 0.5); d = r / n - f; if (d < 0) d = -d; if (d <= f * 0.01) c[f] = 1 } } }
+        END { split("28 30 40 45 48 60", k, " "); for (j in k) c[k[j]] = 1
+              n = 0; for (f in c) v[++n] = f + 0
+              for (i = 2; i <= n; i++) { x = v[i]; for (j = i - 1; j >= 1 && v[j] > x; j--) v[j + 1] = v[j]; v[j + 1] = x }
+              s = ""; for (i = 1; i <= n; i++) s = s (s == "" ? "" : " ") v[i]; print s }')
+    {
+        echo "game=$$"
+        echo "native=$NATIVE"
+        echo "overlay=$overlay"
+        echo "pos=${pos:-top-left}"
+        echo "limit=$limit"
+        echo "fps=$fps"
+        echo "cap=$cap_id"
+        echo "level=$level"
+        echo "hold=$hold_id"
+        echo "ceil=$(echo $ceil_args | awk '{ print NF / 2 }')$ceil_args"
+        echo "env=$envf"
+    } > $B.menu
+    export UTDECK_MENU_HOOK=$W/menu-action.sh UTDECK_MENU_RUN=$B
+    echo "menu: on (the controller's Home button)" >> $B.log
+fi
+[ -n "$in_args" ] && [ -f "$W/utdeck-input.py" ] \
+    && { UTDECK_MENU_TITLE=${title:-$LABEL} UTDECK_FPS_LIMIT=$limit UTDECK_OVERLAY=$overlay UTDECK_THERMAL_LEVEL=$level \
+         UTDECK_MENU_LEVELS=$menu_levels UTDECK_MENU_FPS_CHOICES=${fps_choices:-} \
+         python3 -I "$W/utdeck-input.py" run --parent $$ --log "$B.log" $in_args & IP=$!; }
+if [ -n "$IP" ] && [ "${in_args#--pad}" != "$in_args" ]; then
     i=0
     while [ $i -lt 20 ] && ! grep -q 'N: Name="UTDeck virtual pad"' /proc/bus/input/devices && kill -0 $IP 2> /dev/null; do
         sleep 0.1; i=$((i + 1))
@@ -754,6 +800,7 @@ else
     WINEDEBUG=${WINEDEBUG_GAME:--all} wine "$EXE" "$@" >> $B.log 2>&1 &
 fi
 G=$!
+[ $menu = 1 ] && echo "prog=$G" >> $B.menu   # the game's first process, for the menu's Quit (a native program)
 # For UTDeck's app (stage 4.1): which game runs, this script's pid and its focus file, in
 # $XDG_RUNTIME_DIR/utdeck/game. The app hides its library window while the game's window is in
 # front (one card in Lomiri's app switcher, a fullscreen game) and shows it again the moment the
@@ -1042,6 +1089,6 @@ if [ $NATIVE = 0 ] && [ "${WINEFSYNC:-0}" = 1 ] && timeout 10 wineserver -w 2> /
 fi
 # The run's own small files (stage 6.8): the focus file, its .closed note and the overlay's settings were
 # only needed while the game ran; the log, sensors, frames and frame times stay.
-rm -f "$UTDECK_FOCUS_FILE" "$UTDECK_FOCUS_FILE.closed" "$B.overlay.conf"
+rm -f "$UTDECK_FOCUS_FILE" "$UTDECK_FOCUS_FILE.closed" "$B.overlay.conf" "$B.menu" "$B.menu.lock"
 [ $NATIVE = 0 ] && timeout 10 wineserver -w 2> /dev/null; clean_fex_stats
 exit $rc
