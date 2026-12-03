@@ -36,7 +36,7 @@ what the port does is in [stage6-port-items-for-giuliac-ut.md](stage6-port-items
 | 2 | Windows game with OpenGL or old Direct3D (WineD3D) | Wayland | zink, then Turnip | **1 GPU copy**: zink presents through the same Vulkan code | works |
 | 3 | Windows launchers and dialogs (2D) | Wayland | Wine draws on the CPU, shared memory | the CPU draws; Lomiri uploads the picture | works; not 3D, small windows |
 | 4 | Linux game, x86-64 (FEX) or ARM64, Vulkan or OpenGL | Wayland (its SDL or GLFW) | Turnip or zink | **1 GPU copy**, as #1 | works (7.3: `vkcube-wayland`, `es2gears_wayland`) |
-| 5 | Linux game on X11, opaque window (depth 24) | X11, port with P7 | Turnip, or GLX or EGL through zink | **2 GPU copies**: none in Mesa (the game draws straight into a linear buffer shared with Xwayland); in Xwayland, Present copies it into the window, then the window is copied into an opaque `RGBX_8888` buffer for Lomiri | works (`vkcube`, `glxgears`, `es2gears_x11`, 2026-12-02) |
+| 5 | Linux game on X11, opaque window (depth 24) | X11, port with P7 | Turnip, or GLX or EGL through zink | **0 copies** since the port's C (2026-12-02): a buffer of the window's size is flipped (1607 of 1607 for `vkcube`); before C, 2 GPU copies (Present into the window, then the window into an opaque `RGBX_8888` buffer); a buffer of another size still gets those 2 | works (`vkcube`, `glxgears`, `es2gears_x11`, 2026-12-02) |
 | 6 | Linux program on X11 with transparency (depth 32) | X11, port with P7 | as #5 | **0 copies** (a flip) | expected from the code, not measured; rare for games |
 | 7 | Linux game on X11, port without the X11 work (stone, other phones) | X11 | Mesa's CPU fallback (`MESA_VK_WSI_DEBUG=sw`) | several **CPU** copies (read back, sent through the X server, drawn by its CPU, sent as shared memory) | not enabled; such games fail today |
 | 8 | Steam's own interface | hidden, on Xvfb | the CPU (llvmpipe) | never shown | as today; shown on Lomiri it would be #5 |
@@ -52,14 +52,14 @@ much into its final image. Each change below is measured with a real game before
 |---|---|---|---|---|---|---|
 | A | #1, #2, #4: every Wayland game, Windows and Linux | 1 GPU copy | **0 copies** | Turnip draws straight into Lomiri's gralloc buffers: the swapchain images get the buffers' dma-buf as their memory (linear, with the buffers' row length), instead of a private image plus a copy into that dma-buf. Mesa patch 0000 already imports exactly that dma-buf today, as the copy's destination. | UTDeck's Mesa only (the Wayland swapchain, patch 0000's path); no port change | The game draws into a linear buffer: to measure against the copy it saves (see above). The row length: gralloc pads rows to 64 pixels, the same rule Turnip uses for linear images (found by the port, `fd6_layout.c`), so they should match; to check per format. Lomiri reads a buffer the game may be drawing into: the CPU wait before each present (patch 0000) stays. Keeping the copy as a per-game switch. |
 | B | #5: opaque X11 windows | 2 GPU copies | **1 GPU copy** | In Xwayland's Present path, a depth-24 client buffer the size of its window copied straight into a fresh opaque `RGBX_8888` window buffer, in place of the copy into the window and the second copy | the port's Xwayland only (`tools/xwayland/`) | Present's rules for what the window holds afterwards (X11 programs may read their window back). |
-| C | #5: opaque X11 windows | 2 GPU copies | **0 copies** (flips, as #6) | Lomiri draws opaque X11 windows without blending, so their buffers can stay `BGRA_8888` and be flipped again: Xwayland marks depth-24 rootless windows opaque (`wl_surface_set_opaque_region`; today only its rootful root window gets it), Mir 1.8.3 keeps that region (`WlSurface::set_opaque_region` is empty today), and qtmir draws a fully opaque surface without blending | the port: Xwayland, Mir and qtmir (all three already built there) | Three components; qtmir's drawing of surfaces with and without alpha to read first. Wayland programs that mark their surfaces opaque would gain too (whether Wine, SDL or Mesa do: not checked). The game still draws into a linear buffer. |
+| C | #5: opaque X11 windows | 2 GPU copies | **0 copies** (flips, as #6): **done in the port 2026-12-02**, checked (see below) | Lomiri draws opaque X11 windows without blending, so their buffers can stay `BGRA_8888` and be flipped again: Xwayland marks depth-24 rootless windows opaque (`wl_surface_set_opaque_region`; today only its rootful root window gets it), Mir 1.8.3 keeps that region (`WlSurface::set_opaque_region` is empty today), and qtmir draws a fully opaque surface without blending | the port: Xwayland, Mir and qtmir (all three already built there) | Three components; qtmir's drawing of surfaces with and without alpha to read first. Wayland programs that mark their surfaces opaque would gain too (whether Wine, SDL or Mesa do: not checked). The game still draws into a linear buffer. |
 | D | #5 today, until B or C | 2 GPU copies | **1 GPU copy** | Run a game on Wayland (#4) instead of X11 when it can: `UTDECK_LINUX_WINDOW=wayland` in its launch options. `utdeck-linux` picks X11 by default when the X server offers DRI3, because X11 is what Linux games are made for and some need it (Desk Job). | none (a setting) | Only games whose SDL can do Wayland (through the runtime's SDL2) and whose renderer is not X11-only. To decide per game, measured, once a second X11-capable game is tried. |
 | E | #7: other ports | several CPU copies | #5's copies | The port's P7 work (Xwayland with a libhybris backend and DRI3, then the opaque fix) on that port | each port (stone-ut first) | Gralloc's row rule and its formats must be measured on that phone, not assumed. |
 | F | #3: Windows 2D windows | CPU drawing | not worth it | | | Small windows, not games. |
 | G | #8: Steam's interface, if it is ever shown | (#5) | as #5 after B or C | Steam on an X server with DRI3 and UTDeck's Mesa (see [x11-with-the-gpu.md](x11-with-the-gpu.md), "Steam itself") | as #5 | A measurement first, as written there. |
 | H | All paths | Lomiri's composition | the panel showing the game's buffer (direct scanout) | port item P4 | the port, large | Out of scope until P4 is taken up. |
 
-**State (2026-12-02):** A is done: Mesa patch 0012, measured and made the default (result below); not in a runtime release yet. The others are not started.
+**State (2026-12-02):** A is done: Mesa patch 0012, measured and made the default (result below); not in a runtime release yet. C is done in the port and checked (below), so B is not needed for a swapchain of the window's size. The others are not started.
 
 **Order, if the numbers ask for it:** A first: it is UTDeck's own work and helps every game that runs
 today, Windows ones included. Then C in the port, which makes X11 as cheap as Wayland would be after A,
@@ -246,3 +246,41 @@ into Lomiri's buffers unless `UTDECK_WLEGL_DIRECT=0` (a game's `utdeck-env`), wh
 Mesa logs which way each swapchain went ("drawing straight into the compositor's buffers", or
 "UTDECK_WLEGL_DIRECT=0: ... copying into the compositor's buffers"). Both builds pass, only Turnip
 changed. It reaches games with the next runtime release (the release itself with the maintainer's OK).
+
+## C: zero copies for opaque X11 windows (done in the port, 2026-12-02)
+
+giuliac-ut `9b48935` ("opaque windows without copies", image `bada4daa...`): `xwayland-0004` gives each
+rootless depth-24 window an opaque region of its whole size and flips its client buffers again;
+`mir1-0002` wraps a hardware buffer the opaque region covers entirely, so it reports a format without
+alpha (qtmir then has Qt draw it without blending, unchanged) and its texture samples alpha as 1. The
+port's own probe saw flips and exact colours. Checked in UTDeck the same day:
+- **Read:** the region check cannot overflow (one rectangle containing the buffer; Wine's region is
+  `0, 0, INT32_MAX, INT32_MAX`, and `0 + INT32_MAX` fits). The swizzle is set right after the wrapped
+  buffer's own bind on `GL_TEXTURE_2D`, and Mir's Android platform binds every client buffer that way,
+  "external" formats (`RGBX_8888`) included, so it reaches the right texture.
+- **On the Ace 5** (image `bada4daa...`: the image's Mir `c4dff45c...` and Xwayland `dd538515...`, no
+  bind mounts): x86-64 `vkcube` (X11; Ubuntu 24.04's build has no WSI option and no window name) under
+  FEX on `:0` for about 13 s, with a watcher of ours selecting Present's completion reports on every
+  top-level X11 window (`presentwatch.py`, read only): **1607 of 1607 presentations flipped**, none
+  copied, about 123 per second (the 120 Hz panel). The maintainer: a solid background, a smooth cube with
+  no tearing or half-drawn frames, "spinning much faster than our original 2-copy path" (vkcube turns
+  by a fixed step per frame; the old path's rate was not counted). No GPU fault. The flip is also where
+  Mesa patch 0009 matters: Lomiri reads the game's own buffer, finished before it is handed over.
+- **Path #5 is now 0 copies** for a game presenting buffers of its window's size (a Vulkan swapchain,
+  GLX or EGL through zink); 2 GPU copies remain only for a buffer of another size, and core X11 drawing
+  keeps its one copy.
+
+**It also changes every Windows game on Wayland.** UTDeck's Wine patch 0011 marks each game's picture
+surface opaque (`0, 0, INT32_MAX, INT32_MAX`); Lomiri used to ignore that, so Mesa patch 0005 had to
+keep opaque games from being see-through. With `mir1-0002` the region is honoured: a game's gralloc
+buffer is now drawn without blending, its alpha read as 1, which is right and a little cheaper for
+Lomiri. Mir logged "Opaque Wayland buffers: alpha sampled as 1 (OpenGL ES 3.2 ...)" when the first such
+buffer was drawn after the boot. Seen on the phone the same day (the maintainer): Celeste (Windows,
+OpenGL through zink, on Wayland; the runtime's Turnip still copying, as the direct path was not yet the
+default there) looked normal at a steady 60 fps, and so did UTDeck's overlay and the semi-transparent
+touch controls above it; the on-screen keyboard and the app switcher looked as before. No GPU fault;
+Lomiri logged nothing about drawing (only two QML warnings of its launcher and panel, unrelated).
+
+**Found on the way** (the watcher, not the port): Present's event mask has ConfigureNotify at 1 and
+CompleteNotify at 2 (the first try used 1 and saw nothing); and the session's environment carries
+`WAYLAND_DISPLAY`, so a test meant for X11 must not rely on a program choosing X11 by itself.

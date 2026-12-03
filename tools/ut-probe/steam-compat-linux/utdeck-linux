@@ -30,33 +30,158 @@
 # last, inside the container, after pressure-vessel had already chosen the drivers. Without it, Steam
 # runs it first, as ARM64 code, and nothing else.
 #
+# The game's own settings: its utdeck-env ($STEAM_COMPAT_DATA_PATH/utdeck-env, as utdeck-compat reads it
+# for Windows games), UTDECK_* names, GAME_ARGS and GAME_ENV only, not overriding what is set already
+# (game-run.sh reads UTDECK_BOOST, UTDECK_PAUSE, UTDECK_STEAM_FOCUS, GAME_ENV and the others from there):
+# UTDECK_LINUX_WINDOW, and
+# UTDECK_LINUX_PRELOAD (2026-12-02, for diagnostics: an x86-64 library given to the game as LD_PRELOAD;
+# pressure-vessel carries LD_PRELOAD into the container), and UTDECK_LINUX_ENV: more variables for the
+# game, "NAME=value NAME=value" (no spaces in a value), for a test or a game's own workaround.
+#
 # The runtime: UTDECK_SLR (the folder in steamapps/common), SteamLinuxRuntime_soldier by default; a game
-# made for another one ("sniper") needs that one: stage 7.4.
+# made for another one ("sniper") needs that one: stage 7.4. On soldier, the scout layer goes on top
+# when Steam's scout runtime (SteamLinuxRuntime, app 1070560) is installed: scout's libraries inside
+# soldier's container ("scout-on-soldier", its manifest's command), which is what Steam itself gives a
+# native Linux game unless the game asks for a newer runtime. Without it Aperture Desk Job crashed at
+# start: its bundled libpangoft2 needs scout's libpng12, and its text module then read a NULL pointer
+# (2026-12-02). UTDECK_SCOUT=0 (the game's utdeck-env) leaves the layer out.
+#
+# Two phases (stage 7.5 step 1, 2026-12-02): a game goes through game-run.sh, as a Windows game does, so
+# UTDeck's part applies to it too (the app sees it run and in front, one card, the sampler, boost,
+# pausing, keep-awake, the performance hold, Steam focus, Steam's processes on the small cores, the run's
+# logs in wine/games/steam-<appid>-<time>.*):
+#   1. Steam runs "utdeck-linux run|waitforexitandrun ..." (a game with an app id): the game's own
+#      systemd scope (as utdeck-compat, stage 6.2; UTDECK_GAME_SCOPE=0 in utdeck-env leaves it out), its
+#      settings (utdeck-env), its launch options (GAME_ARGS), then
+#      game-run.sh steam-<appid> <cwd> <this script> --chain VERB <game's command line>
+#      with UTDECK_LINUX_CHAIN=1, which game-run.sh takes as a native program;
+#   2. game-run.sh runs "utdeck-linux --chain VERB ...": everything below (the ARM64 settings env.sh set
+#      cleared again, the runtime, the window, controllers) and Steam's chain.
+# Steam's other verbs, a run with app id 0, or UTDECK_LINUX_GAME_RUN=0 in the game's utdeck-env: the
+# chain directly, as before.
 #
 # Log: $STEAM_COMPAT_DATA_PATH/utdeck-linux.log, with the environment restricted to names that cannot
-# hold account data (as utdeck-compat); the game's own output goes to Steam's FEX tool's log
+# hold account data (as utdeck-compat); the game's own output goes to the run's log
+# (wine/games/steam-<appid>-<time>.log), or without game-run.sh to Steam's FEX tool's log
 # (/tmp/fex-compat-tool-<pid>.log) and Steam's output.
-VERB=${1:-}
-[ $# -gt 0 ] && shift
-[ "${1:-}" = -- ] && shift
+W=/home/phablet/utdeck-probe/wine
 X86=/home/phablet/utdeck-probe/fex-rootfs/Ubuntu_24_04
 LOG=${STEAM_COMPAT_DATA_PATH:-/tmp}/utdeck-linux.log
 [ -n "${STEAM_COMPAT_DATA_PATH:-}" ] && mkdir -p "$STEAM_COMPAT_DATA_PATH"
 COMMON=${STEAM_COMPAT_CLIENT_INSTALL_PATH:-$HOME/.local/share/Steam}/steamapps/common
 FEXT=$COMMON/FEX-Emu
-RT=$COMMON/${UTDECK_SLR:-SteamLinuxRuntime_soldier}
-
 log() { echo "$*" >> "$LOG"; }
-log "== $(date '+%Y-%m-%d %H:%M:%S') utdeck-linux $VERB, machine $(uname -m), pid $$"
-log "  command: $*"
-[ $# -gt 0 ] || { log "  nothing to run"; exit 1; }
+MODE=steam
+[ "${1:-}" = --chain ] && { MODE=chain; shift; }
+VERB=${1:-}
+[ $# -gt 0 ] && shift
+[ "${1:-}" = -- ] && shift
+APPID=${STEAM_COMPAT_APP_ID:-${SteamAppId:-0}}
+
+# The game's utdeck-env: UTDECK_* names, GAME_ARGS, GAME_ENV.
+read_env() {
+    [ -f "${STEAM_COMPAT_DATA_PATH:-/nonexistent}/utdeck-env" ] || return 0
+    while IFS= read -r line; do
+        case "$line" in
+        UTDECK_[A-Z0-9_]*=* | GAME_ARGS=* | GAME_ENV=*)
+            n=${line%%=*}
+            case "$n" in *[!A-Z0-9_]*) continue ;; esac   # a plain name only: it goes through eval
+            if eval "[ -z \"\${$n+x}\" ]"; then export "$line"; log "  utdeck-env: $line"; fi ;;
+        esac
+    done < "$STEAM_COMPAT_DATA_PATH/utdeck-env"
+}
+
+if [ "$MODE" = steam ]; then
+    log "== $(date '+%Y-%m-%d %H:%M:%S') utdeck-linux $VERB, app $APPID, machine $(uname -m), pid $$${UTDECK_IN_SCOPE:+, in scope $UTDECK_IN_SCOPE}"
+    log "  command: $*"
+    [ $# -gt 0 ] || { log "  nothing to run"; exit 1; }
+    case "$VERB" in
+    run|waitforexitandrun)
+        if [ "$APPID" != 0 ] && [ -x "$W/game-run.sh" ] &&
+           ! grep -qx 'UTDECK_LINUX_GAME_RUN=0' "${STEAM_COMPAT_DATA_PATH:-/nonexistent}/utdeck-env" 2>/dev/null; then
+            # The game's own scope (as utdeck-compat, stage 6.2): the same pid, so Steam still follows it.
+            if [ -z "${UTDECK_IN_SCOPE:-}" ] && command -v systemd-run > /dev/null 2>&1 \
+                && ! grep -qx 'UTDECK_GAME_SCOPE=0' "${STEAM_COMPAT_DATA_PATH:-/nonexistent}/utdeck-env" 2>/dev/null; then
+                export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+                if systemd-run --user --scope --quiet --collect true > /dev/null 2>&1; then
+                    log "  into its own scope, utdeck-game-$APPID-$$"
+                    export UTDECK_IN_SCOPE=utdeck-game-$APPID-$$
+                    exec systemd-run --user --scope --quiet --collect \
+                        --unit="utdeck-game-$APPID-$$" -- "$0" "$VERB" "$@"
+                fi
+                log "  no scope of its own (the user manager did not answer)"
+            fi
+            read_env
+            if [ -n "${GAME_ARGS:-}" ]; then
+                # shellcheck disable=SC2086 # words on purpose, as utdeck-compat
+                set -- "$@" $GAME_ARGS
+                log "  game arguments added: $GAME_ARGS"
+            fi
+            # game-run.sh reads hidden Steam's display from DISPLAY at its start (Steam focus), so the
+            # window choice comes later, in the chain phase; Steam's display is passed on for it too.
+            export UTDECK_LINUX_CHAIN=1 UTDECK_LINUX_STEAM_X=${DISPLAY:-}
+            log "  through game-run.sh (label steam-$APPID; its log: wine/games/steam-$APPID-<time>.log)"
+            "$W/game-run.sh" "steam-$APPID" "$PWD" "$0" --chain "$VERB" "$@"
+            rc=$?
+            log "== $(date '+%Y-%m-%d %H:%M:%S') utdeck-linux: game-run.sh ended, exit $rc"
+            exit $rc
+        fi ;;
+    esac
+    # Another verb, app id 0, or game-run.sh left out: the chain directly.
+    read_env
+    UTDECK_LINUX_STEAM_X=
+    log "  the chain directly (no game-run.sh)"
+else
+    log "  chain ($VERB) for game-run.sh, pid $$"
+fi
+
 [ -x "$FEXT/fex-compat-tool" ] || { log "  Steam's FEX tool is missing ($FEXT): install app 3127680"; exit 1; }
-[ -x "$RT/_v2-entry-point" ] || { log "  the runtime is missing ($RT)"; exit 1; }
 [ -f "$X86/graphics_provider.json" ] || { log "  the x86 system is missing ($X86)"; exit 1; }
 
+# Hidden Steam's ARM64 graphics settings, and in the chain phase what game-run.sh's env.sh set for ARM64
+# programs (Mesa's paths, MangoHud's ARM64 layer, zink forced, GStreamer's ARM64 plugins, Wine's own):
+# none of it may reach the container (see the top). MangoHud for x86-64 games comes with stage 7.5 step 2.
 unset VK_DRIVER_FILES VK_ICD_FILENAMES VK_ADD_DRIVER_FILES __EGL_VENDOR_LIBRARY_FILENAMES \
-    __EGL_VENDOR_LIBRARY_DIRS LD_LIBRARY_PATH LD_PRELOAD
+    __EGL_VENDOR_LIBRARY_DIRS LD_LIBRARY_PATH LD_PRELOAD VK_ADD_LAYER_PATH MESA_LOADER_DRIVER_OVERRIDE \
+    GST_PLUGIN_PATH GST_REGISTRY_1_0 MANGOHUD MANGOHUD_CONFIGFILE VK_LOADER_LAYERS_ENABLE \
+    WINEPREFIX WINEDEBUG WINEDLLOVERRIDES HODLL
+[ -n "${UTDECK_LINUX_PRELOAD:-}" ] && export LD_PRELOAD="$UTDECK_LINUX_PRELOAD"
+for v in ${UTDECK_LINUX_ENV:-}; do
+    case "$v" in
+    [A-Za-z_]*=*) n=${v%%=*}; case "$n" in *[!A-Za-z0-9_]*) continue ;; esac; export "$v"; log "  UTDECK_LINUX_ENV: $v" ;;
+    esac
+done
+
+# The runtime, after the game's utdeck-env (which may name another one or leave scout out).
+RT=$COMMON/${UTDECK_SLR:-SteamLinuxRuntime_soldier}
+[ -x "$RT/_v2-entry-point" ] || { log "  the runtime is missing ($RT)"; exit 1; }
+SCOUT=
+if [ "${UTDECK_SCOUT:-1}" != 0 ] && [ "${RT##*/}" = SteamLinuxRuntime_soldier ] &&
+   [ -x "$COMMON/SteamLinuxRuntime/scout-on-soldier-entry-point-v2" ]; then
+    SCOUT=$COMMON/SteamLinuxRuntime
+fi
+log "  runtime: ${RT##*/}${SCOUT:+ with scout's libraries (scout-on-soldier)}"
 export STEAM_COMPAT_GRAPHICS_PROVIDER=$X86/graphics_provider.json
+
+# Steam Input. Hidden Steam serves a controller only to the game it believes is in front;
+# utdeck-steamfocus.py, run by game-run.sh (as for Windows games), tells it so. With it, Steam's own
+# choice is kept, as utdeck-compat does once Steam Input works: for a game that uses Steam Input, Steam
+# hides the real controllers (SDL_GAMECONTROLLER_IGNORE_DEVICES) and serves the game itself (its virtual
+# controller, or Steam Input's API). Passing the real controllers as well gave Desk Job every press twice
+# (2026-12-02). Without the focus helper (no game-run.sh, no Steam display, no app id, or
+# UTDECK_STEAM_FOCUS=0 in the game's utdeck-env), Steam's controller stays silent, so the game gets the
+# real controllers instead, Steam's virtual one hidden.
+FOCUS=0
+[ "$MODE" = chain ] && [ -n "${UTDECK_LINUX_STEAM_X:-}" ] && [ "$APPID" != 0 ] && [ -f "$W/utdeck-steamfocus.py" ] &&
+    [ "${UTDECK_STEAM_FOCUS:-1}" != 0 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] && FOCUS=1
+[ "${UTDECK_STEAM_FOCUS:-1}" = 0 ] && log "  Steam focus: off for this game (UTDECK_STEAM_FOCUS=0)"
+if [ "$FOCUS" = 1 ]; then
+    [ -n "${SDL_GAMECONTROLLER_IGNORE_DEVICES:-}" ] && log "  Steam Input: Steam's choice kept (it serves the game; Steam focus by game-run.sh)"
+elif [ -n "${SDL_GAMECONTROLLER_IGNORE_DEVICES:-}" ] || [ -n "${SteamVirtualGamepadInfo:-}" ]; then
+    unset SteamVirtualGamepadInfo
+    export SDL_GAMECONTROLLER_IGNORE_DEVICES=0x28de/0x11ff SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=0
+    log "  Steam Input: no Steam focus, so the real controllers are passed to the game, Steam's virtual one hidden"
+fi
 
 # The session's X display, if its socket is there and its server offers DRI3 (asked with Python's
 # ctypes from libxcb, as ARM64 code; it opens no window, so it cannot trip Lomiri's abort on an X11
@@ -101,15 +226,27 @@ else
     export SDL_DYNAMIC_API=/usr/lib/x86_64-linux-gnu/libSDL2-2.0.so.0
     log "  window: Wayland${UTDECK_LINUX_WINDOW:+ (asked: $UTDECK_LINUX_WINDOW)}"
 fi
+# SDL games must not minimize themselves when they lose focus (an SDL default for fullscreen windows,
+# also a game setting, e.g. Desk Job's fullscreen_min_on_focus_loss): opening the app switcher takes
+# focus, and Lomiri's qtmir aborts when it activates an X11 window the program minimized itself
+# (stage 7.5, L8). The environment wins over a hint the game sets at normal priority. A game's
+# utdeck-env (GAME_ENV) can set it back.
+export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=${SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS:-0}
 # As Steam sets them for its own chain: the tools in use (this one, the runtime, FEX), which
 # pressure-vessel makes visible inside the container.
-export STEAM_COMPAT_TOOL_PATHS="${STEAM_COMPAT_TOOL_PATHS:+$STEAM_COMPAT_TOOL_PATHS:}$RT:$FEXT"
-export STEAM_COMPAT_MOUNTS="${STEAM_COMPAT_MOUNTS:+$STEAM_COMPAT_MOUNTS:}$RT:$FEXT"
+export STEAM_COMPAT_TOOL_PATHS="${STEAM_COMPAT_TOOL_PATHS:+$STEAM_COMPAT_TOOL_PATHS:}${SCOUT:+$SCOUT:}$RT:$FEXT"
+export STEAM_COMPAT_MOUNTS="${STEAM_COMPAT_MOUNTS:+$STEAM_COMPAT_MOUNTS:}${SCOUT:+$SCOUT:}$RT:$FEXT"
 
-env | grep -E '^(STEAM_COMPAT_[A-Z_]+|SteamAppId|SteamGameId|STEAM_RUNTIME[A-Z_]*|PRESSURE_VESSEL_[A-Z_]+|FEX_[A-Z_]+|LD_LIBRARY_PATH|VK_[A-Z_]+|__EGL_VENDOR_LIBRARY_FILENAMES|MESA_[A-Z_]+|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|SDL_VIDEODRIVER|SDL_DYNAMIC_API|PWD)=' \
+env | grep -E '^(STEAM_COMPAT_[A-Z_]+|SteamAppId|SteamGameId|STEAM_RUNTIME[A-Z_]*|PRESSURE_VESSEL_[A-Z_]+|FEX_[A-Z_]+|LD_LIBRARY_PATH|LD_PRELOAD|VK_[A-Z_]+|__EGL_VENDOR_LIBRARY_FILENAMES|MESA_[A-Z_]+|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|SDL_VIDEODRIVER|SDL_DYNAMIC_API|SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS|DESKTOP_FILE_HINT|UTDECK_IN_SCOPE|PWD)=' \
     | sed 's/^/  env: /' | sort >> "$LOG"
-log "  runs: $FEXT/fex-compat-tool $VERB -- $RT/_v2-entry-point --verb=$VERB -- ..."
-"$FEXT/fex-compat-tool" "$VERB" -- "$RT/_v2-entry-point" --verb="$VERB" -- "$@"
+if [ -n "$SCOUT" ]; then
+    log "  runs: $FEXT/fex-compat-tool $VERB -- $RT/_v2-entry-point --verb=$VERB -- $SCOUT/scout-on-soldier-entry-point-v2 -- ..."
+    "$FEXT/fex-compat-tool" "$VERB" -- "$RT/_v2-entry-point" --verb="$VERB" -- \
+        "$SCOUT/scout-on-soldier-entry-point-v2" -- "$@"
+else
+    log "  runs: $FEXT/fex-compat-tool $VERB -- $RT/_v2-entry-point --verb=$VERB -- ..."
+    "$FEXT/fex-compat-tool" "$VERB" -- "$RT/_v2-entry-point" --verb="$VERB" -- "$@"
+fi
 rc=$?
-log "== $(date '+%Y-%m-%d %H:%M:%S') utdeck-linux: ended, exit $rc"
+log "== $(date '+%Y-%m-%d %H:%M:%S') utdeck-linux ($MODE): chain ended, exit $rc"
 exit $rc

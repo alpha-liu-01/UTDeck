@@ -2636,3 +2636,98 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   OnePlus 8 notes in this repository are ARMDeck's, the project it was forked from, not UTDeck's.) The copy
   costs written the same day were too low too (a frame is 14 MB, not 10). Lesson: read a size or limit
   from the phone in hand before building a conclusion on it, even when an older note states it.
+- **Desk Job crashed at start: the scout layer was missing (stage 7.3, 2026-12-02; fix to be confirmed).**
+  With X11 working, Aperture Desk Job got past "Failed to initialize Vulkan" (its 2026-12-01 error) and
+  ended about a second later with a segmentation fault, no window. A crash catcher of ours could not be
+  preloaded inside Steam's container (pressure-vessel did not make the path visible, from `/tmp` or from
+  the game's data folder). Run directly under FEX on the x86 system instead (the game's binary, hidden
+  Steam running, with the maintainer's OK), it crashed the same way, so not because of the container,
+  and the catcher showed a NULL read in the game's `libtier0.so` from its Panorama text module, right
+  after `failed to dlopen "libpangoft2-1.0.so" error=libpng12.so.0`. The game ships a `libpangoft2`
+  built for Steam's scout runtime, which needs scout's `libpng12`; `utdeck-linux` ran the game in
+  soldier alone, while Steam itself runs a native Linux game in "scout-on-soldier" (scout's libraries
+  inside soldier's container) unless the game asks for a newer runtime. `utdeck-linux` now adds the
+  scout layer by default on soldier when the scout runtime is installed (`UTDECK_SCOUT=0` leaves it
+  out), and reads the game's `utdeck-env` before choosing the runtime. Lessons: when a tool replaces
+  part of Steam's chain, it must rebuild the whole chain Steam would have used; and running the program
+  outside the container first is the quickest way to tell its own fault from the container's.
+- **A Linux game ran but UTDeck said it had not started, and showed it as "Unknown app" (stage 7.3,
+  2026-12-02; open).** Desk Job, the first Linux game to reach the screen, ended with "Steam did not
+  start the game" on UTDeck's start page, and appeared as a second, "Unknown app" card in the app
+  switcher. Both because Linux games take a different route than Windows games: UTDeck's app learns of
+  a running game only from `game-run.sh`'s state file, which `utdeck-linux` does not write; and Lomiri
+  places a Windows game under UTDeck through the app id UTDeck's Wine gives its window, while an X11
+  window's process is matched only by `DESKTOP_FILE_HINT` (qtmir), which nothing set. Lesson: a new
+  route for games must give everything the old route gave, not only the picture; list what
+  `game-run.sh` provides before calling a route done.
+- **Desk Job's controller: none, then every press twice (stage 7.3, 2026-12-02; fix to be confirmed).**
+  Steam Input is on for Desk Job, which reads controllers through Steam Input's API. First no input at
+  all: hidden Steam serves only the game it believes is in front, and nothing told it so for a Linux
+  game. Passing the real controllers did not help (the game does not read them through SDL's usual
+  route). With `utdeck-steamfocus.py` run by `utdeck-linux`, input came, but every press acted again and
+  again, because the real controllers were still passed beside Steam's. Now Steam's own choice is kept
+  when Steam focus runs. Lesson: two fixes for the same gap (pass the real controllers, make Steam's
+  work) must not both stay on; once the proper one works, the workaround goes.
+- **Desk Job drew a portrait frame into a landscape window (stage 7.3, 2026-12-02; open, for the port).**
+  After its settings were opened, Desk Job showed black with two patches of the scene, and the kernel
+  logged 250 GPU write faults just past the end of its swapchain images. Its `video.txt` had switched to
+  1264x2780: the rootless X screen is portrait (Lomiri reports the panel that way), so that is the only
+  desktop mode the game is offered, while its window is landscape (2780x1192). The game draws at its own
+  setting, not at its window's size. Lesson: a fault pattern of writes just past a buffer's end is a
+  size mismatch; read the program's own resolution setting before suspecting the driver.
+- **A game rewrote its resolution to fit a portrait screen (stage 7.3, 2026-12-02).** Desk Job's
+  `video.txt` was reset by hand to 2780x1192 (its landscape window's size); at its next start the game
+  cut the width to 1264, the X screen's width, and drew in a corner of its window. Lesson: a game checks
+  its saved resolution against the screen it is given; when the screen is wrong, fix the screen, not
+  the game's settings file.
+- **A Linux game outlived its closed card and kept UTDeck from starting (stage 7.5, 2026-12-02; open, L7).**
+  After the window-owner change, Desk Job's processes belonged to UTDeck's app. Its card was closed, the
+  game did not quit, and Lomiri then answered every start of UTDeck with "is closing. Queuing start",
+  waiting for the app's processes to end. SIGTERM made the game begin to exit, where it hung on a lock
+  with one thread left; SIGKILL ended it, and Lomiri started UTDeck at once. Lessons: joining a
+  program's processes to an app makes the app's life depend on them, so whatever joins them must also
+  be able to end them; and a game asked to quit may need a second, harder stop after a wait.
+- **A game minimized itself on focus loss and Lomiri crashed (stage 7.5, 2026-12-02; L8, open).** With
+  Desk Job fullscreen on the X11 route, opening the app switcher made the game minimize its own window
+  (SDL's "minimize on focus loss", on in the game's `video.txt`). When Lomiri brought the window back,
+  qtmir hit an assert (`previousState != MinimizedState` in `WrappedWindowManagementPolicy::activate`)
+  and the whole session restarted; once before, the switcher showed no card. Found with a read-only
+  watcher that printed the X11 window's state every 0.3 s while the maintainer opened the switcher (the
+  window's `WM_STATE` went to iconic 3 s before the abort). UTDeck's side: tell SDL games not to minimize
+  themselves; the port's side: qtmir should restore such a window instead of aborting. Lesson: when a
+  window "disappears", record its state from the window system while the maintainer repeats the step;
+  the compositor's own log only shows the end.
+
+- **`mirscreencast` failed to start on the Ace 5 (stage 7.5, 2026-12-02; solved).** It stopped with "Failed to
+  load hybris linker ... q.so: cannot allocate memory in static TLS block": libhybris' Android linker
+  needs more thread-local storage than glibc keeps spare for libraries loaded at run time. Started as
+  `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4000000 mirscreencast -m /run/user/32011/mir_socket_trusted
+  -n 1 -s 316 695 -f <file>`, it captures what Lomiri shows (raw RGBA). Lesson: a "static TLS block" error
+  from a libhybris program can be worked around with that glibc setting.
+- **UTDeck started other games while a Linux game was in front (stage 7.5, 2026-12-02; L9, fixed in app 0.3.76).** During
+  Desk Job, controller presses reached UTDeck's hidden library, which started Tales of Arise and then
+  wiliwili. Two runs at once then broke the app's view of what runs: they share one state file, the
+  second run's end removed it, and the first game ran on with the app believing nothing ran. Lessons: a
+  hidden window is not proof that the app ignores the controller, check what it has open
+  (`/proc/<pid>/fd` and `/dev/input`); and one state file for "the game" assumes one game at a time,
+  which the app has to enforce rather than assume. Measured with a watcher of the app's open input
+  devices: open for the whole game. Fixed by tying the controller navigation to the game's state as
+  well as to the window's, and by refusing a second game.
+- **A game's fullscreen was undone right after its start (stage 7.5, 2026-12-02; L10, port item P14, fixed in
+  the port 2026-12-03).** Desk Job asked for fullscreen 2 ms after mapping its window and Mir applied it, but 35 ms
+  later Lomiri restored the window under its bar. Lomiri applies an app's saved window state when a new
+  window is first drawn, unless that window already reads as fullscreen in its QML; whether the game's
+  request got there first was luck (one start in five). Found by tracing the X11 side (window creation,
+  client messages, configures) and matching it with Lomiri's own log lines for the same starts. Lesson:
+  when a state "sometimes" sticks, look for two writers racing, and log both sides with timestamps.
+  **Correction (2026-12-03):** the first writer was Mir itself (its copy of the window's state, taken
+  before a 25 ms wait for X replies, written back over the game's request); the port found it with a
+  finer trace, and fixed Lomiri's race as well. UTDeck had read the missing "Initial window state is
+  fullscreen" line as Lomiri overriding the request, when it meant Lomiri never saw a fullscreen. Second
+  lesson: an absent log line says what a program did not see; check that before naming it the culprit.
+- **A game's menus ignored touch, and the touch path was fine (stage 7.5, 2026-12-03; L11, not UTDeck's).**
+  In Desk Job only a button at launch answered a tap. UTDeck's X11 test program (`tools/ut-probe/x11/
+  inputtest-x11.c`) showed X delivering every touch at the finger, drags included; the game's menus are
+  made for a controller (no mouse or keyboard support). Lessons: test the platform with a program that
+  shows exactly what it receives, and read what the game itself supports, before suspecting the
+  platform.

@@ -32,6 +32,11 @@ NATIVE=0 MACH=
 case "$(od -An -tx1 -N20 "$PROG" 2>/dev/null | tr -d ' \n')" in
 7f454c46*) NATIVE=1 MACH=$(od -An -tx1 -j18 -N2 "$PROG" | tr -d ' \n') ;;
 esac
+# A Steam Linux game through utdeck-linux (stage 7.5 step 1, 2026-12-02): EXE is utdeck-linux itself,
+# which builds Steam's chain (Steam's FEX tool, the runtime's container, the game: x86-64 under FEX) and
+# clears again the ARM64 settings env.sh made for native programs. Run like a native program: no Wine,
+# everything else of this script.
+[ "${UTDECK_LINUX_CHAIN:-0}" = 1 ] && NATIVE=1 MACH=chain
 export UTDECK_NATIVE=$NATIVE
 # DXVK for Direct3D 8-11 (its builds are in the prefix, prefix-dlls.sh); VKD3D-Proton for 12.
 # mscoree (.NET's loader) stays on: many games import it without running .NET (Goat Simulator,
@@ -167,6 +172,7 @@ fi
   if [ $NATIVE = 1 ]; then
       case "$MACH" in b700) echo "native: a Linux ARM64 program, run as it is (no Wine), on UTDeck's Mesa (zink, Turnip)" ;;
       3e00) echo "native: a Linux x86-64 program: not yet (it needs FEX as a Linux program, stage 7.3)" ;;
+      chain) echo "native: a Steam Linux game through utdeck-linux (Steam's FEX tool and the runtime's container; its own log: compatdata/<appid>/utdeck-linux.log)" ;;
       *) echo "native: a Linux program for another CPU (ELF machine $MACH): not run" ;; esac
   else
       echo "runtime: $(command -v wine), prefix $WINEPREFIX"; echo "overrides: $WINEDLLOVERRIDES"
@@ -180,7 +186,7 @@ fi
   *box64*) echo "32-bit code: Box64 ($HODLL, this game's settings)" ;;
   *) echo "32-bit code: $HODLL" ;;
   esac; } > $B.log
-if [ $NATIVE = 1 ] && [ "$MACH" != b700 ]; then
+if [ $NATIVE = 1 ] && [ "$MACH" != b700 ] && [ "$MACH" != chain ]; then
     echo "exit 126" >> $B.log; exit 126
 fi
 # DXVK (stage 6.3): the version chosen now, by prefix-dlls.sh (3.2 where the GPU is an Adreno 7xx or
@@ -212,6 +218,12 @@ fi
 # own 10-pixel margin there (-90 is 100 in all).
 overlay=${UTDECK_OVERLAY:-off} limit=${UTDECK_FPS_LIMIT:-off}
 [ "${UTDECK_SETUP_RUN:-0}" = 1 ] && overlay=off limit=off
+# A Steam Linux game (x86-64 under FEX): the runtime's MangoHud is an ARM64 layer, which an x86-64 game
+# cannot load (utdeck-linux clears it anyway); MangoHud for x86-64 games is stage 7.5 step 2.
+if [ "$MACH" = chain ] && { [ "$overlay" != off ] || [ "$limit" != off ]; }; then
+    echo "overlay ($overlay) and frame rate limit ($limit): not yet for Linux x86-64 games (no x86-64 MangoHud, stage 7.5 step 2)" >> $B.log
+    overlay=off limit=off
+fi
 case "$overlay" in fps|frametime|full|off) ;; *) echo "overlay: unknown setting \"$overlay\", left off" >> $B.log; overlay=off ;; esac
 # The limit (stage 6.7): off or a whole number of frames a second, 15 to 240 (the app offers the ones
 # the display service's modes divide, 90 and 120 among them where the panel has them).
@@ -788,6 +800,33 @@ esac
 STEAM_APP=${SteamAppId:-${SteamGameId:-0}}
 [ -n "$STEAM_X" ] && [ "$STEAM_APP" != 0 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] && [ "${UTDECK_STEAM_FOCUS:-1}" != 0 ] \
     && { python3 -I "$W/utdeck-steamfocus.py" "$STEAM_APP" $$ "$STEAM_X" "$B.log" & FP=$!; }
+# Closed from outside, a Steam Linux game (stage 7.5, L7, 2026-12-02): its processes belong to UTDeck's
+# app (DESKTOP_FILE_HINT, above), so when the user closes the app's card Lomiri waits for them before the
+# app counts as closed, and holds every new start of UTDeck until then. A Windows game gets a proper
+# close from Wine (patch 0019) and is ended below; a Linux game has neither: Desk Job took the close
+# without quitting, then hung in its own exit. So while the game runs, the app's process is watched; once
+# it is gone, the game's processes (this script's program and everything under it, found by parent pid,
+# signalled by pid) get SIGTERM, and whatever is left 10 s later SIGKILL.
+CW=
+if [ "$MACH" = chain ] && [ -n "${UTDECK_APP_ID:-}" ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ]; then
+    app=$(pgrep -x utdeck | head -1)
+    if [ -n "$app" ]; then
+        ( below() { ps -eo pid=,ppid= | awk -v r="$1" '{ c[$2] = c[$2] " " $1 }
+              END { n = split(c[r], q, " "); for (i = 1; i <= n; i++) { print q[i]; m = split(c[q[i]], k, " ")
+                    for (j = 1; j <= m; j++) q[++n] = k[j] } }'; }
+          while kill -0 $G 2>/dev/null; do
+              if ! kill -0 "$app" 2>/dev/null; then
+                  echo "closed: UTDeck's app (pid $app) ended while the game ran: its card was closed, so the game is ended ($(date +%T))" >> $B.log
+                  kill -TERM $(below $G) 2>/dev/null
+                  i=0; while kill -0 $G 2>/dev/null && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
+                  left=$(below $G)
+                  [ -n "$left" ] && { echo "closed: still running 10 s later, killed:" $left >> $B.log; kill -KILL $left 2>/dev/null; }
+                  exit 0
+              fi
+              sleep 1
+          done ) & CW=$!
+    fi
+fi
 # Hidden Steam on the smallest cores while the game runs (stage 6.6, 2026-12-01). Steam's client, its web
 # helpers and its X screen took 6.7 % of a core during Stray on the OnePlus Ace 5, on the A720s and the X4
 # that the game needs; moved onto the A520s by hand, they took 17.5 % of those slow cores instead, with the
@@ -961,6 +1000,7 @@ steam_cores_back   # before Steam's cloud sync, which starts when this script en
 [ -n "${AP:-}" ] && kill $AP 2>/dev/null   # the screen's own timeout applies again
 [ -n "${RP:-}" ] && kill $RP 2>/dev/null   # Steam's memory helper, if it still waits
 [ -n "${FP:-}" ] && kill $FP 2>/dev/null   # Steam back to its desktop layout (the helper logs it)
+[ -n "${CW:-}" ] && kill $CW 2>/dev/null   # the close watcher of a Steam Linux game
 [ -n "${BP:-}" ] && wait $BP   # its summary line, within 2 s of the game's end
 [ -n "${PP:-}" ] && wait $PP
 # Every frame of the run, summed up (stage 6.1, F14): a runtime without patch 0031 writes none.

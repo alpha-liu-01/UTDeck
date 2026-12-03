@@ -357,3 +357,155 @@ with several builds runs the one first in the order above.
   Stray and Celeste, never measurably slower, 54-70 MB less GPU memory per game; `UTDECK_WLEGL_DIRECT=0`
   keeps the copy. Also corrected: the games' 2780x1264 swapchain is the Ace 5's own 1264x2780 panel
   sideways, not larger than the screen ([graphics-paths.md](graphics-paths.md)).
+- 2026-12-02: **Optimization C checked** (the port's `9b48935`, image `bada4daa...`): x86-64 `vkcube` on X11
+  under FEX, 1607 of 1607 presentations flipped (no copy), about 123 per second, solid and smooth (the
+  maintainer). It also makes Lomiri honour Wine's opaque region, so every Windows game on Wayland is now
+  drawn without blending; a game and the system's see-through parts still to look at
+  ([graphics-paths.md](graphics-paths.md)).
+- 2026-12-02: **C confirmed on Wayland too**: Celeste (Wine, Wayland) normal at 60 fps with its overlay and
+  touch controls, the on-screen keyboard and the app switcher as before (the maintainer); no fault.
+- 2026-12-02: **Desk Job resumed and set up** (the maintainer). `build-x86-system.sh`'s packing fixed: the
+  cache step now hands `var/cache/ldconfig` back to the user too, and `tar` runs `zstd` itself
+  (`-I`), so a read error fails the build instead of vanishing in a pipe. Rebuilt with UTDeck's current
+  x86-64 Mesa (patches 0000-0012, X11, GLX, the frame wait, the direct path by default): 424 MB, its
+  tarball now holding `aux-cache`, `ld.so.cache` (our libraries listed) and our GLX, without the old
+  Mesa's Vulkan layers. On the Ace 5: checked by SHA-256, unpacked beside the old one and swapped in
+  (the old one kept as `fex-rootfs/Ubuntu_24_04.old-20261202`); `utdeck-linux` pushed (X11 when the
+  session's X server offers DRI3); Desk Job still mapped to it.
+- 2026-12-02: **Desk Job's first X11 start: past Vulkan, then a crash for want of scout's `libpng12`.**
+  `utdeck-linux` chose X11 on `:0` (DRI3 found) and the game reached Steam's API and Turnip, then died of
+  a NULL read in its Panorama text module: its bundled `libpangoft2` needs the scout runtime's
+  `libpng12`, and `utdeck-linux` ran it in soldier without the scout layer Steam would add (found by
+  running the binary directly under FEX with a crash catcher; [lessons-learned.md](../lessons-learned.md)).
+  `utdeck-linux` now adds scout-on-soldier by default (`UTDECK_SCOUT=0` to leave it out) and reads the
+  game's `utdeck-env` (`UTDECK_*` names: `UTDECK_LINUX_WINDOW`, `UTDECK_SCOUT`, `UTDECK_SLR`, and
+  `UTDECK_LINUX_PRELOAD` for diagnostics); pushed. The diagnostic pieces are removed again.
+- 2026-12-02: **Aperture Desk Job runs on X11 with the GPU** (the scout layer added; the maintainer: no
+  graphical glitches, touch works). The first real X11 game here. Three gaps, read while it ran:
+  - **No controller:** Steam Input is on for the game, so Steam passed `SDL_GAMECONTROLLER_IGNORE_DEVICES`
+    with the DualSense (`054c:0ce6`) in it and expected the game to use its virtual controller, which
+    hidden Steam never feeds (it does not see a Linux game's window in front; `utdeck-steamfocus.py`
+    serves only Windows games through `game-run.sh`). Fixed in `utdeck-linux` as `utdeck-compat` does
+    for Windows games: the real controllers passed, Steam's virtual one hidden; pushed, to confirm.
+  - **Not fullscreen, Lomiri's top bar visible:** the window is 2780x1192 at the top left (the screen
+    sideways less the 72-pixel bar), and its `_NET_WM_STATE` is empty: the game never asked for
+    fullscreen. Mir 1.8.3's X11 window manager does handle `_NET_WM_STATE_FULLSCREEN`. Likely cause: the
+    rootless X screen is portrait (1264x2780, as Lomiri reports the panel), so the game takes a normal
+    window. To try: the game's own display setting; else UTDeck asks for fullscreen on the game's
+    behalf (an EWMH message), or the port reports the screen sideways while a game runs.
+  - **No overlay:** Linux games through `utdeck-linux` do not go through `game-run.sh`, so they get none
+    of what it gives Windows games: the overlay (MangoHud), the frame limiter, the sampler, the
+    performance levels and holds (port item P1), Steam focus. To plan: those pieces for Linux games
+    (an x86-64 build of UTDeck's MangoHud in the x86 system, the rest from `game-run.sh`).
+- 2026-12-02: **Two more from Desk Job's run (the maintainer), and whether to fix them:**
+  1. **"Steam did not start the game" after quitting it, though it ran.** The app knows a game runs only
+     from `game-run.sh`'s state file (`$XDG_RUNTIME_DIR/utdeck/game`: the game, `game-run.sh`'s pid,
+     checked to be `game-run.sh`, and its "in front" file; `Library::readGameState`). Linux games go
+     through `utdeck-linux` and never write it, so the start page never saw the game and, 45 s after
+     Steam's "Completed", decided Steam had not started it (seen when the maintainer came back to the
+     app). The same missing file means no "game in front": the app's controller navigation is not
+     switched off during play, and no performance hold. **Worth fixing, as part of the larger gap
+     above:** Linux games should get what `game-run.sh` gives Windows games (the state and "in front"
+     files, the sampler, the overlay and limiter, the performance hold, Steam focus, the in-game menu).
+     Most likely by letting `game-run.sh` run a Linux game's command without Wine, rather than copying
+     its parts into `utdeck-linux`.
+  2. **A separate "Unknown app" card in the app switcher**, where a Windows game is one card with UTDeck.
+     A Windows game's window carries UTDeck's app id (Wine patch, stage 4.1). An X11 window has none:
+     Mir takes its app id from `WM_CLASS` (the game's own) and opens a session for the window's process
+     (`XWaylandClientManager::session_for_client`), and qtmir (`authorizeSession`) attaches that process
+     to an app only through `--desktop_file_hint=` on its command line or `DESKTOP_FILE_HINT` in its
+     environment; otherwise it goes under the catch-all `unknown.qtmir`. **Worth fixing, and small:**
+     `utdeck-linux` exporting `DESKTOP_FILE_HINT=utdeck.alphaliu01_utdeck` (qtmir shortens a click's
+     desktop file name to that id), so the game's window joins UTDeck's card as Windows games do. To
+     check when tried: one card, and that Lomiri's lifecycle treats the game as it treats Windows games
+     (they belong to UTDeck's app the same way, by another route).
+  Item 2 done the same day, as `game-run.sh` does for Windows games: `utdeck-linux` exports
+  `DESKTOP_FILE_HINT` with the running app's own id (from its `APP_ID`), only while UTDeck's app runs
+  and not for Steam's install scripts; pushed, with the controller fix, for the next start.
+- 2026-12-02: **Desk Job's second start** (controller fix and window owner in): the window joined UTDeck's
+  app (both switcher cards say UTDeck now), but there are still two cards, and still no controller.
+  - **Controller:** the game received the right environment (Steam's virtual pad hidden, real controllers
+    allowed) yet opened only the DualSense's raw device and the touch screen. Desk Job, a Valve game for
+    the Steam Deck, evidently reads controllers through Steam Input's API, so its input comes from the
+    Steam client, which serves only the game it believes is in front; `utdeck-steamfocus.py` tells it
+    so for Windows games (its notes describe the same symptom with Tales of Arise). `utdeck-linux` now
+    runs that helper for the game (owner: its own pid, which Steam counts among the game's processes; on
+    Steam's own display, kept before the X11 choice changes `DISPLAY`), stopped after the game. Pushed.
+  - **Two cards:** most likely the app's library window, which the app hides only when it knows a game
+    runs, from `game-run.sh`'s state file; part of the `game-run.sh` work for Linux games.
+- 2026-12-02: **Desk Job's controller works with Steam focus** (the maintainer), but every press acted
+  repeatedly, in the game only (UTDeck's app unaffected; SDL in the app lists only the DualSense). The
+  game got the controller twice: from Steam (Steam Input, now served with Steam focus) and directly
+  (the real controllers `utdeck-linux` had passed). `utdeck-linux` now keeps Steam's own choice when
+  Steam focus runs (as `utdeck-compat` does once Steam Input works) and passes the real controllers only
+  without it. Pushed, to confirm.
+- 2026-12-02: **Still repeated presses with Steam's choice kept** (a single D-pad press of normal length
+  moved 2-3 lines in Desk Job's settings). The game had Steam's own controller list this time and Steam
+  focus on; Steam's controller log shows its layout activated for the game and nothing doubled. But the
+  game's own SDL still holds the DualSense's raw device (`hidraw0`), which hidden Steam reads too: a
+  second source of input, or SDL's PlayStation driver disturbing Steam's. Test: the game's SDL without
+  raw HID devices (`SDL_JOYSTICK_HIDAPI=0`), through a new `utdeck-linux` setting, `UTDECK_LINUX_ENV`
+  ("NAME=value ..." for a game, from its `utdeck-env`), set for Desk Job. Pushed.
+- 2026-12-02: **Desk Job's picture broke: a portrait resolution in a landscape window.** The maintainer's
+  screenshot (19:15) showed black with two rectangles of the scene; the kernel logged 250 GPU page
+  faults, all the game's, all writes of the colour unit (CCU) just past the end of its swapchain images
+  (2816x1192 linear: the 2780x1192 window); Present still flipped every frame. The game's `video.txt`,
+  changed at 19:13:43 while the settings were open, now says `defaultres` 1264, `defaultresheight` 2780,
+  `fullscreen` 0: the portrait size, the only "desktop" mode the rootless X screen offers (1264x2780, as
+  Lomiri reports the panel). The game then draws 2780 rows into 1192-row images. The faults stay in the
+  game's own GPU context (caught by the kernel). This is the portrait X screen problem foreseen in
+  [x11-with-the-gpu.md](x11-with-the-gpu.md); for the port: the X screen and its modes landscape (or
+  landscape modes offered) while the phone is sideways, so a game's resolution list and fullscreen fit
+  the window. The controller test (`SDL_JOYSTICK_HIDAPI=0`) is undecided: the picture broke first.
+- 2026-12-02: **Still repeated presses with `SDL_JOYSTICK_HIDAPI=0`** (the picture fine again: the game did
+  not keep the portrait setting; no new GPU fault). The game then opened the DualSense's kernel device
+  (`event10`, twice) instead of its raw one: its SDL opens the controller whatever Steam's list says
+  (the list hides it from SDL's game-controller layer, not from its joystick layer). So far input came
+  only with Steam focus (Steam Input), and always repeated; without focus and with SDL on the raw device
+  (18:59), none. Next test: no Steam focus (a new per-game switch, `UTDECK_STEAM_FOCUS=0`), the real
+  controllers passed, SDL on the kernel's device, the route UTDeck's app reads without trouble. Set for
+  Desk Job, pushed.
+- 2026-12-02: **Desk Job reads controllers only through Steam Input.** With Steam focus off, the real
+  controllers passed and SDL on the kernel's device, it took no input at all. So the repeated presses
+  come from Steam's side: hidden Steam's reading of the DualSense on this phone (it holds `hidraw0`
+  once, as it should), or how Steam Input hands this game its actions. Desk Job set back to Steam focus
+  on, the test settings removed. Next: compare with a Windows game built on Steam Input's API (Tales of
+  Arise, served the same way through `utdeck-steamfocus.py`): repeats there too would put the cause in
+  Steam's handling of the DualSense here; none would put it in Desk Job's Linux path.
+- 2026-12-02: **Tales of Arise's menus do not skip** (the maintainer), with Steam Input served the same way
+  (`utdeck-steamfocus.py`). So Steam's handling of the DualSense is fine; the repeats belong to Desk
+  Job's Linux path. The difference: Tales of Arise reaches Steam through Proton's `lsteamclient`, whose
+  Linux side is native ARM64 here; Desk Job uses Valve's x86-64 `steamclient.so` under FEX, which reads
+  the controller state the ARM64 Steam client writes into shared memory. x86 programs rely on x86's
+  strict memory order (TSO); Steam's FEX tool sets no TSO option, and FEX's defaults leave vector
+  (SSE) loads and stores and `memcpy` unordered for speed: a copy of the controller state could be torn,
+  a held button flickering between down and up, each flicker a new press. Test: Desk Job with
+  `FEX_TSOENABLED=1 FEX_VECTORTSOENABLED=1 FEX_MEMCPYSETTSOENABLED=1` (through `UTDECK_LINUX_ENV`; this
+  FEX build has no `ParanoidTSO`).
+- 2026-12-02: **The repeats are the DualSense's, in Steam's Linux handling** (the maintainer). The memory
+  order test changed nothing (still skipping; the line removed again). An Xbox-compatible controller in
+  Desk Job does not skip; the DualSense does, while Tales of Arise (Windows, Steam Input's API through
+  Proton's native ARM64 `lsteamclient`) does not skip with it. So what repeats is Steam's handling of the
+  DualSense for a Linux game. Open: where in Steam (its DualSense driver over Bluetooth with this
+  kernel, or what it sends a Linux game for it), and what UTDeck can do about it.
+- 2026-12-02: **Desk Job's default video settings always draw portrait.** Its `video.txt` (written by the
+  game, 19:32:51) holds `defaultres` 1264 and `defaultresheight` 2780 again: with no landscape mode on
+  the portrait X screen, the game's own defaults take that size, and UTDeck's resolution settings do not
+  reach a Linux game (they act through Wine). Reset by hand to a landscape size (the window's, 2780x1192)
+  with the maintainer's OK; the lasting fix is the port's landscape X screen.
+  Reset done the same day, Desk Job closed: `defaultres` 2780, `defaultresheight` 1192, the rest of the
+  file unchanged; the previous one kept as `video.txt.before-reset-20261202` beside it.
+- 2026-12-02: **The reset did not hold: the game cuts its width to the X screen's.** At its next start
+  Desk Job rewrote `video.txt` to `defaultres` 1264, `defaultresheight` 1192 (19:39:21): it kept the
+  height and cut the width to 1264, the portrait X screen's width, and drew in that corner of its
+  2780x1192 window (bottom left, the maintainer's screenshot). Its own "Size" list offers only
+  1264x2780 and 720x480, the modes Xwayland derives from the portrait output. So no setting of the game
+  can fill the landscape screen: a landscape X screen is needed. Asked from the port
+  ([stage6-port-items-for-giuliac-ut.md](stage6-port-items-for-giuliac-ut.md), P7, "Asked from UTDeck:
+  a landscape X screen"); the UTDeck-side alternative is a rootful Xwayland of its own for X11 games
+  (`-geometry 2780x1264 -fullscreen`, the port's binary), at the cost of its own window and likely of
+  the zero-copy flips.
+- 2026-12-02: **Stage 7.5 opened** (the maintainer): Linux games as full UTDeck games, everything a Windows
+  game gets where it makes sense. Desk Job's open problems move there:
+  [stage7.5-linux-games-roadmap.md](stage7.5-linux-games-roadmap.md). Also seen: Desk Job's "Use Native
+  Resolution" gives the same GPU fault picture (native is the X screen's portrait size to the game).

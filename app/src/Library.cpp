@@ -233,6 +233,14 @@ bool Library::isPrepared(const QString& app_id) const
 
 bool Library::play(const QString& app_id)
 {
+  // One game at a time: game-run.sh keeps one state file for "the game", so a second run hides the
+  // first from the app, and its end removes the file while the first still runs (stage 7.5, L9).
+  readGameState();
+  if (!m_running_game.isEmpty())
+  {
+    setLastError(tr("A game is still running. End it before starting another one."));
+    return false;
+  }
   if (isOwn(app_id))
   {
     const QString id = app_id.mid(kOwnPrefix.size());

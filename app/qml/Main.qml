@@ -18,6 +18,12 @@ Window {
     // window instead, at most three times each time it comes back.
     property int normalRequests: 0
 
+    // A game is in front and the app has nothing to show over it: the library window hides, and the
+    // controllers must not drive it (stage 7.5, L9: during a Linux game the hidden app stayed active
+    // and started other games from its library).
+    readonly property bool gameOwnsFront: library.runningGame !== "" && library.gameInFront
+                                          && library.runningGameProblem === "" && !steamLaunch.waitingForUser
+
     function follow() {
         // Steam waits for the user (a dialog before a game starts, stage 4.3), or the running game's
         // log shows it cannot go on: the app shows itself, even over the game's window.
@@ -189,11 +195,13 @@ Window {
     }
 
     // Stage 4.8: the controllers' buttons become key presses while the app is in front and no game is
-    // (the window hides while a game is in front; the app is not active with the screen off).
+    // (the window hides while a game is in front; the app is not active with the screen off). The
+    // game's state is checked as well, not only the window's: with a Linux game's X11 window in front
+    // the hidden app stayed active (stage 7.5, L9).
     Binding {
         target: controllers
         property: "navigation"
-        value: window.active && Qt.application.state === Qt.ApplicationActive
+        value: window.active && Qt.application.state === Qt.ApplicationActive && !window.gameOwnsFront
     }
 
     MainView {

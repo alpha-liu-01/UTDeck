@@ -102,8 +102,10 @@ EOF
 # natively, in a throwaway Ubuntu 24.04 container, the system's own release (ldconfig's -r option
 # needs root, which only the container has). Turnip is not checked: it has no soname, and Vulkan loads
 # it by its path.
+# Both files ldconfig writes are handed back to the user: a root-owned var/cache/ldconfig/aux-cache
+# could not be read by tar, which left it out of the tarball (2026-12-02).
 docker run --rm -v "$TREE:/r" ubuntu:24.04 sh -c \
-    "ldconfig -r /r && chown $(id -u):$(id -g) /r/etc/ld.so.cache"
+    "ldconfig -r /r && chown -R $(id -u):$(id -g) /r/etc/ld.so.cache /r/var/cache/ldconfig"
 for f in libgallium-26.3.1.so libGLX_mesa.so.0 libEGL_mesa.so.0; do
     strings etc/ld.so.cache | grep -qx "/lib/x86_64-linux-gnu/$f" \
         || { echo "ld.so.cache does not list $f" >&2; exit 1; }
@@ -119,6 +121,7 @@ STAMP=$(date -u +%Y%m%d)
 } > UTDECK-BUILD-INFO
 cd "$OUT"
 rm -f utdeck-x86-system-*.tar.zst
-tar -C "$OUT" -cf - "$NAME" | zstd -q -T0 -10 -o "utdeck-x86-system-$STAMP.tar.zst"
+# tar runs zstd itself, so an error of either fails the build (in a pipe, tar's error was lost).
+tar -I "zstd -q -T0 -10" -C "$OUT" -cf "utdeck-x86-system-$STAMP.tar.zst" "$NAME"
 echo "built: $OUT/utdeck-x86-system-$STAMP.tar.zst ($(du -h "utdeck-x86-system-$STAMP.tar.zst" | cut -f1); unpacked $(du -sh "$TREE" | cut -f1))"
 sha256sum "utdeck-x86-system-$STAMP.tar.zst"

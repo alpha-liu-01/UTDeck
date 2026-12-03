@@ -650,6 +650,13 @@ Exit: wiliwili in each of the three new builds, BeamNG.drive's Windows ARM64 bui
 UTDeck's library, drawing with the GPU, with sound and a gamepad (wiliwili: its controls), their numbers
 measured with the overlay; a game with several builds runs the one first in the order above.
 
+### Stage 7.5. Linux games as full UTDeck games
+
+Opened 2026-12-02, after the first Linux game reached the screen through Steam (Aperture Desk Job, X11
+with the GPU): a Linux game gets everything a Windows game gets where it makes sense (UTDeck sees it run,
+its settings, the overlay and limit, the performance levels, pausing, controllers, the full landscape
+screen). Plan and the problems found: [stage7.5-linux-games-roadmap.md](stage7.5-linux-games-roadmap.md).
+
 ### Stage 8. Touch controls and the in-game menu
 
 Goal: games are playable with touch only, and the menu works during a game.
