@@ -24,6 +24,8 @@
 // Steam game that Steam starts with utdeck-linux, the Linux game under FEX: the page then shows only the
 // settings that apply to it) and thunks ("off", "gl", "vk" or "glvk": FEX's thunks for such a game,
 // UTDECK_FEX_THUNKS; off writes no line).
+// Stage 8.3: touch (the touch controls, an on-screen gamepad over a Windows game, UTDECK_TOUCH_CONTROLS; off
+// writes no line; the in-game menu can change it too).
 // Stage 6.9: fpsLimit may also be "settings" (the cap in Settings over the game's recommendation);
 // recommended {fpsLimit, clocks, level} is the game's measured recommendation (game-defaults.env, the
 // same line game-run.sh reads), empty without one or where the port offers no clock profiles

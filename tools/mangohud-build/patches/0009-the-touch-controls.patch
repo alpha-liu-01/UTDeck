@@ -1,0 +1,416 @@
+UTDeck (stage 8.3): the touch controls, drawn from the layout file and the input helper's state.
+
+UTDeck's touch controls are an on-screen gamepad over the game: UTDeck's Wine sends the fingers on them to
+UTDeck's input helper (tools/ut-probe/utdeck-input.py), which works UTDeck's virtual pad. This patch draws
+them, in a new file, utdeck_touch.cpp:
+- the layout, UTDECK_TOUCH_LAYOUT ("NAME SHAPE CX CY SIZE [LABEL]" a line, the centre in fractions of the
+  picture, the size in picture heights: tools/ut-probe/touch-default.layout), looked at once a second and
+  read again when it changed;
+- while "$UTDECK_TOUCH_SOCKET.on" exists (the helper keeps it while the controls are on), one stat a picture;
+- with what is pressed from "$UTDECK_TOUCH_SOCKET-state" (read again when it changed): pressed buttons,
+  each held stick's knob and its floating centre (where the finger landed), the D-pad's direction.
+Round buttons with their letters, pills for the shoulders, triggers, Back and Start, a cross for the D-pad,
+a ring and a knob for each stick (the ring moves to where the finger landed while it is held), all
+translucent and brighter where pressed; drawn on ImGui's foreground list before the in-game menu, so the
+menu covers them. As for the menu (patch 0007), the drawing pass runs while they are on even with the HUD
+hidden. Their labels use the menu's 48-pixel font, now also added for a game with touch controls.
+With the controls off, a tap shows the layout's menu button for 3 s (the state's "button=1"), and only it is
+drawn. The menu by touch: utdeck_menu.cpp writes where it drew the panel and each line, in fractions of the
+picture, next to the menu file ("<menu file>.geom": "panel=", "value=", one "row=TOP BOTTOM" a line, written
+when it changes), and the helper looks taps up there.
+
+--- a/src/meson.build	2026-12-03 14:46:38.021537429 -0500
++++ b/src/meson.build	2026-12-03 15:20:17.909146234 -0500
+@@ -54,6 +54,7 @@
+   'overlay_params.cpp',
+   'font.cpp',
+   'utdeck_menu.cpp',
++  'utdeck_touch.cpp',
+   'keybinds.cpp',
+   'font_unispace.c',
+   'logging.cpp',
+--- a/src/overlay.cpp	2026-12-03 14:46:38.021674511 -0500
++++ b/src/overlay.cpp	2026-12-03 15:20:17.909383993 -0500
+@@ -28,6 +28,7 @@
+ #include "net.h"
+ #include "fex.h"
+ #include "utdeck_menu.h"
++#include "utdeck_touch.h"
+ #include "ftrace.h"
+ 
+ #ifdef __linux__
+@@ -744,6 +745,7 @@
+        ImGui::PopStyleVar();
+      }
+ 
++   utdeck_touch_draw();  // UTDeck: the touch controls, while they are on
+    utdeck_menu_draw();   // UTDeck: the in-game menu, over everything, while it is open
+ }
+ 
+--- a/src/utdeck_menu.cpp	2026-12-03 14:46:38.021790070 -0500
++++ b/src/utdeck_menu.cpp	2026-12-03 16:02:41.462509993 -0500
+@@ -13,6 +13,7 @@
+ #include <sys/stat.h>
+ #include <algorithm>
+ #include <cfloat>
++#include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+ #include <fstream>
+@@ -44,6 +45,7 @@
+    std::string title, hint;
+    int sel = 0;
+    std::vector<MenuItem> items;
++   std::string geom;   // UTDeck 8.3: the places last written to "<menu file>.geom"
+ };
+ 
+ MenuState& state()
+@@ -90,7 +92,9 @@
+    }
+ }
+ 
+-ImFont* menu_font()
++} // namespace
++
++ImFont* utdeck_menu_font()
+ {
+    ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+    if (atlas)
+@@ -100,8 +104,6 @@
+    return ImGui::GetFont();
+ }
+ 
+-} // namespace
+-
+ bool utdeck_menu_check()
+ {
+    MenuState& s = state();
+@@ -140,7 +142,8 @@
+ 
+ void utdeck_menu_add_font(ImFontAtlas* atlas)
+ {
+-   if (!atlas || !menu_path())
++   const char* touch = getenv("UTDECK_TOUCH_LAYOUT");
++   if (!atlas || (!menu_path() && !(touch && *touch)))
+       return;
+    static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x2018, 0x201F, 0x2026, 0x2026, 0 };
+    ImFontConfig cfg;
+@@ -159,7 +162,7 @@
+       return;
+ 
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+-   ImFont* font = menu_font();
++   ImFont* font = utdeck_menu_font();
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    const float W = screen.x, H = screen.y;
+    if (W < 64 || H < 64 || !font)
+@@ -210,6 +213,26 @@
+ 
+    const float row = fs * 1.9f;
+    const float tx = pad + fs * 0.45f;
++   // UTDeck 8.3, the menu by touch: where the panel and each line are, in fractions of the picture, next to
++   // the menu file ("<menu file>.geom", written when it changes), for the input helper to look taps up:
++   // "panel=RIGHT", "value=LEFT" (where the values' half begins), one "row=TOP BOTTOM" a line
++   char buf[96];
++   snprintf(buf, sizeof(buf), "panel=%.4f\nvalue=%.4f\n", pw / W, (pad + (pw - 2 * pad) * 0.5f) / W);
++   std::string geom = buf;
++   for (size_t i = 0; i < s.items.size(); i++) {
++      snprintf(buf, sizeof(buf), "row=%.4f %.4f\n", (y + row * i) / H, (y + row * (i + 1)) / H);
++      geom += buf;
++   }
++   if (geom != s.geom) {
++      std::string tmp = s.path + ".geom.new";
++      FILE* g = fopen(tmp.c_str(), "w");
++      if (g) {
++         fputs(geom.c_str(), g);
++         fclose(g);
++         if (rename(tmp.c_str(), (s.path + ".geom").c_str()) == 0)
++            s.geom = geom;
++      }
++   }
+    for (size_t i = 0; i < s.items.size(); i++) {
+       const auto& it = s.items[i];
+       bool sel = (int)i == s.sel;
+--- a/src/utdeck_menu.h	2026-12-03 14:46:38.021897268 -0500
++++ b/src/utdeck_menu.h	2026-12-03 15:20:17.909550421 -0500
+@@ -9,5 +9,8 @@
+ bool utdeck_menu_shown();
+ // Draws the menu over everything else in the current ImGui frame, if it is open.
+ void utdeck_menu_draw();
+-// Adds the menu's own, larger font to a font atlas (only when a game has the menu).
++// Adds the menu's own, larger font to a font atlas (only when a game has the menu or touch controls).
+ void utdeck_menu_add_font(ImFontAtlas* atlas);
++// That font in the current ImGui context's atlas (the default font if it has none); also the touch controls'.
++struct ImFont;
++ImFont* utdeck_menu_font();
+--- a/src/utdeck_touch.cpp	1969-12-31 19:00:00.000000000 -0500
++++ b/src/utdeck_touch.cpp	2026-12-03 16:05:15.858689008 -0500
+@@ -0,0 +1,238 @@
++// UTDeck (stage 8.3): the touch controls, an on-screen gamepad drawn over the game. UTDeck's Wine sends the
++// fingers on the controls to UTDeck's input helper (utdeck-input.py), which works UTDeck's virtual pad with
++// them. This part only draws:
++// - the layout, UTDECK_TOUCH_LAYOUT: "NAME SHAPE CX CY SIZE [LABEL]" a line, the centre in fractions of the
++//   picture, the size in picture heights (tools/ut-probe/touch-default.layout); read again when it changes;
++// - while "$UTDECK_TOUCH_SOCKET.on" exists (the helper keeps it while the controls are on);
++// - with what is pressed from "$UTDECK_TOUCH_SOCKET-state" (the helper rewrites it, at most 60 times a second):
++//   "pressed=NAME ...", "ls=NX NY CX CY" / "rs=..." (a held stick: its knob, -1..1, and where the finger
++//   landed, the floating centre, in picture fractions), "dpad=HX HY" (the D-pad's direction), "button=1" (with
++//   the controls off: a tap showed the menu button, which alone is drawn then, for 3 s).
++// Translucent, brighter where pressed; drawn on ImGui's foreground list before the in-game menu, so the menu
++// covers them.
++#include "utdeck_touch.h"
++#include "utdeck_menu.h"
++
++#include <imgui.h>
++#include <sys/stat.h>
++#include <algorithm>
++#include <cfloat>
++#include <cmath>
++#include <cstdlib>
++#include <cstring>
++#include <fstream>
++#include <map>
++#include <mutex>
++#include <set>
++#include <sstream>
++#include <string>
++#include <vector>
++
++namespace {
++
++struct Control {
++   std::string name, shape, label;
++   float cx, cy, size;
++};
++
++struct Knob {
++   float nx = 0, ny = 0, cx = 0, cy = 0;
++};
++
++struct TouchState {
++   std::mutex mtx;
++   bool init = false, on = false, button = false;
++   std::string layout_path, on_path, state_path;
++   long long layout_mtime = -1, state_mtime = -1;
++   off_t layout_size = -1, state_size = -1;
++   ino_t state_ino = 0;
++   double next_layout_look = 0;
++   std::vector<Control> controls;
++   std::set<std::string> pressed;
++   std::map<std::string, Knob> knobs;
++   int hx = 0, hy = 0;
++};
++
++TouchState& state()
++{
++   static TouchState s;
++   return s;
++}
++
++long long mtime_ns(const struct stat& st)
++{
++   return (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
++}
++
++void read_layout(TouchState& s)
++{
++   std::ifstream f(s.layout_path);
++   std::string line;
++   s.controls.clear();
++   while (std::getline(f, line)) {
++      size_t hash = line.find('#');
++      if (hash != std::string::npos)
++         line.erase(hash);
++      std::istringstream in(line);
++      Control c;
++      if (!(in >> c.name >> c.shape >> c.cx >> c.cy >> c.size))
++         continue;
++      if (c.shape != "round" && c.shape != "pill" && c.shape != "dpad" && c.shape != "stick")
++         continue;
++      std::string word;
++      while (in >> word)
++         c.label += (c.label.empty() ? "" : " ") + word;
++      s.controls.push_back(c);
++   }
++}
++
++void read_state(TouchState& s)
++{
++   std::ifstream f(s.state_path);
++   std::string line;
++   s.pressed.clear();
++   s.knobs.clear();
++   s.hx = s.hy = 0;
++   s.button = false;
++   while (std::getline(f, line)) {
++      size_t eq = line.find('=');
++      if (eq == std::string::npos)
++         continue;
++      std::string key = line.substr(0, eq);
++      std::istringstream in(line.substr(eq + 1));
++      if (key == "pressed") {
++         std::string name;
++         while (in >> name)
++            s.pressed.insert(name);
++      } else if (key == "button") {
++         s.button = line.substr(eq + 1) == "1";
++      } else if (key == "dpad") {
++         in >> s.hx >> s.hy;
++      } else if (key == "ls" || key == "rs") {
++         Knob k;
++         if (in >> k.nx >> k.ny >> k.cx >> k.cy)
++            s.knobs[key] = k;
++      }
++   }
++}
++
++double now_s()
++{
++   struct timespec ts;
++   clock_gettime(CLOCK_MONOTONIC, &ts);
++   return ts.tv_sec + ts.tv_nsec / 1e9;
++}
++
++} // namespace
++
++bool utdeck_touch_check()
++{
++   TouchState& s = state();
++   std::lock_guard<std::mutex> lk(s.mtx);
++   if (!s.init) {
++      s.init = true;
++      const char* layout = getenv("UTDECK_TOUCH_LAYOUT");
++      const char* sock = getenv("UTDECK_TOUCH_SOCKET");
++      if (layout && *layout && sock && *sock) {
++         s.layout_path = layout;
++         s.on_path = std::string(sock) + ".on";
++         s.state_path = std::string(sock) + "-state";
++      }
++   }
++   if (s.layout_path.empty())
++      return false;
++   struct stat st;
++   s.on = stat(s.on_path.c_str(), &st) == 0;
++   double now = now_s();
++   if (now >= s.next_layout_look) {   // the layout changes rarely (8.4's editing): once a second
++      s.next_layout_look = now + 1.0;
++      if (stat(s.layout_path.c_str(), &st) == 0 &&
++          (mtime_ns(st) != s.layout_mtime || st.st_size != s.layout_size)) {
++         read_layout(s);
++         s.layout_mtime = mtime_ns(st);
++         s.layout_size = st.st_size;
++      }
++   }
++   if (stat(s.state_path.c_str(), &st) == 0) {
++      if (mtime_ns(st) != s.state_mtime || st.st_size != s.state_size || st.st_ino != s.state_ino) {
++         read_state(s);
++         s.state_mtime = mtime_ns(st);
++         s.state_size = st.st_size;
++         s.state_ino = st.st_ino;
++      }
++   }
++   return s.on || s.button;
++}
++
++void utdeck_touch_draw()
++{
++   TouchState& s = state();
++   std::lock_guard<std::mutex> lk(s.mtx);
++   if ((!s.on && !s.button) || s.controls.empty())
++      return;
++   ImDrawList* dl = ImGui::GetForegroundDrawList();
++   ImFont* font = utdeck_menu_font();
++   const ImVec2 screen = ImGui::GetIO().DisplaySize;
++   const float W = screen.x, H = screen.y;
++   if (W < 64 || H < 64 || !font)
++      return;
++
++   const ImU32 fill = IM_COL32(255, 255, 255, 34);
++   const ImU32 fill_on = IM_COL32(255, 255, 255, 120);
++   const ImU32 line = IM_COL32(255, 255, 255, 110);
++   const ImU32 text = IM_COL32(255, 255, 255, 190);
++   const float stroke = std::max(2.0f, H * 0.003f);
++
++   auto label_at = [&](const std::string& t, ImVec2 c, float px) {
++      ImVec2 sz = font->CalcTextSizeA(px, FLT_MAX, 0.0f, t.c_str());
++      dl->AddText(font, px, ImVec2(c.x - sz.x / 2, c.y - sz.y / 2), text, t.c_str());
++   };
++
++   for (const Control& c : s.controls) {
++      if (!s.on && c.name != "menu")   // the controls off: only the menu button a tap showed
++         continue;
++      ImVec2 ctr(c.cx * W, c.cy * H);
++      float d = c.size * H;
++      bool on = s.pressed.count(c.name) > 0;
++      if (c.shape == "round") {
++         dl->AddCircleFilled(ctr, d / 2, on ? fill_on : fill, 48);
++         dl->AddCircle(ctr, d / 2, line, 48, stroke);
++         label_at(c.label, ctr, d * 0.45f);
++      } else if (c.shape == "pill") {
++         ImVec2 a(ctr.x - d, ctr.y - d / 2), b(ctr.x + d, ctr.y + d / 2);
++         dl->AddRectFilled(a, b, on ? fill_on : fill, d / 2);
++         dl->AddRect(a, b, line, d / 2, 0, stroke);
++         label_at(c.label, ctr, d * (c.label.size() > 2 ? 0.38f : 0.5f));
++      } else if (c.shape == "dpad") {
++         float arm = d / 3, half = d / 2;
++         struct { int x, y; } dirs[4] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
++         for (auto& dir : dirs) {
++            bool lit = (dir.x && dir.x == s.hx) || (dir.y && dir.y == s.hy);
++            ImVec2 a, b;
++            if (dir.x) {
++               a = ImVec2(ctr.x + (dir.x < 0 ? -half : arm / 2), ctr.y - arm / 2);
++               b = ImVec2(ctr.x + (dir.x < 0 ? -arm / 2 : half), ctr.y + arm / 2);
++            } else {
++               a = ImVec2(ctr.x - arm / 2, ctr.y + (dir.y < 0 ? -half : arm / 2));
++               b = ImVec2(ctr.x + arm / 2, ctr.y + (dir.y < 0 ? -arm / 2 : half));
++            }
++            dl->AddRectFilled(a, b, lit ? fill_on : fill, arm * 0.2f);
++            dl->AddRect(a, b, line, arm * 0.2f, 0, stroke);
++         }
++         dl->AddRectFilled(ImVec2(ctr.x - arm / 2, ctr.y - arm / 2), ImVec2(ctr.x + arm / 2, ctr.y + arm / 2), fill);
++      } else if (c.shape == "stick") {
++         auto k = s.knobs.find(c.name);
++         ImVec2 base = ctr;
++         ImVec2 knob = ctr;
++         float r = d / 2;
++         if (k != s.knobs.end()) {   // floating: the ring where the finger landed
++            base = ImVec2(k->second.cx * W, k->second.cy * H);
++            knob = ImVec2(base.x + k->second.nx * r, base.y + k->second.ny * r);
++         }
++         dl->AddCircleFilled(base, r, fill, 64);
++         dl->AddCircle(base, r, line, 64, stroke);
++         dl->AddCircleFilled(knob, d * 0.22f, k != s.knobs.end() ? fill_on : fill, 48);
++         dl->AddCircle(knob, d * 0.22f, line, 48, stroke);
++      }
++   }
++}
+--- a/src/utdeck_touch.h	1969-12-31 19:00:00.000000000 -0500
++++ b/src/utdeck_touch.h	2026-12-03 15:20:17.909696551 -0500
+@@ -0,0 +1,7 @@
++// UTDeck (stage 8.3): the touch controls, drawn from the layout file and the input helper's state file.
++#pragma once
++
++// Looks at the controls' files (a stat or two a picture); true while the controls are on.
++bool utdeck_touch_check();
++// Draws the controls in the current ImGui frame, under the in-game menu, if they are on.
++void utdeck_touch_draw();
+--- a/src/vulkan.cpp	2026-12-03 14:46:38.023560303 -0500
++++ b/src/vulkan.cpp	2026-12-03 15:20:17.909978705 -0500
+@@ -65,6 +65,7 @@
+ #include "imgui_utils.h"
+ #include "fps_limiter.h"
+ #include "utdeck_menu.h"
++#include "utdeck_touch.h"
+ 
+ using namespace std;
+ 
+@@ -1560,7 +1561,8 @@
+    /* UTDeck: changed settings are read here, between two frames, not on the watcher's thread */
+    notifier_apply(swapchain_data->device->instance->notifier);
+    snapshot_swapchain_frame(swapchain_data);
+-   swapchain_data->utdeck_menu = utdeck_menu_check();
++   /* UTDeck: the menu or the touch controls (8.3) to draw, even with the HUD hidden; both looked at */
++   swapchain_data->utdeck_menu = utdeck_menu_check() | utdeck_touch_check();
+ 
+    /* UTDeck: with the HUD hidden (no_display) n_frames stays 0, and the menu is drawn all the same */
+    if (swapchain_data->sw_stats.n_frames > 0 || swapchain_data->utdeck_menu) {

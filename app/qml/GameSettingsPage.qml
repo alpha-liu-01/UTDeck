@@ -94,14 +94,16 @@ Page {
         {id: "awake", title: i18n.tr("Keep the screen on"), subtitle: i18n.tr("While the game is in front, the screen does not turn off by itself (when played with a controller).")},
         {id: "x87", title: i18n.tr("Fast x87 maths"), subtitle: i18n.tr("64-bit precision for old x86 maths: much faster; turn it off if the game draws wrongly.")},
         {id: "fill", title: i18n.tr("Fill the screen"), subtitle: i18n.tr("A game window smaller than the screen is stretched to fill it.")},
-        {id: "fexStats", title: i18n.tr("FEX statistics on the overlay"), subtitle: i18n.tr("How hard FEX, which translates the game's x86 code, is working: for a game that runs slowly. Shown only with the performance overlay on.")}
+        {id: "fexStats", title: i18n.tr("FEX statistics on the overlay"), subtitle: i18n.tr("How hard FEX, which translates the game's x86 code, is working: for a game that runs slowly. Shown only with the performance overlay on.")},
+        {id: "touch", title: i18n.tr("Touch controls"), subtitle: i18n.tr("An on-screen gamepad over the game. It steps aside while a controller is connected; the in-game menu (the = button) turns it on or off during the game.")}
     ]
     // The rows shown: the CPU boost's is left out while a clock profile is set (it is off then), and
-    // filling the screen for a Linux game (a Wine setting). Their states stay in switches, so nothing
-    // is lost when a row comes back.
+    // filling the screen and the touch controls for a Linux game (Wine settings: Wine sorts the fingers).
+    // Their states stay in switches, so nothing is lost when a row comes back.
     function shownRows() {
         return page.switchRows.filter(function(r) {
-            return (r.id !== "boost" || !page.profileActive) && (r.id !== "fill" || !page.linuxGame)
+            return (r.id !== "boost" || !page.profileActive) &&
+                   ((r.id !== "fill" && r.id !== "touch") || !page.linuxGame)
         })
     }
 
@@ -123,6 +125,7 @@ Page {
             x87: switches.x87,
             fill: switches.fill,
             fexStats: switches.fexStats,
+            touch: switches.touch,
             thunks: page.thunkValues[thunkSelector.selectedIndex] || "off",
             advanced: advancedArea.text
         }
@@ -150,6 +153,7 @@ Page {
         switches.x87 = !!settings.x87
         switches.fill = !!settings.fill
         switches.fexStats = !!settings.fexStats
+        switches.touch = !!settings.touch
         thunkSelector.selectedIndex = Math.max(0, page.thunkValues.indexOf(settings.thunks || "off"))
         argsField.text = settings.args || ""
         advancedArea.text = settings.advanced || ""
@@ -701,5 +705,6 @@ Page {
         property bool x87
         property bool fill
         property bool fexStats
+        property bool touch
     }
 }

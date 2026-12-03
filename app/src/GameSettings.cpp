@@ -30,7 +30,8 @@ const QStringList kKnown = {QStringLiteral("UTDECK_RUNTIME"), QStringLiteral("GA
                             QStringLiteral("FEX_X87REDUCEDPRECISION"), QStringLiteral("UTDECK_FILL"),
                             QStringLiteral("UTDECK_OVERLAY"), QStringLiteral("UTDECK_FPS_LIMIT"),
                             QStringLiteral("UTDECK_SCALE"), QStringLiteral("UTDECK_CLOCKS"),
-                            QStringLiteral("UTDECK_FEX_STATS"), QStringLiteral("UTDECK_FEX_THUNKS")};
+                            QStringLiteral("UTDECK_FEX_STATS"), QStringLiteral("UTDECK_FEX_THUNKS"),
+                            QStringLiteral("UTDECK_TOUCH_CONTROLS")};
 
 // The performance overlay's levels (stage 5.1; game-run.sh turns them into MangoHud's settings) and
 // its places on the screen.
@@ -380,6 +381,8 @@ QVariantMap GameSettings::load(const QString& app_id) const
   s[QStringLiteral("fill")] = value(QStringLiteral("UTDECK_FILL"), QStringLiteral("0")) == QLatin1String("1");
   // FEX's statistics on the overlay (stage 6.8; a switch since stage 7.5 step 6).
   s[QStringLiteral("fexStats")] = value(QStringLiteral("UTDECK_FEX_STATS"), QStringLiteral("0")) == QLatin1String("1");
+  // Stage 8.3: the touch controls (an on-screen gamepad over a Windows game; game-run.sh, utdeck-input.py).
+  s[QStringLiteral("touch")] = value(QStringLiteral("UTDECK_TOUCH_CONTROLS"), QStringLiteral("0")) == QLatin1String("1");
   // Stage 7.5 step 6: a Steam game run by utdeck-linux (a Linux game under FEX) gets only the settings
   // that apply to it, and the thunks.
   s[QStringLiteral("linux")] = !app_id.startsWith(kOwnPrefix) && SteamTool(app_id) == QLatin1String("utdeck-linux");
@@ -466,6 +469,7 @@ bool GameSettings::save(const QString& app_id, const QVariantMap& s)
   unless_default(QStringLiteral("FEX_X87REDUCEDPRECISION"), s.value(QStringLiteral("x87")).toBool() ? QStringLiteral("1") : QStringLiteral("0"), QStringLiteral("0"));
   unless_default(QStringLiteral("UTDECK_FILL"), s.value(QStringLiteral("fill")).toBool() ? QStringLiteral("1") : QStringLiteral("0"), QStringLiteral("0"));
   unless_default(QStringLiteral("UTDECK_FEX_STATS"), s.value(QStringLiteral("fexStats")).toBool() ? QStringLiteral("1") : QStringLiteral("0"), QStringLiteral("0"));
+  unless_default(QStringLiteral("UTDECK_TOUCH_CONTROLS"), s.value(QStringLiteral("touch")).toBool() ? QStringLiteral("1") : QStringLiteral("0"), QStringLiteral("0"));
   // The thunks: off writes no line (utdeck-linux's default).
   const QString thunks = s.value(QStringLiteral("thunks")).toString();
   want[QStringLiteral("UTDECK_FEX_THUNKS")] = kThunks.contains(thunks) && thunks != QLatin1String("off") ? thunks : QString();

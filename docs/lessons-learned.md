@@ -2830,3 +2830,21 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   The next run did the same change without trouble. Lesson: before blaming the code just changed, read how
   the program ended (its exit code, an error line) and what else reached it at that moment; a test that
   leaves the game its input can end the game through the game's own menu.
+- **Celeste ignored the real controller after the touch controls stepped aside (stage 8.3, 2026-12-03; fixed
+  in Wine).** With touch controls on, UTDeck's virtual pad exists from the game's start; when a DualSense was
+  connected, the helper removed the virtual pad as planned (the controls disappeared, the menu worked with the
+  DualSense), but Celeste still did nothing with it. XInput (Windows' controller interface, Wine's
+  `xinput1_3`) gives a new controller the first free slot and never moves one afterwards: the virtual pad had
+  slot 0 (player 1), the DualSense got slot 1, and after the virtual pad left, slot 0 stayed empty; Celeste, an
+  XNA game, reads only player 1. Fixed by Wine patch 0036 (Proton's base: 0032): after a removal, the
+  controllers left move down to the lowest free slots (closed and opened again, as Proton already does for
+  Steam's virtual pads). The first version still failed, and its test even passed once by luck: the helper
+  looks for new controllers every 2 s, and that time it removed the virtual pad before XInput saw the
+  DualSense, which then got slot 0 directly. A test delay before the controls step aside
+  (`UTDECK_TOUCH_ASIDE_DELAY=3`) forced the usual order, and Wine's XInput trace showed the DualSense in slot
+  1 and no move: XInput drops a controller that goes away when its next read fails, and the removal notice,
+  where the move was hooked, then finds nothing to remove. The move now runs after every wake-up of XInput's
+  update thread. Lessons: removing a device is not the same as never having had it: whoever numbers the
+  devices (here XInput's slots) keeps the numbers it gave, so check what the program sees after the change,
+  not only that the device is gone; and when a fix depends on the order of two events, force each order in
+  a test (a delay, with a trace), since a pass may only mean the lucky order came up.

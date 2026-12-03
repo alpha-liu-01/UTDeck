@@ -455,3 +455,165 @@ run's values for the helper); then each item in a game.
 - 2026-12-02: the menu helper (`utdeck-input.py`, step 1) now skips Steam's virtual pad (`28de:11ff`),
   which it would have taken as a second controller and grabbed with the real one; found through the
   app's repeated-actions problem ([stage4.8-controller-ui.md](stage4.8-controller-ui.md)). Pushed to the Ace 5 the same day.
+
+## 8.3 in detail: touch controls (planned 2026-12-03)
+
+**What it is:** for a game whose page has "Touch controls" on, an on-screen gamepad drawn over the game; a finger
+on a control works that control of UTDeck's virtual pad (8.1), which the game reads like a real Xbox 360
+controller (through Steam's own pad in a Steam Input game, as 8.1 showed). Fingers elsewhere behave as today.
+The menu (8.2) opens from the layout's menu button and can be used by touch. Windows games only (the routing is
+in Wine); native and Linux programs keep their own touch handling (the maintainer's answer 5).
+
+```mermaid
+flowchart LR
+    finger["finger down"] --> wine["Wine's Wayland driver<br/>(new patch: hit test on the layout)"]
+    wine -->|"on a control: down / move / up<br/>(datagram socket)"| helper["utdeck-input"]
+    wine -->|"elsewhere"| mouse["the mouse, as today<br/>(patches 0002, 0025)"]
+    helper -->|uinput| pad["UTDeck virtual pad"] --> game["the game (SDL, winebus)"]
+    helper -->|"pressed state file"| mh["UTDeck's MangoHud<br/>(new patch: draws the layout)"]
+    layout[("layout file")] --> wine
+    layout --> helper
+    layout --> mh
+```
+
+**The parts:**
+- **The layout file** (`touch-default.layout` next to `game-run.sh`; per game later, 8.4): one control a line,
+  `NAME SHAPE CX CY SIZE [LABEL]`, the centre as fractions of the picture's width and height and the size as a
+  fraction of its height, so one layout fits any screen. Names: `ls` `rs` (sticks), `dpad`, `a` `b` `x` `y`,
+  `lb` `rb` `lt` `rt`, `start` `back`, `menu`. Read by three programs (Wine in C, MangoHud in C++, the helper in
+  Python), so a plain line format, not JSON. `game-run.sh` gives its path as `UTDECK_TOUCH_LAYOUT`.
+- **Wine (new winewayland patch)**: at a finger's down, the driver looks the point up in the layout (fractions
+  of the window's surface, which is the whole screen for a game). On a control, the finger belongs to that
+  control until it lifts: its down, moves and up go to the helper as small datagrams on
+  `$XDG_RUNTIME_DIR/utdeck-input/touch` (no answer awaited, so no added wait in Wine), and never to the mouse.
+  Anywhere else, the finger is the mouse as today. While the menu's hold file exists, every finger goes to the
+  helper (the menu by touch), none to the game.
+- **The helper**: buttons are down while their finger is; a stick's tilt is the finger's offset from where it
+  landed, over the stick's radius (a "floating" stick, see the questions); the D-pad takes the direction of the
+  finger from its centre (8 ways, sliding allowed); triggers are pressed fully. It writes what is pressed (and
+  each stick's knob) into `$XDG_RUNTIME_DIR/utdeck-input/touch-state`, replaced on change, for the drawing.
+- **MangoHud (new patch)**: draws the layout (rings and knobs for the sticks, a cross for the D-pad, round
+  buttons with their letters, rounded ones for the shoulders), translucent, brighter where pressed, under the
+  menu. One `stat` a picture for each file, as for the menu.
+- **The menu by touch**: the layout's `menu` button opens it. In the menu: a tap on a line selects it, a tap on
+  the selected line does it (as A: applies a picked value, Quit asks to confirm), a tap on the left or right part
+  of a value picks the previous or next one, a tap outside the panel closes the menu. MangoHud knows where it drew
+  each line, so it writes the rows' places next to the menu file (`menu.geom`), and the helper looks taps up there.
+- **The app**: a "Touch controls" switch on a Windows game's page (`UTDECK_TOUCH_CONTROLS=1`, the key 8.1 already
+  uses); not shown for Linux games.
+
+**The default layout** (landscape; the corners and edges kept clear for Lomiri's edge swipes):
+
+```
+  [LT] [LB]               [ = ]               [RB] [RT]
+                      [BACK]  [START]
+                                                   (Y)
+       [D-pad]                                  (X)   (B)
+                                                   (A)
+          ( L )                            ( R )
+```
+
+**To check before building, on the Ace 5:**
+1. A second finger reaches Wine while the first is held (multi-touch through Lomiri and Mir to `wl_touch`), with
+   its own id, during a game.
+2. How far from each edge a touch is still the game's and not Lomiri's swipe (the layout's margin).
+3. The time from a finger's down to the virtual pad's event (the kernel's timestamps on both), to see that the
+   path through Wine, the socket and uinput adds no visible delay.
+
+**Order of work:** the checks; the layout file and the helper's side (tried with `send` commands, as 8.1); the
+Wine patch; the MangoHud patch; the app's switch; the menu by touch; then a gamepad game played by touch only.
+
+**The maintainer's answers (2026-12-03):**
+1. **A finger outside every control stays the mouse**; since the trackpad mode is planned (8.5), the in-game menu
+   gets a line that switches it between touch (the mouse goes where the finger is) and trackpad (it moves by the
+   finger's motion). The line comes with 8.5; 8.3 leaves room for it.
+2. **Floating sticks**: a stick's centre is where the finger lands inside its area.
+3. **The controls are always visible while they are on**, and they can be turned on and off during the game: a
+   "Touch controls" line in the menu (On, Off, applied with A like the others, and kept for the game). When off,
+   nothing is drawn and every finger is the mouse. So Wine and MangoHud follow a marker the helper keeps
+   (`$XDG_RUNTIME_DIR/utdeck-input/touch.on`): Wine looks for it at each finger's down (one `stat`), MangoHud
+   once a picture. The virtual pad stays while the game runs, so turning the controls on again needs no new pad.
+4. **No vibration on presses**; only the game's own rumble reaches the motor.
+
+**8.3 status:**
+- 2026-12-03: **check 2 (the edges), by reading Lomiri**: its edge swipes take `edge-drag-width` grid units (2,
+  `gsettings com.lomiri.Shell`), and a grid unit is 24 pixels on the Ace 5 (`GRID_UNIT_PX`): 48 pixels from the
+  side, 1.7 % of the width. The default layout keeps its controls at least 4 % from every edge.
+- 2026-12-03: **check 1 (several fingers), with a test window** (`tools/ut-probe/touchtest.qml`, run with Qt's
+  Mir client: the phone's Qt has no Wayland plugin, and Xwayland, started by Lomiri on demand, did not start for a
+  window opened from outside its app launcher): **10 fingers at once**, each with its own id, through Lomiri and
+  Mir to a client. Mir's own last step to Wayland's `wl_touch` (what Wine gets) is checked in the first Wine test,
+  where the driver logs each finger.
+- 2026-12-03: **the touch controls built** (not yet on the phone):
+  - **the layout file** `tools/ut-probe/touch-default.layout`: the default Xbox-style pad, one control a line
+    (`NAME SHAPE CX CY SIZE [LABEL]`), with the rule for where a finger counts as on each shape written in it,
+    so Wine, MangoHud and the helper agree;
+  - **the helper** (`utdeck-input.py`, class `Touch`): the datagram socket `utdeck-input/touch`, the fingers to
+    the virtual pad (buttons, full triggers, floating sticks with full tilt at half their size, the D-pad in 8
+    directions), the menu button opening the menu, the drawing's state file at most 60 times a second, and the
+    `touch.on` marker. Tried on the PC with a stand-in pad: A, half and clamped stick tilts, D-pad up and
+    up-right, the right trigger, cancel, the menu button, and no files left after closing;
+  - **Wine patch 0035** (Proton's base: 0031), "winewayland: send fingers on UTDeck's touch controls to UTDeck's
+    input helper": the hit test at a finger's down (the surface's size is the driver's `content_width` and
+    `content_height`, the whole screen for a game in fill mode), its moves and up to the helper, never to the
+    mouse; every finger to the helper while the menu holds the input. Built into the default runtime, no new
+    warnings;
+  - **MangoHud patch 0009**: draws the layout (round buttons, pills, the D-pad's cross, ring and knob for each
+    stick, the ring following the finger's landing point), translucent, brighter where pressed, under the menu,
+    also with the HUD hidden;
+  - **`game-run.sh`**: a Windows game with `UTDECK_TOUCH_CONTROLS=1` gets `UTDECK_TOUCH_LAYOUT` and
+    `UTDECK_TOUCH_SOCKET` (for Wine, MangoHud and the helper) and MangoHud loaded; "touch controls: on" in the log.
+- 2026-12-03: **first touch test on the Ace 5** (the new `winewayland.so`, the one before kept as
+  `utdeck-probe/input/winewayland.so.before-0035`; MangoHud 0001-0009; Celeste with `UTDECK_TOUCH_CONTROLS=1`):
+  the controls were drawn as planned, and A, the D-pad, the left stick, X and the menu button all worked by
+  touch (the maintainer's screenshots). Found:
+  - **the menu could not be closed by touch** (planned next, see below);
+  - **Celeste ignored the real controller**: the virtual pad, made at the game's start, came before the DualSense,
+    and Celeste reads only its first gamepad (the risk 8.1 noted). The maintainer's choice: **the touch controls
+    step aside for a real controller**: while one is connected, the virtual pad is removed and nothing is drawn;
+    when the last one goes, they come back (after 1 s). With a controller connected at the start, the pad is not
+    made at all (`pad.aside` tells `game-run.sh` not to wait for it);
+  - the full overlay covers LT at the top left: **left as it is** (the maintainer), since every control will be
+    movable in 8.4's edit mode, as in UTDeck's Dolphin port;
+  - Celeste shows keyboard prompts, likely from taps outside the controls (the mouse): harmless.
+- 2026-12-03: **the menu by touch, built** (tried on the PC with stand-ins):
+  - MangoHud (patch 0009) writes where it drew the panel and each line next to the menu file (`menu.geom`);
+    the helper looks taps up there: a tap selects a line (Resume and Quit are done at once), on the selected
+    line the value's left or right half picks the previous or next value and the label applies it, a tap
+    outside the panel closes the menu; Quit's confirmation reads "A or tap again";
+  - a **"Touch controls" line** (On, Off), applied with A or a tap like the others, kept for the game
+    (`UTDECK_TOUCH_CONTROLS`, through `menu-action.sh`); Off removes the pad and the drawing, as a controller does;
+  - **the menu button after a tap** (the maintainer's answer 3 of 2026-12-02): every Windows game with the menu
+    now gets the layout and the socket; with the controls off, aside or absent, a tap shows the layout's "="
+    for 3 s (that tap still reaches the game, as the mouse), and a tap on it opens the menu (Wine patch 0035,
+    the helper, MangoHud). Wine and MangoHud rebuilt, no new warnings.
+- 2026-12-03: **the menu by touch on the Ace 5** (Celeste, the DualSense off): the menu opened with "=", values
+  changed and applied by taps, a tap outside closed it; Touch controls Off hid the controls, a tap showed "=" for
+  3 s, a tap on it opened the menu, and On brought them back (the maintainer).
+  **A real controller during the game**: the controls stepped aside (hidden, the virtual pad removed) and the
+  PS button and the menu worked, but **Celeste ignored the DualSense**: XInput keeps each controller in the slot
+  it got, so the DualSense stayed player 2 after the virtual pad (player 1) left (lessons-learned). Fixed by
+  **Wine patch 0036** (Proton's base: 0032), "xinput: keep the controllers in the lowest slots".
+- 2026-12-03: **0036 first version: no move** (Celeste with Wine's XInput trace and a test delay before the controls
+  step aside, `UTDECK_TOUCH_ASIDE_DELAY=3`, which forces the usual order: XInput sees the real pad first): the
+  DualSense opened in slot 1 and stayed there. XInput drops a vanished controller when its next read fails, and
+  the removal notice, where the move was hooked, then finds nothing (lessons-learned). A run without the delay had
+  passed only because the helper happened to remove the virtual pad first. The move now runs after every wake-up of
+  XInput's update thread.
+- 2026-12-03: **0036 fixed, on the Ace 5** (same test): the trace reads "moving ... from index 1 to 0" right after
+  "the touch controls step aside, virtual pad down", the DualSense opened at index 0, and **Celeste followed the
+  DualSense** (the maintainer). The run ended with the DualSense still on, so the controls' return after the
+  controller leaves was tried on the PC only. Celeste's test lines (the trace, the delay) taken out again.
+- 2026-12-03: **the app's switch** (app 0.3.78): "Touch controls" among a game's switches (`UTDECK_TOUCH_CONTROLS`,
+  no line when off), hidden for a Linux game (Wine sorts the fingers); the in-game menu's line changes the same
+  key. The click carries the new phone files (`menu-action.sh`, `overlay-conf.sh`, `touch-default.layout`, the
+  new `game-run.sh` and helper). Built with no warnings, not yet installed.
+- 2026-12-03: **the exit test: BeamNG.drive by touch** (its launcher by taps as the mouse, then driving with the
+  touch pad; the maintainer). A first run had no controls: the switch had not been saved for BeamNG, which had no
+  `utdeck-env` yet; saved from the page, the app made the file (`UTDECK_TOUCH_CONTROLS=1`). The second run started
+  with the DualSense on: "virtual pad not made: a controller is connected", the controls aside; when the DualSense
+  went (17:01:30), "the touch controls are back, virtual pad up" one second later, so the return path now works on
+  the phone too. BeamNG then ran by touch for eight minutes and quit cleanly ("exit 0"). **8.3 done** for Windows
+  games: the stage's exit (a game with a mouse launcher and a gamepad in game, played with touch only) is met.
+  Left: Proton's base with its copies of the patches (Wine 0031 and 0032, built, not tried on the phone); Linux
+  games (L16, port item P16); moving and resizing the controls (8.4); the trackpad line in the menu (8.5).

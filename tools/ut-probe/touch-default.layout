@@ -1,0 +1,33 @@
+# UTDeck stage 8.3: the default touch controls, an Xbox-style pad (docs/ut-deck/stage8-roadmap.md, "8.3 in
+# detail"). Read by Wine's Wayland driver (which finger is on which control), UTDeck's MangoHud (the drawing)
+# and utdeck-input.py (the virtual pad), so a plain format: one control a line,
+#
+#   NAME SHAPE CX CY SIZE [LABEL]
+#
+# CX, CY: the control's centre as fractions of the picture's width and height (0 0 the top left, landscape);
+# SIZE: its height as a fraction of the picture's height (one layout fits every screen shape). Shapes:
+#   round  a round button, SIZE across
+#   pill   a rounded button twice as wide as high (shoulders, triggers, Back, Start)
+#   dpad   the D-pad, a cross SIZE across; the finger's direction from its centre, 8 ways
+#   stick  a stick, a ring SIZE across; floating: its centre is where the finger lands inside the area
+# NAME: a b x y (face buttons), lb rb (shoulders), lt rt (triggers, pressed fully), back start, dpad, ls rs
+# (sticks), menu (opens UTDeck's in-game menu). Where controls overlap, the first line wins. Every control
+# stays at least 4 % from the edges: Lomiri's edge swipes take the outer 48 pixels on the OnePlus Ace 5.
+# Where a finger counts as on a control (the same rule in all three readers; distances in picture heights,
+# from the centre): round, within 0.6 SIZE; pill, within SIZE 1.1 sideways and 0.6 SIZE up or down; dpad,
+# within 0.55 SIZE both ways; stick, within 0.75 SIZE (the area a floating stick can start in). A stick's
+# full tilt is half its SIZE from where the finger landed.
+lt    pill   0.090 0.100 0.090 LT
+lb    pill   0.190 0.100 0.090 LB
+rb    pill   0.810 0.100 0.090 RB
+rt    pill   0.910 0.100 0.090 RT
+menu  round  0.500 0.090 0.085 =
+back  pill   0.430 0.210 0.075 BACK
+start pill   0.570 0.210 0.075 START
+y     round  0.860 0.420 0.130 Y
+x     round  0.800 0.560 0.130 X
+b     round  0.920 0.560 0.130 B
+a     round  0.860 0.700 0.130 A
+dpad  dpad   0.100 0.500 0.260
+ls    stick  0.220 0.790 0.280
+rs    stick  0.680 0.800 0.240

@@ -63,8 +63,10 @@ is only logged.
 import errno
 import fcntl
 import os
+import math
 import select
 import signal
+import socket
 import struct
 import sys
 import time
@@ -433,7 +435,11 @@ class Menu:
             self.lines.append({"key": "level", "label": "Performance level",
                                "choices": [("0", "Default")] + [(k, v) for k, v in levels],
                                "now": os.environ.get("UTDECK_THERMAL_LEVEL", "") or "0"})
+        if os.environ.get("UTDECK_MENU_TOUCH", "") == "1":   # stage 8.3: the touch controls, on or off
+            self.lines.append({"key": "touch", "label": "Touch controls",
+                               "choices": [("on", "On"), ("off", "Off")], "now": "on"})
         self.lines.append({"key": "quit", "label": "Quit the game"})
+        self.local = {}                              # key -> what the helper itself does for a change
         for line in self.lines:                      # a value outside the list is shown as it is
             if "choices" in line and line["now"] not in [c for c, _ in line["choices"]]:
                 line["choices"].append((line["now"], line["now"]))
@@ -460,7 +466,7 @@ class Menu:
             label = line["label"]
             if line["key"] == "quit":
                 if self.quit_state == "confirm":
-                    label = "Quit the game: press A again"
+                    label = "Quit the game: A or tap again"
                 elif isinstance(self.quit_state, tuple):
                     label = "Quitting..."
                 elif self.quit_state == "force":
@@ -520,6 +526,8 @@ class Menu:
                 log("menu: controllers let go after 5 s with something still held")
 
     def apply(self, key, value):
+        if key in self.local:
+            self.local[key](value)
         if not self.hook:
             log("menu: %s %s (no hook: not applied)" % (key, value))
             return
@@ -575,6 +583,49 @@ class Menu:
             elif self.quit_state == "force":
                 self.apply("quit", "force")
             self.write()
+
+    def tap(self, fx, fy):
+        """A tap on the menu (stage 8.3; where it landed, in fractions of the picture), looked up in the places
+        MangoHud wrote ("<menu file>.geom"): outside the panel closes; a line not selected is selected (and a line
+        without values, Resume or Quit, is done at once, as A); on the selected line, the values' left or right
+        half picks the previous or next value, and the label does it (A: applies a picked value)."""
+        if not self.shown:
+            return
+        panel, value, rows = None, None, []
+        try:
+            for line in open(self.path + ".geom"):
+                k, _, v = line.strip().partition("=")
+                if k == "panel":
+                    panel = float(v)
+                elif k == "value":
+                    value = float(v)
+                elif k == "row":
+                    top, bottom = v.split()
+                    rows.append((float(top), float(bottom)))
+        except (OSError, ValueError):
+            return
+        if panel is None or value is None or len(rows) != len(self.lines):
+            return
+        if fx > panel:
+            self.close()
+            return
+        hit = [i for i, (top, bottom) in enumerate(rows) if top <= fy < bottom]
+        if not hit:
+            return
+        i = hit[0]
+        line = self.lines[i]
+        if i != self.sel:
+            self.sel = i
+            if self.quit_state == "confirm":
+                self.quit_state = None
+            self.drop_picks()
+            self.write()
+            if "choices" not in line:
+                self.activate()
+        elif "choices" in line and fx >= value:
+            self.change(-1 if fx < (value + panel) / 2 else 1)
+        else:
+            self.activate()
 
     def tick(self):
         """Quit asked 10 s ago and the game still runs (the helper still runs: it ends with the game):
@@ -661,6 +712,258 @@ def menu_step(menu, ctl, action):
             menu.change(dx)
 
 
+def load_layout(path):
+    """The touch layout (stage 8.3, tools/ut-probe/touch-default.layout): {name: {shape, cx, cy, size,
+    label}} in the file's order; lines it does not understand are left out and logged."""
+    controls = {}
+    try:
+        lines = open(path).read().splitlines()
+    except OSError as e:
+        log("touch: no layout %s (%s)" % (path, e))
+        return controls
+    for n, line in enumerate(lines, 1):
+        words = line.split("#", 1)[0].split()
+        if not words:
+            continue
+        try:
+            name, shape, cx, cy, size = words[0], words[1], float(words[2]), float(words[3]), float(words[4])
+        except (IndexError, ValueError):
+            log("touch: layout line %d not understood: %s" % (n, line.strip()))
+            continue
+        if shape not in ("round", "pill", "dpad", "stick") or name in controls:
+            log("touch: layout line %d not understood: %s" % (n, line.strip()))
+            continue
+        controls[name] = {"shape": shape, "cx": cx, "cy": cy, "size": size,
+                          "label": " ".join(words[5:]) or name.upper()}
+    return controls
+
+
+class Touch:
+    """The touch controls (stage 8.3). UTDeck's Wine (its Wayland driver) looks each finger's landing point up
+    in the layout; a finger on a control is sent here, one datagram per event, on $XDG_RUNTIME_DIR/
+    utdeck-input/touch:
+        d ID NAME X Y W H    finger ID down on control NAME, at pixel X,Y of a W x H window
+        m ID X Y             it moved
+        u ID                 it lifted
+        c                    every finger cancelled (Lomiri took the touch)
+        s                    a tap with the controls off: show the menu button for 3 s (drawn from the state
+                             file's "button=1"; a finger on it then comes as a "d" on "menu" and opens the menu)
+    and nowhere else (it is not the mouse while it is down). The fingers become the virtual pad: a button is
+    down while a finger is on it; a trigger is pressed fully; a stick is floating (its centre where the finger
+    landed, full tilt at half its size away); the D-pad takes the finger's direction from its centre (8 ways).
+    The menu button opens the in-game menu. What is pressed, with each stick's knob and centre, goes into
+    $XDG_RUNTIME_DIR/utdeck-input/touch-state (at most 60 times a second) for UTDeck's MangoHud to draw;
+    "touch.on" next to it says the controls are on (Wine and MangoHud look for it).
+    A real controller steps them aside (the maintainer's choice, 2026-12-03): while one is connected, the
+    controls are off and the virtual pad is gone (run() removes it), so a game that reads one pad gets the real
+    one; they come back when the last controller goes. set_aside() turns them off and on."""
+    BUTTONS = {"a": "south", "b": "east", "x": "west", "y": "north", "lb": "tl", "rb": "tr",
+               "back": "select", "start": "start"}
+    TRIGGERS = {"lt": "z", "rt": "rz"}
+    STICKS = {"ls": ("x", "y"), "rs": ("rx", "ry")}
+
+    def __init__(self, pad, path, on_menu, controls=True):
+        self.pad, self.on_menu = pad, on_menu
+        self.button_until = 0.0     # the menu button shows until then, with the controls off
+        self.controls = load_layout(path)
+        self.fingers = {}           # id -> {"ctl", "x0", "y0", "x", "y", "w", "h", "t"}
+        self.menu_fingers = {}      # id -> [x0, y0, x, y, w, h]: fingers on the menu (Wine's "*")
+        self.on_menu_tap = None     # (fx, fy) -> None: a tap on the menu
+        self.sent = {}              # (type, code) -> the value the pad has now
+        self.state = None
+        self.dirty = False
+        self.next_write = 0.0
+        self.sock_path = os.path.join(DIR, "touch")
+        self.state_path = os.path.join(DIR, "touch-state")
+        self.on_path = os.path.join(DIR, "touch.on")
+        # a copy of the layout under a fixed name, for the port's Xwayland (which serves every X11 game of the
+        # session and so cannot read a game's UTDECK_TOUCH_LAYOUT): port item P16, asked 2026-12-03
+        self.layout_copy = os.path.join(DIR, "touch.layout")
+        try:
+            with open(path) as src, open(self.layout_copy + ".new", "w") as dst:
+                dst.write(src.read())
+            os.replace(self.layout_copy + ".new", self.layout_copy)
+        except OSError as e:
+            log("touch: layout not copied for Xwayland (%s)" % e)
+        for f in (self.sock_path, self.state_path):
+            try:
+                os.unlink(f)
+            except FileNotFoundError:
+                pass
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.sock.bind(self.sock_path)
+        self.sock.setblocking(False)
+        self.aside = pad is None
+        if not self.aside:
+            open(self.on_path, "w").close()
+        self.update()
+        if not controls:
+            log("touch: no touch controls for this game; a tap shows the menu button (%s)" % path)
+        else:
+            log("touch: controls %s, %d from %s" % ("aside (a controller is connected)" if self.aside else "on",
+                                                   len(self.controls), path))
+
+    def set_aside(self, aside, pad=None):
+        """Off while a real controller is connected (pad None), on again with the new pad."""
+        self.aside, self.pad = aside, pad
+        self.fingers.clear()
+        self.sent = {}
+        if aside:
+            try:
+                os.unlink(self.on_path)
+            except FileNotFoundError:
+                pass
+        else:
+            open(self.on_path, "w").close()
+        self.update()
+
+    def fileno(self):
+        return self.sock.fileno()
+
+    def receive(self):
+        while True:
+            try:
+                data = self.sock.recv(256)
+            except (BlockingIOError, InterruptedError):
+                return
+            except OSError:
+                return
+            self.handle(data.decode(errors="replace"))
+
+    def handle(self, msg):
+        w = msg.split()
+        try:
+            # the menu holds the input: every finger is a touch on it; a tap (down and up without moving more
+            # than 4 % of the picture's height) goes to the menu
+            if w[:1] == ["d"] and len(w) == 7 and w[2] == "*":
+                x, y, width, height = float(w[3]), float(w[4]), float(w[5]), float(w[6])
+                if width > 0 and height > 0:
+                    self.menu_fingers[int(w[1])] = [x, y, x, y, width, height]
+                return
+            if w[:1] in (["m"], ["u"]) and len(w) >= 2 and int(w[1]) in self.menu_fingers:
+                f = self.menu_fingers[int(w[1])]
+                if w[0] == "m" and len(w) == 4:
+                    f[2], f[3] = float(w[2]), float(w[3])
+                elif w[0] == "u":
+                    del self.menu_fingers[int(w[1])]
+                    if math.hypot(f[2] - f[0], f[3] - f[1]) / f[5] <= 0.04 and self.on_menu_tap:
+                        self.on_menu_tap(f[0] / f[4], f[1] / f[5])
+                return
+            if w == ["c"]:
+                self.menu_fingers.clear()
+            if w[:1] == ["d"] and len(w) == 7 and w[2] in self.controls:
+                fid, x, y, width, height = int(w[1]), float(w[3]), float(w[4]), float(w[5]), float(w[6])
+                if width <= 0 or height <= 0:
+                    return
+                self.fingers[fid] = {"ctl": w[2], "x0": x, "y0": y, "x": x, "y": y, "w": width, "h": height,
+                                     "t": time.monotonic()}
+                if w[2] == "menu":
+                    self.button_until = 0.0
+                    self.on_menu()
+            elif w[:1] == ["m"] and len(w) == 4 and int(w[1]) in self.fingers:
+                f = self.fingers[int(w[1])]
+                f["x"], f["y"] = float(w[2]), float(w[3])
+            elif w[:1] == ["u"] and len(w) == 2:
+                self.fingers.pop(int(w[1]), None)
+            elif w == ["c"]:
+                self.fingers.clear()
+            elif w == ["s"]:
+                self.button_until = time.monotonic() + 3.0
+            else:
+                return
+        except ValueError:
+            return
+        if self.aside:                                # a finger sent just before the controls stepped aside
+            self.fingers.clear()
+        self.update()
+
+    def update(self):
+        want = {(EV_KEY, BUTTONS[b]): 0 for b in self.BUTTONS.values()}
+        for axis in list(self.TRIGGERS.values()) + [a for pair in self.STICKS.values() for a in pair]:
+            want[(EV_ABS, AXES[axis][0])] = 0
+        for h in HATS.values():
+            want[(EV_ABS, h)] = 0
+        pressed, knobs = [], {}
+        for f in sorted(self.fingers.values(), key=lambda f: f["t"]):
+            name = f["ctl"]
+            c = self.controls[name]
+            if name in self.BUTTONS:
+                want[(EV_KEY, BUTTONS[self.BUTTONS[name]])] = 1
+                pressed.append(name)
+            elif name in self.TRIGGERS:
+                want[(EV_ABS, AXES[self.TRIGGERS[name]][0])] = 255
+                pressed.append(name)
+            elif name in self.STICKS and name not in knobs:
+                r = c["size"] / 2
+                nx, ny = (f["x"] - f["x0"]) / f["h"] / r, (f["y"] - f["y0"]) / f["h"] / r
+                length = math.hypot(nx, ny)
+                if length > 1:
+                    nx, ny = nx / length, ny / length
+                ax, ay = self.STICKS[name]
+                want[(EV_ABS, AXES[ax][0])] = max(-32768, min(32767, int(round(nx * 32767))))
+                want[(EV_ABS, AXES[ay][0])] = max(-32768, min(32767, int(round(ny * 32767))))
+                knobs[name] = "%s=%.3f %.3f %.4f %.4f" % (name, nx, ny, f["x0"] / f["w"], f["y0"] / f["h"])
+            elif name == "dpad" and name not in knobs:
+                dx, dy = (f["x"] / f["w"] - c["cx"]) * f["w"] / f["h"], f["y"] / f["h"] - c["cy"]
+                length = math.hypot(dx, dy)
+                hx = hy = 0
+                if length >= c["size"] * 0.1:        # sin(22.5 degrees): 8 equal sectors
+                    hx = 1 if dx > 0.383 * length else -1 if dx < -0.383 * length else 0
+                    hy = 1 if dy > 0.383 * length else -1 if dy < -0.383 * length else 0
+                want[(EV_ABS, HATS["x"])], want[(EV_ABS, HATS["y"])] = hx, hy
+                knobs[name] = "dpad=%d %d" % (hx, hy)
+            elif name == "menu":
+                pressed.append(name)
+        changed = False
+        for key, value in want.items():
+            if self.pad and self.sent.get(key) != value:
+                self.pad.emit(key[0], key[1], value)
+                self.sent[key] = value
+                changed = True
+        if changed:
+            self.pad.sync()
+        button = ["button=1"] if self.aside and time.monotonic() < self.button_until else []
+        state = "\n".join(["on=%d" % (not self.aside), "pressed=" + " ".join(pressed)] + button +
+                          [knobs[k] for k in sorted(knobs)]) + "\n"
+        if state != self.state:
+            self.state, self.dirty = state, True
+
+    def tick(self):
+        """The menu button's 3 s: hidden again when they are over; returns how soon to look again."""
+        if not self.button_until:
+            return None
+        left = self.button_until - time.monotonic()
+        if left <= 0:
+            self.button_until = 0.0
+            self.update()
+            return None
+        return left
+
+    def write_state(self):
+        """The drawing's file, at most every 16 ms; returns how soon to look again (None: nothing waits)."""
+        if not self.dirty:
+            return None
+        now = time.monotonic()
+        if now < self.next_write:
+            return self.next_write - now
+        tmp = self.state_path + ".new"
+        with open(tmp, "w") as f:
+            f.write(self.state)
+        os.replace(tmp, self.state_path)
+        self.dirty, self.next_write = False, now + 0.016
+        return None
+
+    def close(self):
+        self.fingers.clear()
+        self.update()
+        self.sock.close()
+        for f in (self.sock_path, self.state_path, self.on_path, self.layout_copy):
+            try:
+                os.unlink(f)
+            except OSError:
+                pass
+
+
 def command(pad, words):
     if words[:1] == ["btn"] and len(words) == 3 and words[1] in BUTTONS:
         pad.emit(EV_KEY, BUTTONS[words[1]], 1 if words[2] == "1" else 0)
@@ -699,16 +1002,44 @@ def run(parent=None, want_pad=True, want_menu=False):
     os.mkfifo(CMD, 0o600)
     cmd = os.open(CMD, os.O_RDONLY | os.O_NONBLOCK)
     keep = os.open(CMD, os.O_WRONLY)                 # so the pipe never reads end-of-file between writers
+    layout = os.environ.get("UTDECK_TOUCH_LAYOUT", "")   # the touch controls (with the pad) or the menu button
+    aside_marker = os.path.join(DIR, "pad.aside")
+    menu = ctl = mi = touch = None
+    if want_menu or layout:
+        ctl = Controllers()             # the menu's Home button; the touch controls step aside for a real pad
+        ctl.scan()
     if want_pad:
         vib = Vibrator()
-        pad = Pad()
-        log("virtual pad up: %s, %s (045e:028e)" % (NAME.decode(), pad.node()))
-    menu = ctl = mi = None
+        if layout and ctl.devs:
+            open(aside_marker, "w").close()           # game-run.sh: no pad to wait for
+            log("virtual pad not made: a controller is connected (%s), the touch controls step aside" %
+                ", ".join(d["name"] for d in ctl.devs.values()))
+        else:
+            pad = Pad()
+            log("virtual pad up: %s, %s (045e:028e)" % (NAME.decode(), pad.node()))
     if want_menu:
-        menu, ctl, mi = Menu(MENU_FILE), Controllers(), MenuInput()
+        menu, mi = Menu(MENU_FILE), MenuInput()
         log("menu: ready (%s); the controllers %s while it is open" % (
             ", ".join(l["label"] for l in menu.lines),
             "taken" if ctl.take else "held by Wine, not taken"))
+    back_at = None                      # when the touch controls come back after the last controller went
+    aside_at = None                     # when they step aside for a controller just seen (a test delay)
+    try:                                # UTDECK_TOUCH_ASIDE_DELAY (s, a test): wait that long before stepping
+        aside_delay = float(os.environ.get("UTDECK_TOUCH_ASIDE_DELAY", "0"))   # aside, so that Wine sees the
+    except ValueError:                  # real pad while the virtual one still has player 1
+        aside_delay = 0.0
+    user_off = [False]                  # the menu's "Touch controls: Off"
+    if layout:
+        def open_menu():
+            if menu and not menu.shown:
+                menu_step(menu, ctl, "open")
+        try:
+            touch = Touch(pad, layout, open_menu, controls=want_pad)
+            if menu:
+                touch.on_menu_tap = menu.tap
+                menu.local["touch"] = lambda v: user_off.__setitem__(0, v == "off")
+        except OSError as e:
+            log("touch: controls not started (%s)" % e)
     stop = []
     signal.signal(signal.SIGTERM, lambda *a: stop.append(1))
     signal.signal(signal.SIGINT, lambda *a: stop.append(1))
@@ -717,17 +1048,65 @@ def run(parent=None, want_pad=True, want_menu=False):
         while not stop:
             if parent and not os.path.exists("/proc/%d" % parent):
                 break
-            fds = [cmd] + ([pad.fd] if pad else [])
             if ctl:
                 ctl.scan()
+            if touch and want_pad:
+                if ctl.devs and pad and not user_off[0] and aside_delay > 0:
+                    if aside_at is None:
+                        aside_at = time.monotonic() + aside_delay
+                        log("touch: a controller is connected; stepping aside in %.1f s (UTDECK_TOUCH_ASIDE_DELAY)"
+                            % aside_delay)
+                    ready_aside = time.monotonic() >= aside_at
+                else:
+                    ready_aside = True
+                if (ctl.devs or user_off[0]) and pad and ready_aside:
+                    aside_at = None
+                    why = "turned off in the menu" if user_off[0] else \
+                        "%s connected" % ", ".join(d["name"] for d in ctl.devs.values())
+                    touch.set_aside(True)
+                    if pad.motor_on and vib:
+                        vib.vibrate(1)
+                    pad.close()
+                    pad = None
+                    open(aside_marker, "w").close()
+                    log("touch: %s: the touch controls step aside, virtual pad down" % why)
+                elif not ctl.devs and not user_off[0] and not pad:
+                    if back_at is None:
+                        back_at = time.monotonic() + 1.0
+                    elif time.monotonic() >= back_at:
+                        back_at = None
+                        try:
+                            pad = Pad()
+                            touch.set_aside(False, pad)
+                            log("touch: no controller: the touch controls are back, virtual pad up (%s)" % pad.node())
+                        except OSError as e:
+                            log("touch: the virtual pad could not be made again (%s)" % e)
+                        try:
+                            os.unlink(aside_marker)
+                        except FileNotFoundError:
+                            pass
+                else:
+                    back_at = None
+                    if not ctl.devs:
+                        aside_at = None
+            fds = [cmd] + ([pad.fd] if pad else []) + ([touch.fileno()] if touch else [])
+            if ctl:
                 fds += list(ctl.devs)
+            waits = [w for w in ((touch.tick(), touch.write_state()) if touch else ()) if w is not None]
+            wait = min(waits) if waits else None
             try:
-                ready, _, _ = select.select(fds, [], [], 0.05)
+                ready, _, _ = select.select(fds, [], [], 0.05 if wait is None else min(0.05, wait))
             except InterruptedError:
                 continue
             if pad and pad.fd in ready:
                 pad.handle_kernel_events(vib)
-            if ctl:
+            if touch and touch.fileno() in ready:
+                touch.receive()
+            if ctl and not menu:                      # only watched for the touch controls: drained
+                for fd in ready:
+                    if fd in ctl.devs:
+                        ctl.read(fd)
+            if menu:
                 for fd in ready:
                     if fd in ctl.devs:
                         d = ctl.devs[fd]
@@ -753,6 +1132,8 @@ def run(parent=None, want_pad=True, want_menu=False):
                         stop.append(1)
                     elif words[:1] == ["menu"] and len(words) == 2 and words[1] in MENU_WORDS and menu:
                         menu_step(menu, ctl, MENU_WORDS[words[1]])
+                    elif words[:1] == ["touch"] and touch:   # a test: the datagram Wine would send
+                        touch.handle(" ".join(words[1:]))
                     elif words and pad:
                         command(pad, words)
                     elif words:
@@ -760,6 +1141,8 @@ def run(parent=None, want_pad=True, want_menu=False):
             if pad:
                 pad.drive_motor(vib)
     finally:
+        if touch:
+            touch.close()
         if pad:
             pad.close()
             log("virtual pad down")
@@ -770,8 +1153,13 @@ def run(parent=None, want_pad=True, want_menu=False):
                     os.unlink(p)
                 except OSError:
                     pass
+        if ctl:
             for fd in list(ctl.devs):
                 ctl.drop(fd)
+        try:
+            os.unlink(aside_marker)
+        except OSError:
+            pass
         os.close(cmd); os.close(keep)
         try:
             os.unlink(CMD)

@@ -1,0 +1,301 @@
+From: UTDeck
+Subject: [PATCH] winewayland: send fingers on UTDeck's touch controls to UTDeck's input helper
+
+UTDeck's touch controls (stage 8.3) are an on-screen gamepad over the game: UTDeck's input helper
+(tools/ut-probe/utdeck-input.py) works its virtual pad (a uinput Xbox 360 controller the game reads like a real
+one) from the fingers on the controls, and UTDeck's MangoHud draws them. Which finger is on which control can
+only be decided here, where the touches arrive (wl_touch), since a finger on a control must not also be the
+mouse (the first finger is the mouse, UTDeck's patch "let the first finger act as the mouse").
+
+With UTDECK_TOUCH_LAYOUT (the layout file, one control a line: "NAME SHAPE CX CY SIZE [LABEL]", the centre in
+fractions of the picture, the size in picture heights) and UTDECK_TOUCH_SOCKET (the helper's datagram socket)
+set, and while "<socket>.on" exists (the helper keeps it while the controls are on), a finger that lands on a
+control belongs to that control until it lifts: its down, moves and up go to the helper as small datagrams
+("d ID NAME X Y W H", "m ID X Y", "u ID", "c" when the compositor cancels the touch), with no answer awaited,
+and never to the mouse. A control's area is the rule written in the layout file (round, pill, D-pad, stick),
+the same in the helper and the drawing. While UTDeck's in-game menu holds the input ("$UTDECK_MENU_FILE.hold"),
+every finger goes to the helper, as a touch on the menu (control "*"), and none reaches the game. With the
+controls off (turned off in the menu, aside for a real controller, or a game without them: the variables are
+set for every Windows game with UTDeck's menu), a finger's down shows the layout's menu button for 3 s ("s" to
+the helper, which has it drawn) and stays the mouse, and a finger that lands on the button while it shows
+opens the menu: the maintainer's design for opening the menu by touch. Other fingers are the mouse as before. The layout is read again when it changes (a stat at each finger's down).
+Without the two variables nothing changes.
+---
+diff --git a/dlls/winewayland.drv/wayland_pointer.c b/dlls/winewayland.drv/wayland_pointer.c
+--- a/dlls/winewayland.drv/wayland_pointer.c
++++ b/dlls/winewayland.drv/wayland_pointer.c
+@@ -27,6 +27,13 @@
+ #include <linux/input.h>
+ #undef SW_MAX /* Also defined in winuser.rh */
+ #include <math.h>
++#include <stdio.h>
++#include <string.h>
++#include <time.h>
++#include <unistd.h>
++#include <sys/socket.h>
++#include <sys/stat.h>
++#include <sys/un.h>
+ #include <stdlib.h>
+ 
+ #define OEMRESOURCE
+@@ -417,6 +424,226 @@
+  * fingers are ignored.
+  */
+ 
++/* UTDeck (stage 8.3): touch controls. With UTDECK_TOUCH_LAYOUT (the layout file) and UTDECK_TOUCH_SOCKET (UTDeck's
++ * input helper's datagram socket) set, a finger that lands on a control of the layout belongs to that control
++ * until it lifts: its down, moves and up go to the helper, which works UTDeck's virtual pad with them, and not
++ * to the mouse. Only while "<socket>.on" exists (the helper keeps it while the controls are on). While UTDeck's
++ * in-game menu holds the input ("$UTDECK_MENU_FILE.hold"), every finger goes to the helper, as a touch on the
++ * menu (control "*"), and none to the game. Other fingers are the mouse, as before. With the controls off (or
++ * aside for a real controller), a finger's down shows the layout's menu button for 3 s ("s" to the helper,
++ * which has it drawn) and stays the mouse; a finger that lands on the button while it shows opens the menu.
++ * The messages, one datagram each, no answer awaited: "d ID NAME X Y W H" (down at X,Y of a W x H surface),
++ * "m ID X Y", "u ID", "c" (all cancelled), "s" (show the menu button). The layout: "NAME SHAPE CX CY SIZE [LABEL]" a line (tools/ut-probe/touch-default.layout), read
++ * again when it changes; where a finger counts as on a control is the rule written there. All of this runs on
++ * the thread that dispatches Wayland's events, so it needs no lock. */
++enum utdeck_shape { UTDECK_ROUND, UTDECK_PILL, UTDECK_DPAD, UTDECK_STICK };
++
++struct utdeck_control
++{
++    char name[16];
++    enum utdeck_shape shape;
++    double cx, cy, size;
++};
++
++static struct
++{
++    int state; /* 0 not looked up, 1 on, -1 off */
++    char layout[1024], on[1024], hold[1024];
++    struct sockaddr_un addr;
++    int fd;
++    struct timespec layout_mtime;
++    off_t layout_size;
++    struct utdeck_control controls[48];
++    int count;
++    double button_until; /* the menu button shows until then (CLOCK_MONOTONIC, s), with the controls off */
++    struct { int32_t id; BOOL used; } routed[16];
++} utdeck_touch;
++
++static void utdeck_touch_load_layout(void)
++{
++    struct stat st;
++    char line[256], name[16], shape[16];
++    double cx, cy, size;
++    FILE *f;
++
++    if (stat(utdeck_touch.layout, &st)) return;
++    if (st.st_mtim.tv_sec == utdeck_touch.layout_mtime.tv_sec &&
++        st.st_mtim.tv_nsec == utdeck_touch.layout_mtime.tv_nsec && st.st_size == utdeck_touch.layout_size)
++        return;
++    if (!(f = fopen(utdeck_touch.layout, "r"))) return;
++    utdeck_touch.layout_mtime = st.st_mtim;
++    utdeck_touch.layout_size = st.st_size;
++    utdeck_touch.count = 0;
++    while (fgets(line, sizeof(line), f) && utdeck_touch.count < (int)ARRAY_SIZE(utdeck_touch.controls))
++    {
++        struct utdeck_control *c = &utdeck_touch.controls[utdeck_touch.count];
++        char *hash = strchr(line, '#');
++        if (hash) *hash = 0;
++        if (sscanf(line, "%15s %15s %lf %lf %lf", name, shape, &cx, &cy, &size) != 5) continue;
++        if (!strcmp(shape, "round")) c->shape = UTDECK_ROUND;
++        else if (!strcmp(shape, "pill")) c->shape = UTDECK_PILL;
++        else if (!strcmp(shape, "dpad")) c->shape = UTDECK_DPAD;
++        else if (!strcmp(shape, "stick")) c->shape = UTDECK_STICK;
++        else continue;
++        strcpy(c->name, name);
++        c->cx = cx;
++        c->cy = cy;
++        c->size = size;
++        utdeck_touch.count++;
++    }
++    fclose(f);
++    TRACE("touch controls: %d from %s\n", utdeck_touch.count, utdeck_touch.layout);
++}
++
++static BOOL utdeck_touch_ready(void)
++{
++    if (!utdeck_touch.state)
++    {
++        const char *layout = getenv("UTDECK_TOUCH_LAYOUT"), *sock = getenv("UTDECK_TOUCH_SOCKET");
++        const char *menu = getenv("UTDECK_MENU_FILE");
++
++        utdeck_touch.state = -1;
++        if (layout && *layout && sock && *sock && strlen(layout) < sizeof(utdeck_touch.layout) &&
++            strlen(sock) < sizeof(utdeck_touch.addr.sun_path) &&
++            (utdeck_touch.fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0)) >= 0)
++        {
++            strcpy(utdeck_touch.layout, layout);
++            snprintf(utdeck_touch.on, sizeof(utdeck_touch.on), "%s.on", sock);
++            if (menu && *menu) snprintf(utdeck_touch.hold, sizeof(utdeck_touch.hold), "%s.hold", menu);
++            utdeck_touch.addr.sun_family = AF_UNIX;
++            strcpy(utdeck_touch.addr.sun_path, sock);
++            utdeck_touch.state = 1;
++        }
++    }
++    return utdeck_touch.state > 0;
++}
++
++static void utdeck_touch_send(const char *msg)
++{
++    sendto(utdeck_touch.fd, msg, strlen(msg), MSG_DONTWAIT | MSG_NOSIGNAL,
++           (struct sockaddr *)&utdeck_touch.addr, sizeof(utdeck_touch.addr));
++}
++
++static int utdeck_touch_slot(int32_t id)
++{
++    int i;
++    for (i = 0; i < (int)ARRAY_SIZE(utdeck_touch.routed); i++)
++        if (utdeck_touch.routed[i].used && utdeck_touch.routed[i].id == id) return i;
++    return -1;
++}
++
++/* which control a point of a w x h surface is on, or NULL (the layout's rule, in picture heights) */
++static const struct utdeck_control *utdeck_touch_hit(double x, double y, double w, double h)
++{
++    int i;
++    for (i = 0; i < utdeck_touch.count; i++)
++    {
++        const struct utdeck_control *c = &utdeck_touch.controls[i];
++        double dx = (x / w - c->cx) * w / h, dy = y / h - c->cy;
++        switch (c->shape)
++        {
++        case UTDECK_ROUND: if (hypot(dx, dy) <= 0.6 * c->size) return c; break;
++        case UTDECK_PILL: if (fabs(dx) <= 1.1 * c->size && fabs(dy) <= 0.6 * c->size) return c; break;
++        case UTDECK_DPAD: if (fabs(dx) <= 0.55 * c->size && fabs(dy) <= 0.55 * c->size) return c; break;
++        case UTDECK_STICK: if (hypot(dx, dy) <= 0.75 * c->size) return c; break;
++        }
++    }
++    return NULL;
++}
++
++/* a finger's down: TRUE when it goes to the helper (a control, or the menu), not the mouse */
++static BOOL utdeck_touch_down(HWND hwnd, int32_t id, wl_fixed_t sx, wl_fixed_t sy)
++{
++    struct wayland_win_data *data;
++    const char *name = NULL;
++    double x = wl_fixed_to_double(sx), y = wl_fixed_to_double(sy), w = 0, h = 0;
++    struct stat st;
++    char msg[160];
++    int i;
++
++    if (!utdeck_touch_ready()) return FALSE;
++    if ((data = wayland_win_data_get(hwnd)))
++    {
++        if (data->wayland_surface)
++        {
++            w = data->wayland_surface->content_width;
++            h = data->wayland_surface->content_height;
++        }
++        wayland_win_data_release(data);
++    }
++    if (w <= 0 || h <= 0) return FALSE;
++
++    if (utdeck_touch.hold[0] && !stat(utdeck_touch.hold, &st)) name = "*";
++    else if (!stat(utdeck_touch.on, &st))
++    {
++        const struct utdeck_control *c;
++        utdeck_touch_load_layout();
++        if ((c = utdeck_touch_hit(x, y, w, h))) name = c->name;
++    }
++    else
++    {
++        /* the controls are off: the menu button, shown by a tap, opens the menu by the next */
++        const struct utdeck_control *c;
++        struct timespec ts;
++        double now;
++
++        clock_gettime(CLOCK_MONOTONIC, &ts);
++        now = ts.tv_sec + ts.tv_nsec / 1e9;
++        utdeck_touch_load_layout();
++        if (now < utdeck_touch.button_until && (c = utdeck_touch_hit(x, y, w, h)) && !strcmp(c->name, "menu"))
++            name = "menu";
++        else
++        {
++            utdeck_touch.button_until = now + 3.0;
++            utdeck_touch_send("s");
++            return FALSE;
++        }
++    }
++    if (!name) return FALSE;
++
++    for (i = 0; i < (int)ARRAY_SIZE(utdeck_touch.routed); i++)
++        if (!utdeck_touch.routed[i].used) break;
++    if (i == (int)ARRAY_SIZE(utdeck_touch.routed)) return TRUE; /* more fingers than slots: dropped */
++    utdeck_touch.routed[i].used = TRUE;
++    utdeck_touch.routed[i].id = id;
++    snprintf(msg, sizeof(msg), "d %d %s %.1f %.1f %.0f %.0f", id, name, x, y, w, h);
++    TRACE("touch control: %s\n", msg);
++    utdeck_touch_send(msg);
++    return TRUE;
++}
++
++static BOOL utdeck_touch_motion(int32_t id, wl_fixed_t sx, wl_fixed_t sy)
++{
++    char msg[64];
++    if (utdeck_touch.state <= 0 || utdeck_touch_slot(id) < 0) return FALSE;
++    snprintf(msg, sizeof(msg), "m %d %.1f %.1f", id, wl_fixed_to_double(sx), wl_fixed_to_double(sy));
++    utdeck_touch_send(msg);
++    return TRUE;
++}
++
++static BOOL utdeck_touch_up(int32_t id)
++{
++    char msg[32];
++    int i;
++    if (utdeck_touch.state <= 0 || (i = utdeck_touch_slot(id)) < 0) return FALSE;
++    utdeck_touch.routed[i].used = FALSE;
++    snprintf(msg, sizeof(msg), "u %d", id);
++    utdeck_touch_send(msg);
++    return TRUE;
++}
++
++static void utdeck_touch_cancel(void)
++{
++    int i, any = 0;
++    if (utdeck_touch.state <= 0) return;
++    for (i = 0; i < (int)ARRAY_SIZE(utdeck_touch.routed); i++)
++    {
++        any |= utdeck_touch.routed[i].used;
++        utdeck_touch.routed[i].used = FALSE;
++    }
++    if (any) utdeck_touch_send("c");
++}
++
+ static void touch_send_button(HWND hwnd, DWORD flags)
+ {
+     INPUT input = {0};
+@@ -435,6 +662,7 @@
+ 
+     InterlockedExchange(&process_wayland.input_serial, serial);
+     if (!wl_surface || !(hwnd = wl_surface_get_user_data(wl_surface))) return;
++    if (utdeck_touch_down(hwnd, id, x, y)) return; /* UTDeck: on a touch control, or the menu's */
+ 
+     pthread_mutex_lock(&pointer->mutex);
+     if (pointer->touch_active)
+@@ -461,6 +689,7 @@
+     HWND hwnd;
+ 
+     InterlockedExchange(&process_wayland.input_serial, serial);
++    if (utdeck_touch_up(id)) return; /* UTDeck: a touch control's finger */
+ 
+     pthread_mutex_lock(&pointer->mutex);
+     if (!pointer->touch_active || pointer->touch_id != id)
+@@ -484,6 +713,8 @@
+     struct wayland_pointer *pointer = &process_wayland.pointer;
+     BOOL ours;
+ 
++    if (utdeck_touch_motion(id, x, y)) return; /* UTDeck: a touch control's finger */
++
+     pthread_mutex_lock(&pointer->mutex);
+     ours = pointer->touch_active && pointer->touch_id == id;
+     pthread_mutex_unlock(&pointer->mutex);
+@@ -500,6 +731,8 @@
+     struct wayland_pointer *pointer = &process_wayland.pointer;
+     HWND hwnd = NULL;
+ 
++    utdeck_touch_cancel(); /* UTDeck: the touch controls' fingers too */
++
+     pthread_mutex_lock(&pointer->mutex);
+     if (pointer->touch_active) hwnd = pointer->focused_hwnd;
+     pointer->touch_active = FALSE;

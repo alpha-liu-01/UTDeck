@@ -1,0 +1,78 @@
+From: UTDeck
+Subject: [PATCH] xinput: keep the controllers in the lowest slots
+
+XInput gives a new controller the first free slot and never moves one afterwards, so when the controller in
+slot 0 goes, the next stays in slot 1 and player 1 is empty. A game that reads only player 1 (Celeste, an XNA
+game) then ignores the controller that is left.
+
+On UTDeck this happens every time the touch controls (stage 8.3) step aside for a real controller: their
+virtual pad, made when the game starts, takes slot 0; a real pad connected later takes slot 1; the virtual pad
+is then removed so that the real one is the game's only pad, and Celeste still read slot 0 (2026-12-03, a
+DualSense over Bluetooth: the menu, which reads the pad itself, worked, the game did not).
+
+After a removal, each controller in a higher slot is now closed and opened again in the lowest free one, in
+order, as Proton already moves Steam's virtual pads between slots: the game sees it leave one slot and arrive
+in the other. Steam Input's virtual pads (28de:11ff) keep the slot Steam gives them. It runs in the update
+thread after each wake-up, not only in try_remove_device: a controller that goes away is mostly dropped when
+its next read fails (read_controller_state), and the removal notice then finds nothing to remove (the first
+version hooked only the notice, and the trace showed no move: the DualSense stayed in slot 1).
+---
+diff --git a/dlls/xinput1_3/main.c b/dlls/xinput1_3/main.c
+--- a/dlls/xinput1_3/main.c
++++ b/dlls/xinput1_3/main.c
+@@ -508,12 +508,47 @@
+     return open_device_at_index(device_path, i);
+ }
+ 
++/* UTDeck: Steam Input's virtual pads (28de:11ff) keep the slot Steam gives them */
++static BOOL utdeck_is_steam_pad(const WCHAR *path)
++{
++    return wcsstr(path, L"VID_28DE&PID_11FF") || wcsstr(path, L"vid_28de&pid_11ff");
++}
++
++/* UTDeck: keep the controllers in the lowest slots. A slot is never taken back by a controller already in a
++ * higher one, so when the first controller goes, the next stays where it was and player 1 is empty; a game
++ * that reads only player 1 (Celeste, XNA) then ignores the controller that is left. On a phone that happens
++ * every time UTDeck's touch controls step aside for a real controller: their virtual pad, made at the game's
++ * start, had player 1, and the real pad that came later had player 2. So after a removal, each controller in a
++ * higher slot is closed and opened again in the lowest free one (as Proton moves Steam's pads), in order: the
++ * game sees it leave one slot and arrive in the other. Called in the update thread after each wake-up: a
++ * controller that goes away is mostly dropped when its next read fails (read_controller_state), before the
++ * removal notice reaches try_remove_device. */
++static void utdeck_compact_slots(void)
++{
++    WCHAR path[MAX_PATH];
++    int free_slot, i;
++
++    for (i = 1; i < XUSER_MAX_COUNT; i++)
++    {
++        if (!controllers[i].device || utdeck_is_steam_pad(controllers[i].device_path)) continue;
++        for (free_slot = 0; free_slot < i && controllers[free_slot].device; free_slot++) ;
++        if (free_slot == i) continue;
++        lstrcpynW(path, controllers[i].device_path, MAX_PATH);
++        TRACE("moving %s from index %d to %d\n", debugstr_w(path), i, free_slot);
++        controller_destroy(&controllers[i], FALSE);
++        open_device_at_index(path, free_slot);
++    }
++}
++
+ static void try_remove_device(const WCHAR *device_path)
+ {
+     int i;
+ 
+     if (find_opened_device(device_path, &i))
++    {
+         controller_destroy(&controllers[i], TRUE);
++        utdeck_compact_slots();
++    }
+ }
+ 
+ static void update_controller_list(void)
+@@ -710,6 +745,7 @@
+         if (ret == count) while (PeekMessageW(&msg, hwnd, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+         if (ret == WAIT_TIMEOUT) update_controller_list();
+         if (ret < count - 1) read_controller_state(devices[ret]);
++        utdeck_compact_slots(); /* UTDeck: also after a controller dropped on a failed read */
+ 
+         count = 0;
+         for (i = 0; i < XUSER_MAX_COUNT; ++i)

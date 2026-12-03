@@ -31,6 +31,7 @@ and cpu 7 at idle (`min_cpus` 0), the GPU's governor `msm-adreno-tz` with its ow
 | **P13** Lomiri aborts when a minimized X11 window is activated | **fixed in the port** (2026-12-02, `tools/qtmir/` `qtmir-0003`, qtmir's server library `46b1afe7...`; live-tested, in image `67923212...`, installed on the Ace 5 the same day (boot clean); see P13, "Done in the port") | X11 games that minimize themselves on focus loss (SDL), Desk Job first |
 | **P14** Lomiri undoes an X11 game's fullscreen right after it starts | **fixed in the port** (2026-12-02: `mir1-0004`, the real cause, in Mir; `qtmir-0005`, the race UTDeck read in Lomiri; live with Desk Job: 6 of 6 starts fullscreen, 3 played into the level with no GPU fault; in image `5006d032...`, installed on the Ace 5 on 2026-12-03 (boot clean); see P14, "Done in the port") | X11 games that ask for fullscreen right after mapping (Desk Job), or before it (SDL2) |
 | **P15** lower resolutions for X11 games | **asked** (2026-12-03, see P15 below): Xwayland emulates a smaller mode by itself (no `wp_viewporter` in Mir), screen-shaped modes, fit with bars, touch scaled | X11 games held by the GPU at the full size (UTDeck stage 7.5, L12: Desk Job at 2780x1264) |
+| **P16** touch controls for X11 games | **asked** (2026-12-03, see P16 below): Xwayland sends fingers on UTDeck's touch controls to UTDeck's input helper instead of the X client, as UTDeck's Wine does for Windows games | UTDeck stage 8.3's on-screen gamepad for Linux games (Desk Job); stage 7.5, L16 |
 
 UTDeck's 6.7 (the display choices in the app) needs nothing more from the port (`DisplayTiming1` runs)
 and can be done meanwhile.
@@ -1221,6 +1222,50 @@ No hardware limit is touched: only less drawing.
 Not asked: `wp_viewporter` in Mir (route B in UTDeck's notes). It would scale in Lomiri instead of in
 Xwayland and suit Wayland clients too, but needs Mir, qtmir's drawing and Lomiri's direct path changed
 together, and the mode list would still need step 1.
+
+## P16. Touch controls for X11 games (asked 2026-12-03)
+
+UTDeck's stage 8.3 puts an on-screen gamepad over a game: a finger on one of its controls works UTDeck's virtual
+pad (a uinput Xbox 360 controller the game reads like a real one), every other finger stays the game's mouse. For
+Windows games this works on the Ace 5 since 2026-12-03 (Celeste played by touch). Which finger is on which control
+can only be decided where the touches arrive, before the program sees them, since a finger on a control must not
+also be a click: for Windows games that is UTDeck's Wine (its Wayland driver, UTDeck's Wine patch 0035). An X11
+game (an x86-64 Linux game under FEX, such as Desk Job) gets its touches from the port's Xwayland
+(`touch_handle_down`, `_up`, `_motion`, `_cancel` in `hw/xwayland/xwayland-input.c`, which turn each `wl_touch`
+point into an XI2 touch and, for the first finger, the emulated pointer), so the same sorting is asked there.
+
+**Asked: Xwayland sorts the fingers as UTDeck's Wine does** (the same files, rules and messages, so one helper
+serves both). Xwayland is started once for the session, not per game, so it finds UTDeck's files by fixed names
+in `$XDG_RUNTIME_DIR/utdeck-input/`, which UTDeck's input helper keeps while a game runs:
+- `touch`: the helper's datagram socket (`AF_UNIX`, `SOCK_DGRAM`);
+- `touch.on`: present while the controls are on;
+- `touch.layout`: the layout (UTDeck writes it there for this; the format and the rule for where a finger counts
+  as on a control are in UTDeck's `tools/ut-probe/touch-default.layout`: `NAME SHAPE CX CY SIZE [LABEL]` a line,
+  the centre in fractions of the picture, the size in picture heights; round within 0.6 SIZE, pill within 1.1
+  SIZE sideways and 0.6 SIZE up or down, dpad within 0.55 SIZE both ways, stick within 0.75 SIZE, first line
+  wins); read again when it changes;
+- `menu.hold`: present while UTDeck's in-game menu holds the input.
+
+In `touch_handle_down`, for a surface of an `xwl_window`, with the socket present:
+1. **The menu holds the input** (`menu.hold`): the finger goes to the helper as control `*`.
+2. **The controls are on** (`touch.on`): the point (surface coordinates, against the window's size) is looked up
+   in the layout; on a control, the finger goes to the helper under that control's name.
+3. **The controls are off** (no `touch.on`): the finger stays the client's, and Xwayland sends `s` (show the menu
+   button for 3 s); a finger that lands on the layout's `menu` control within those 3 s goes to the helper as
+   `menu`.
+A finger that goes to the helper gets no `XI_TouchBegin` (so no emulated pointer either); its moves and up go to
+the helper too, and none of its events to the client, until it lifts. Messages, one datagram each, no answer
+awaited (`MSG_DONTWAIT`): `d ID NAME X Y W H` (down at X,Y of a W x H window), `m ID X Y`, `u ID`, `c` (the
+compositor cancelled every touch), `s`. Without the socket nothing changes. UTDeck's Wine patch 0035
+(`dlls/winewayland.drv/wayland_pointer.c`, `utdeck_touch_*`) is the same logic for Wine, to copy from.
+
+**For UTDeck (stage 7.5, L16):** the helper writes `touch.layout`; the x86 system's MangoHud gets UTDeck's
+patches 0007-0009 (the menu, the settings reread, the controls' drawing) and Steam's container gets the
+variables they read; the in-game menu is turned on for Steam Linux games. UTDeck then checks with Desk Job: the
+controls drawn, each control works the virtual pad, a finger elsewhere is the mouse, the menu opens from "=" and
+works by touch, and the controls step aside for a real controller (and, there, whether the game follows the real
+pad when the virtual one goes: SDL numbers its controllers its own way). No hardware is touched: only where
+touches go.
 
 ## A correction to the port's notes
 

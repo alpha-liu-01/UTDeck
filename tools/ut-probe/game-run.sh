@@ -241,6 +241,18 @@ if [ "${UTDECK_MENU:-1}" != 0 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] && [ "$MACH
     menu=1
     export UTDECK_MENU_FILE=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/utdeck-input/menu
 fi
+# Touch controls (stage 8.3): UTDECK_TOUCH_CONTROLS=1 (the game's page) puts an on-screen gamepad over a Windows
+# game. UTDeck's Wine sends the fingers on its controls (the layout file, touch-default.layout) to the input
+# helper's socket, the helper works its virtual pad with them (below), and UTDeck's MangoHud draws them. A finger
+# elsewhere stays the mouse. Not for native or Linux programs (Wine sorts the fingers), nor an install script.
+# Every Windows game with the menu gets the layout and the socket, for the menu by touch: with the controls off
+# (or none), a tap shows the layout's menu button for 3 s, and a tap on it opens the menu.
+touch=0
+if [ $menu = 1 ] && [ $NATIVE = 0 ] && [ -f "$W/touch-default.layout" ]; then
+    export UTDECK_TOUCH_LAYOUT=$W/touch-default.layout \
+        UTDECK_TOUCH_SOCKET=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/utdeck-input/touch
+    [ "${UTDECK_TOUCH_CONTROLS:-0}" = 1 ] && touch=1
+fi
 # The limit (stage 6.7): off or a whole number of frames a second, 15 to 240 (the app offers the ones
 # the display service's modes divide, 90 and 120 among them where the panel has them).
 case "$limit" in
@@ -461,7 +473,7 @@ if [ "${UTDECK_FEX_STATS:-0}" = 1 ]; then
     if [ "$overlay" = off ]; then echo "fex: statistics on, not shown (the overlay is off)" >> $B.log
     else echo "fex: statistics on, on the overlay" >> $B.log; fi
 fi
-if [ "$overlay" != off ] || [ "$limit" != off ] || [ $menu = 1 ]; then
+if [ "$overlay" != off ] || [ "$limit" != off ] || [ $menu = 1 ] || [ $touch = 1 ]; then
     if [ -f "$MH_LAYER" ]; then
         pos=${UTDECK_OVERLAY_POSITION:-top-left}
         . $W/overlay-conf.sh
@@ -571,13 +583,17 @@ if [ $menu = 1 ]; then
     export UTDECK_MENU_HOOK=$W/menu-action.sh UTDECK_MENU_RUN=$B
     echo "menu: on (the controller's Home button)" >> $B.log
 fi
+if [ $touch = 1 ]; then echo "touch controls: on ($UTDECK_TOUCH_LAYOUT)" >> $B.log
+elif [ -n "${UTDECK_TOUCH_LAYOUT:-}" ]; then echo "touch controls: off; a tap shows the menu button" >> $B.log; fi
 [ -n "$in_args" ] && [ -f "$W/utdeck-input.py" ] \
     && { UTDECK_MENU_TITLE=${title:-$LABEL} UTDECK_FPS_LIMIT=$limit UTDECK_OVERLAY=$overlay UTDECK_THERMAL_LEVEL=$level \
-         UTDECK_MENU_LEVELS=$menu_levels UTDECK_MENU_FPS_CHOICES=${fps_choices:-} \
+         UTDECK_MENU_LEVELS=$menu_levels UTDECK_MENU_FPS_CHOICES=${fps_choices:-} UTDECK_MENU_TOUCH=$touch \
          python3 -I "$W/utdeck-input.py" run --parent $$ --log "$B.log" $in_args & IP=$!; }
 if [ -n "$IP" ] && [ "${in_args#--pad}" != "$in_args" ]; then
     i=0
-    while [ $i -lt 20 ] && ! grep -q 'N: Name="UTDeck virtual pad"' /proc/bus/input/devices && kill -0 $IP 2> /dev/null; do
+    # (pad.aside: the helper made no pad, a real controller being connected and the touch controls stepping aside)
+    while [ $i -lt 20 ] && ! grep -q 'N: Name="UTDeck virtual pad"' /proc/bus/input/devices \
+        && [ ! -e "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/utdeck-input/pad.aside" ] && kill -0 $IP 2> /dev/null; do
         sleep 0.1; i=$((i + 1))
     done
 fi

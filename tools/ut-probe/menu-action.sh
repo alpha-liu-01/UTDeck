@@ -5,6 +5,7 @@
 #   menu-action.sh fps off|15-240        the frame rate limit
 #   menu-action.sh overlay off|fps|frametime|full
 #   menu-action.sh level 0-9             the port's thermal balance level (0: the port's default)
+#   menu-action.sh touch on|off          the touch controls (stage 8.3; the helper switches them itself)
 #   menu-action.sh quit ask|force        ask the game to close; end it
 #
 # UTDECK_MENU_RUN is the run's base name ($B in game-run.sh): its log ($B.log), MangoHud's settings
@@ -126,6 +127,10 @@ case "$KEY $VALUE" in
     *)
         log "performance level $VALUE refused: $(echo "$r" | tail -1)"; exit 1 ;;
     esac ;;
+"touch on"|"touch off")
+    # the touch controls (stage 8.3): the helper turns them on or off itself; kept for the game here
+    keep UTDECK_TOUCH_CONTROLS "$([ "$VALUE" = on ] && echo 1 || echo 0)"
+    log "touch controls $VALUE" ;;
 "quit ask")
     if [ "$(get native)" = 1 ]; then
         prog=$(get prog)
