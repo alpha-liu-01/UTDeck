@@ -25,7 +25,7 @@ for f in compatibilitytool.vdf toolmanifest.vdf utdeck-compat set-default.py ste
 done
 cp "$REPO_DIR/build/win/setmode.exe" "$T/$C/"   # tools/ut-probe/win/build.sh
 cp "$REPO_DIR"/tools/ut-probe/steam-compat-linux/* "$T/$CL/"
-chmod +x "$T/$P"/*.sh "$T/$P/steam-library.py" "$T/$C/utdeck-compat" "$T/$C/set-default.py" "$T/$C/utdeck-profile.py" "$T/$CL/utdeck-linux"
+chmod +x "$T/$P"/*.sh "$T/$P/steam-library.py" "$T/$C/utdeck-compat" "$T/$C/set-default.py" "$T/$C/utdeck-profile.py" "$T/$CL/utdeck-linux" "$T/$CL/utdeck-linux-thunks"
 tar -C "$T" -czf "$T/steam-push.tar.gz" utdeck-probe .local
 adb push -q "$T/steam-push.tar.gz" /home/phablet/utdeck-probe/steam-push.tar.gz > /dev/null
 # libSDL3 is removed first: a running Steam may hold the old one open.

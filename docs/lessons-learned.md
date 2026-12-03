@@ -2747,3 +2747,56 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   place found itself and stopped (harmless: nothing was moved); twice a kill by such a pattern ended the
   command that ran it. Lesson: run the check in a call of its own, with nothing else on the line, and kill
   by pid.
+- **FEX thunked nothing, silently (stage 7.5, 2026-12-03; L13).** Run by hand, Steam's FEX with a thunk setting
+  (`FEX_THUNKCONFIG`) loaded the program's own x86-64 libGL as if no thunk existed, with no message. FEX looks
+  for its thunk list (`ThunksDB.json`) in `/usr/share/fex-emu` unless `FEX_PORTABLE=1` makes it look next to
+  its binary, as Steam's tool sets it; the phone has no `/usr/share/fex-emu`. Found by tracing the dynamic
+  loader (`LD_DEBUG=libs`): which libraries a process really loaded. Lesson: when an emulator's option
+  "does nothing", trace what got loaded before changing more options.
+
+- **The Vulkan thunk stopped Desk Job at its OpenGL start (stage 7.5, 2026-12-03; L13, fixed).** Through Steam
+  with only Vulkan thunked, Desk Job closed within seconds ("glx: failed to create drisw screen", then the X
+  server refused `GLXCreateContext`): the game makes an OpenGL context at start though it draws with Vulkan.
+  Its OpenGL is still the emulated x86-64 Mesa, which reaches the GPU through zink, and zink's Vulkan was now
+  the thunk. Left to choose by itself, Mesa's GLX tries the software screen ("drisw") on its way to zink,
+  and that path failed with thunked Vulkan; the direct runs had worked because the test script always named
+  zink (`MESA_LOADER_DRIVER_OVERRIDE=zink`), and named outright GLX takes DRI3 with zink. Lesson: when a
+  test by hand works and the same thing in the real path fails, list every variable the test set, not
+  only the ones the change is about; the test had set more than the thunk.
+- **FEX did not swap the game's libvulkan inside Steam's container (stage 7.5, 2026-12-03; L13).** With the
+  thunk on and its fix for zink, Desk Job still closed: "vkCreateInstance: Found no drivers". The Vulkan
+  loader's own log (`VK_LOADER_DEBUG=driver`) showed it found UTDeck's ARM64 driver file but could not open
+  the driver; a library trace (`LD_DEBUG=libs` with `LD_DEBUG_OUTPUT`) showed why: the emulated x86-64
+  side had loaded the container's ordinary x86-64 `libvulkan.so.1`, not FEX's thunk. FEX's source (the
+  same commit as Steam's tool) explained it: FEX fills `@PREFIX_LIB@` in its swap list with Debian's
+  `x86_64-linux-gnu` folders only if it finds `usr/lib/x86_64-linux-gnu/` in its root, and inside the
+  container it has no root of its own, so it looks relative to the current folder, which is the game's.
+  Fixed by a per-game `ThunksDB.json` (FEX's user list, in the game's `compatdata/fex-emu`) that names the
+  container's paths outright. Lessons: a loader's "No such file" can mean "wrong kind of file" (an x86-64
+  loader handed an ARM64 driver); and when a tool's behaviour depends on where it runs, read the code
+  path for that place, here an empty root and a relative check.
+- **Desk Job ran thunked but without its overlay (stage 7.5, 2026-12-03; L13, fixed).** With the Vulkan thunk,
+  the game's Vulkan layers load on the ARM64 side, so the x86-64 MangoHud no longer fits and UTDeck's ARM64
+  MangoHud must be found instead. Two tries missed it. First the hook added its folder with
+  `VK_ADD_LAYER_PATH`, but the Vulkan loader ignores that variable when `VK_LAYER_PATH` is set, and
+  pressure-vessel (the container Steam runs games in) always sets it; the direct runs had no container,
+  so they never met it. Then `VK_IMPLICIT_LAYER_PATH`, which the runtime's loader (Khronos 1.3.275) does
+  not know at all, so it was ignored without a word; stage 5.1 had already written that down. Fixed by
+  putting the folder in front of `VK_LAYER_PATH` itself: a layer found there loads only when named, and
+  `utdeck-linux` names it in `VK_LOADER_LAYERS_ENABLE` when the overlay is on. Lessons: check which
+  variables the container already sets before adding one of the same family, since some switch others
+  off; and before relying on a loader variable, check that this loader's version has it (its strings
+  list them), and search our own notes first.
+- **Desk Job hung once at the Valve logo, without the thunk (stage 7.5, 2026-12-03; L13, open).** The run after
+  the thunked one, back on the emulated x86-64 Turnip (`UTDECK_FEX_THUNKS=off`), with the overlay on and no
+  frame limit: the Valve logo stayed on screen. The game's process was alive (40 threads, 1.9 GB), but
+  every thread slept waiting on another (futex), the GPU sat idle at 0 % and the log stopped after the
+  first seconds. Closed and started again with nothing changed, it reached the menu, so it is a race (two
+  threads waiting for each other, only with unlucky timing), not a setting that never works. The x86-64
+  Mesa there is UTDeck's own 26.3.1, built after the X11 swapchain fix, so that fix is not missing. First
+  time this combination ran: last night's runs without the limit had no x86-64 overlay yet, and this
+  morning's had the 30 fps limit (no vsync wait for OpenGL, MangoHud pacing the frames). Lesson: when a
+  game freezes, check whether it is busy or asleep before calling it slow: a busy CPU or GPU means
+  loading, everything asleep means a hang; and start it once more unchanged before changing anything,
+  to tell a race from a real fault. If it happens again: note the settings and try the same run with
+  the overlay off.

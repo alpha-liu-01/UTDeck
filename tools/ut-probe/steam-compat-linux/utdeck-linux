@@ -37,6 +37,10 @@
 # UTDECK_LINUX_PRELOAD (2026-12-02, for diagnostics: an x86-64 library given to the game as LD_PRELOAD;
 # pressure-vessel carries LD_PRELOAD into the container), and UTDECK_LINUX_ENV: more variables for the
 # game, "NAME=value NAME=value" (no spaces in a value), for a test or a game's own workaround.
+# UTDECK_FEX_THUNKS (stage 7.5, L13): gl, vk or glvk turns on FEX's GL thunk, Vulkan thunk or both: the
+# game's graphics driver runs as ARM64 code (UTDeck's Mesa from the runtime) instead of emulated x86-64
+# Mesa. Off by default. Measured directly on 2026-12-03: Goat Simulator +18% with gl, Aperture Desk Job
+# +17% with vk. See utdeck-linux-thunks.
 #
 # The runtime: UTDECK_SLR (the folder in steamapps/common), SteamLinuxRuntime_soldier by default; a game
 # made for another one ("sniper") needs that one: stage 7.4. On soldier, the scout layer goes on top
@@ -253,14 +257,89 @@ export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=${SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS:-0}
 export STEAM_COMPAT_TOOL_PATHS="${STEAM_COMPAT_TOOL_PATHS:+$STEAM_COMPAT_TOOL_PATHS:}${SCOUT:+$SCOUT:}$RT:$FEXT"
 export STEAM_COMPAT_MOUNTS="${STEAM_COMPAT_MOUNTS:+$STEAM_COMPAT_MOUNTS:}${SCOUT:+$SCOUT:}$RT:$FEXT"
 
+# FEX's thunks (UTDECK_FEX_THUNKS, see the top). Steam's FEX tool reads the per-game FEX settings from
+# FEX_APP_CONFIG, which it writes itself unless it is set. Its own switch for thunks
+# (STEAM_COMPAT_FEX_CONFIG "ThunksDB_GL:1") also turns TSO (FEX's strict x86 memory ordering) and
+# Multiblock off unless they are named, so the file is written here instead: the thunks, and TSO and
+# Multiblock only where Steam set them for the game (STEAM_FEX_TSOENABLED, STEAM_FEX_MULTIBLOCK), as the
+# tool does; FEX's defaults otherwise, as without thunks. The file is in the game's compatdata, which the
+# container shares (every FEX process of the game reads it). The ARM64 side's libraries are set inside the
+# container, by utdeck-linux-thunks, put in front of the game's command.
+THUNKS=${UTDECK_FEX_THUNKS:-off}
+HOOK=
+G=$(readlink -f "$W/runtime" 2>/dev/null)/lib/gpu
+case "$THUNKS" in
+off|0|"") THUNKS=off ;;
+gl|vk|glvk)
+    if [ ! -f "$G/vulkan/icd.json" ] || [ ! -f "$G/glx/libGLX_mesa.so.0" ]; then
+        log "  FEX thunks: $THUNKS asked, but the runtime has no ARM64 Mesa ($G): off"; THUNKS=off
+    elif [ ! -x "${0%/*}/utdeck-linux-thunks" ]; then
+        log "  FEX thunks: $THUNKS asked, but ${0%/*}/utdeck-linux-thunks is missing: off"; THUNKS=off
+    fi ;;
+*) log "  FEX thunks: unknown setting \"$THUNKS\" (gl, vk, glvk or off): off"; THUNKS=off ;;
+esac
+if [ "$THUNKS" != off ]; then
+    case "$THUNKS" in
+    gl) db='"GL": "1"' ;;
+    vk) db='"Vulkan": "1"' ;;
+    glvk) db='"GL": "1", "Vulkan": "1"' ;;
+    esac
+    conf=
+    case "${STEAM_FEX_TSOENABLED:-}" in 0) conf='"TSOEnabled": false' ;; [1-9]*) conf='"TSOEnabled": true' ;; esac
+    case "${STEAM_FEX_MULTIBLOCK:-}" in
+    0) conf="${conf:+$conf, }\"Multiblock\": false" ;; [1-9]*) conf="${conf:+$conf, }\"Multiblock\": true" ;;
+    esac
+    cfg=${STEAM_COMPAT_DATA_PATH:-/tmp}/utdeck-fex-thunks.json
+    printf '{"Config": {%s}, "ThunksDB": {%s}}\n' "$conf" "$db" > "$cfg"
+    # Which library files FEX swaps for its thunks. Its own list (ThunksDB.json next to FEX) names them as
+    # @PREFIX_LIB@/libvulkan.so.1 and so on, and FEX fills @PREFIX_LIB@ with Debian's folders
+    # (/usr/lib/x86_64-linux-gnu, the container's overrides/lib/x86_64-linux-gnu) only when its root
+    # has /usr/lib/x86_64-linux-gnu. Inside the container FEX has no root of its own (FEX_ROOTFS empty,
+    # from the tool's emulator.json) and looks for that folder relative to the current folder, which is
+    # the game's (deskjob.sh changes into it): not found, so it takes the lib64 folders of other
+    # distributions, and the game's libvulkan, opened from overrides/lib/x86_64-linux-gnu, was never
+    # swapped (2026-12-03, FEX-2607-76-g37265b1, FileManagement.cpp). FEX also reads a user list in its
+    # per-game folder (FEX_APP_CONFIG_LOCATION, the game's compatdata/fex-emu, where the tool writes its
+    # Config.json), whose entries replace the ones of the same name; this one names the paths outright.
+    # It only says where; whether a thunk is on stays with FEX_APP_CONFIG.
+    if [ -n "${STEAM_COMPAT_DATA_PATH:-}" ]; then
+        mkdir -p "$STEAM_COMPAT_DATA_PATH/fex-emu"
+        overlays() {   # $1: library names; every 64-bit library folder of the container and the runtime
+            sep=
+            for d in /usr/lib/pressure-vessel/overrides/lib/x86_64-linux-gnu \
+                     /usr/lib/pressure-vessel/overrides/lib/x86_64-linux-gnu/aliases \
+                     /usr/lib/x86_64-linux-gnu /lib/x86_64-linux-gnu /usr/local/lib/x86_64-linux-gnu \
+                     /usr/lib64 /lib64; do
+                for n in $1; do printf '%s"%s/%s"' "$sep" "$d" "$n"; sep=', '; done
+            done
+        }
+        {
+            printf '{"_written_by": "UTDeck utdeck-linux (FEX_THUNKS); FEX reads only DB",\n "DB": {\n'
+            printf '  "GL": {"Library": "libGL-guest.so", "Overlay": [%s]},\n' \
+                "$(overlays 'libGL.so libGL.so.1 libGL.so.1.2.0 libGL.so.1.7.0')"
+            printf '  "Vulkan": {"Library": "libvulkan-guest.so", "Overlay": [%s, "@HOME@/.local/share/Steam/ubuntu12_32/steam-runtime/pinned_libs_64/libvulkan.so.1"]}\n' \
+                "$(overlays 'libvulkan.so libvulkan.so.1')"
+            printf ' }\n}\n'
+        } > "$STEAM_COMPAT_DATA_PATH/fex-emu/ThunksDB.json"
+    fi
+    export FEX_APP_CONFIG=$cfg UTDECK_THUNK_GPU=$G UTDECK_THUNK_MODE=$THUNKS
+    HOOK=${0%/*}/utdeck-linux-thunks
+    # The overlay: with the thunk, zink's and the game's Vulkan layers load on the ARM64 side.
+    [ -n "${MANGOHUD:-}" ] && export VK_LOADER_LAYERS_ENABLE="${VK_LOADER_LAYERS_ENABLE:+$VK_LOADER_LAYERS_ENABLE,}VK_LAYER_MANGOHUD_overlay_aarch64"
+    log "  FEX thunks: $THUNKS (FEX_APP_CONFIG $cfg: $(cat "$cfg")), the runtime's ARM64 Mesa $G"
+fi
+
 env | grep -E '^(STEAM_COMPAT_[A-Z_]+|SteamAppId|SteamGameId|STEAM_RUNTIME[A-Z_]*|PRESSURE_VESSEL_[A-Z_]+|FEX_[A-Z_]+|LD_LIBRARY_PATH|LD_PRELOAD|VK_[A-Z_]+|__EGL_VENDOR_LIBRARY_FILENAMES|MESA_[A-Z_]+|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|SDL_VIDEODRIVER|SDL_DYNAMIC_API|SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS|MANGOHUD|MANGOHUD_CONFIGFILE|vblank_mode|DESKTOP_FILE_HINT|UTDECK_IN_SCOPE|PWD)=' \
     | sed 's/^/  env: /' | sort >> "$LOG"
+# The thunks' script goes last, after scout's entry point (which sets scout's library path), right
+# before the game's command.
+[ -n "$HOOK" ] && set -- "$HOOK" "$@"
 if [ -n "$SCOUT" ]; then
-    log "  runs: $FEXT/fex-compat-tool $VERB -- $RT/_v2-entry-point --verb=$VERB -- $SCOUT/scout-on-soldier-entry-point-v2 -- ..."
+    log "  runs: $FEXT/fex-compat-tool $VERB -- $RT/_v2-entry-point --verb=$VERB -- $SCOUT/scout-on-soldier-entry-point-v2 -- ${HOOK:+$HOOK }..."
     "$FEXT/fex-compat-tool" "$VERB" -- "$RT/_v2-entry-point" --verb="$VERB" -- \
         "$SCOUT/scout-on-soldier-entry-point-v2" -- "$@"
 else
-    log "  runs: $FEXT/fex-compat-tool $VERB -- $RT/_v2-entry-point --verb=$VERB -- ..."
+    log "  runs: $FEXT/fex-compat-tool $VERB -- $RT/_v2-entry-point --verb=$VERB -- ${HOOK:+$HOOK }..."
     "$FEXT/fex-compat-tool" "$VERB" -- "$RT/_v2-entry-point" --verb="$VERB" -- "$@"
 fi
 rc=$?

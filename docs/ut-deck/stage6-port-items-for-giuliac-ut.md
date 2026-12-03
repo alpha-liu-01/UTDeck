@@ -1145,6 +1145,13 @@ Read in `mir1-0004` and `qtmir-0005`, and on the Ace 5 (read only): the phone ru
 - **For UTDeck:** `utdeck-linux` keeps `SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0` although P13 made it
   unnecessary for Lomiri's sake: a game that minimizes itself whenever the app switcher opens is still
   not wanted on a phone (it also left the switcher without a card once, never explained).
+- **Image `cddddcbf...`** (2026-12-03, the port's `8396f8d`, Morph's fix: `--display=none` added to
+  `QTWEBENGINE_CHROMIUM_FLAGS` so Qt WebEngine's Chromium stays off Xwayland). Checked on the Ace 5 (read
+  only): Lomiri runs Mir `7768ed43...`, qtmir's server library `735ab781...` and QML plugin
+  `2ac27622...`, `Shell.qml` `5fe42c34...`, Xwayland `dd538515...`, all as in `5006d032...`, so the
+  landscape X screen, P13 and P14 are kept. The flag is read by Qt WebEngine only: UTDeck's app, Wine,
+  the X11 games and Steam's own browser (CEF, Chromium Embedded Framework, which does not read this
+  variable) are not touched, and `DISPLAY` stays `:0`.
 
 ## A correction to the port's notes
 

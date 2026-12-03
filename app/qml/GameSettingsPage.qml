@@ -82,13 +82,28 @@ Page {
         }
         return parts.join(", ")
     }
+    // Stage 7.5 step 6: a Linux game (Steam runs it with utdeck-linux, under FEX): no Wine, so the Wine
+    // base, the resolution, the picture scaling, the 32-bit translator and filling the screen are hidden
+    // (their lines stay in the file as they were), and the graphics driver choice is shown.
+    readonly property bool linuxGame: !!page.s.linux
+    // FEX's thunks (stage 7.5, L13): off is the emulated x86-64 drivers, the default.
+    readonly property var thunkValues: ["off", "gl", "vk", "glvk"]
     readonly property var switchRows: [
         {id: "boost", title: i18n.tr("CPU boost"), subtitle: i18n.tr("Higher CPU clocks for the game: a few frames per second more, a little warmer.")},
         {id: "pause", title: i18n.tr("Pause when not in front"), subtitle: i18n.tr("Freezes the game while the phone is locked or another app is in front.")},
         {id: "awake", title: i18n.tr("Keep the screen on"), subtitle: i18n.tr("While the game is in front, the screen does not turn off by itself (when played with a controller).")},
         {id: "x87", title: i18n.tr("Fast x87 maths"), subtitle: i18n.tr("64-bit precision for old x86 maths: much faster; turn it off if the game draws wrongly.")},
-        {id: "fill", title: i18n.tr("Fill the screen"), subtitle: i18n.tr("A game window smaller than the screen is stretched to fill it.")}
+        {id: "fill", title: i18n.tr("Fill the screen"), subtitle: i18n.tr("A game window smaller than the screen is stretched to fill it.")},
+        {id: "fexStats", title: i18n.tr("FEX statistics on the overlay"), subtitle: i18n.tr("How hard FEX, which translates the game's x86 code, is working: for a game that runs slowly. Shown only with the performance overlay on.")}
     ]
+    // The rows shown: the CPU boost's is left out while a clock profile is set (it is off then), and
+    // filling the screen for a Linux game (a Wine setting). Their states stay in switches, so nothing
+    // is lost when a row comes back.
+    function shownRows() {
+        return page.switchRows.filter(function(r) {
+            return (r.id !== "boost" || !page.profileActive) && (r.id !== "fill" || !page.linuxGame)
+        })
+    }
 
     function collect() {
         return {
@@ -107,6 +122,8 @@ Page {
             awake: switches.awake,
             x87: switches.x87,
             fill: switches.fill,
+            fexStats: switches.fexStats,
+            thunks: page.thunkValues[thunkSelector.selectedIndex] || "off",
             advanced: advancedArea.text
         }
     }
@@ -132,13 +149,13 @@ Page {
         switches.awake = !!settings.awake
         switches.x87 = !!settings.x87
         switches.fill = !!settings.fill
+        switches.fexStats = !!settings.fexStats
+        thunkSelector.selectedIndex = Math.max(0, page.thunkValues.indexOf(settings.thunks || "off"))
         argsField.text = settings.args || ""
         advancedArea.text = settings.advanced || ""
         // The switch rows made again: a tapped switch no longer follows its binding.
         switchRepeater.model = []
-        switchRepeater.model = Qt.binding(function() {
-            return page.switchRows.filter(function(r) { return r.id !== "boost" || !page.profileActive })
-        })
+        switchRepeater.model = Qt.binding(page.shownRows)
     }
 
     Component.onCompleted: {
@@ -183,12 +200,14 @@ Page {
             OptionSelector {
                 id: runtimeSelector
 
+                visible: !page.linuxGame
                 text: i18n.tr("Wine base")
                 model: [i18n.tr("Default (Wine 11.16)"), i18n.tr("Proton 11")]
             }
 
             Label {
                 width: parent.width
+                visible: !page.linuxGame
                 wrapMode: Text.Wrap
                 color: theme.palette.normal.backgroundSecondaryText
                 text: i18n.tr("Proton 11's Wine helps some games the default does not. Each base keeps its own Windows folder for the game, so saved games stay with the base they were made in. The first start on the other base prepares that folder, and Steam may run the game's install step there again: a few minutes.")
@@ -196,7 +215,7 @@ Page {
 
             Row {
                 spacing: units.gu(1.5)
-                visible: runtimeSelector.selectedIndex === 1 && !gameSettings.protonInstalled()
+                visible: !page.linuxGame && runtimeSelector.selectedIndex === 1 && !gameSettings.protonInstalled()
 
                 Button {
                     text: i18n.tr("Download Proton 11")
@@ -215,7 +234,7 @@ Page {
                 width: parent.width
                 // Stage 6.8: the same download also updates the default base (Settings); only Proton's shows here.
                 readonly property bool protonResult: gameSettings.downloadKind === "proton" && gameSettings.downloadResult !== ""
-                visible: runtimeSelector.selectedIndex === 1 && (!gameSettings.protonInstalled() || protonResult)
+                visible: !page.linuxGame && runtimeSelector.selectedIndex === 1 && (!gameSettings.protonInstalled() || protonResult)
                 wrapMode: Text.Wrap
                 text: protonResult ? gameSettings.downloadResult
                       : gameSettings.downloading && gameSettings.downloadKind === "proton" ? i18n.tr("Downloading (about 1.1 GB once unpacked)...")
@@ -235,16 +254,36 @@ Page {
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
             }
 
+            // --- The graphics driver of a Linux game (stage 7.5 step 6; FEX's thunks, L13) ---
+            OptionSelector {
+                id: thunkSelector
+
+                visible: page.linuxGame
+                text: i18n.tr("Graphics driver")
+                model: [i18n.tr("Translated with the game (the default)"), i18n.tr("Native for OpenGL"),
+                        i18n.tr("Native for Vulkan"), i18n.tr("Native for OpenGL and Vulkan")]
+            }
+
+            Label {
+                width: parent.width
+                visible: page.linuxGame
+                wrapMode: Text.Wrap
+                color: theme.palette.normal.backgroundSecondaryText
+                text: i18n.tr("A Linux game's graphics driver is x86 code, translated by FEX together with the game. Native hands the game's OpenGL or Vulkan to the phone's own driver instead: a faster start, often more frames or a cooler phone (Goat Simulator: 43 to 45-50 fps with OpenGL; Aperture Desk Job: as fast, 6 % less power with Vulkan). Choose the one the game draws with; if the game does not start or draws wrongly, go back to the default.")
+            }
+
             // --- Resolution ---
             OptionSelector {
                 id: resolutionSelector
 
+                visible: !page.linuxGame
                 text: i18n.tr("Resolution")
                 model: [i18n.tr("Native (the game's own choice)")].concat(page.resolutions.slice(1))
             }
 
             Label {
                 width: parent.width
+                visible: !page.linuxGame
                 wrapMode: Text.Wrap
                 color: theme.palette.normal.backgroundSecondaryText
                 text: i18n.tr("Most games set their own resolution, in their options or their launcher, and this changes nothing for them. It is for a game that only takes the desktop's size: Wine then scales the smaller picture to the screen.")
@@ -254,6 +293,7 @@ Page {
             OptionSelector {
                 id: scaleSelector
 
+                visible: !page.linuxGame
                 text: i18n.tr("Picture scaling")
                 model: [i18n.tr("As in Settings (%1)").arg(page.scaleNames[gameSettings.loadGlobal().scale]),
                         page.scaleNames.fit, page.scaleNames.stretch, page.scaleNames.center]
@@ -261,6 +301,7 @@ Page {
 
             Label {
                 width: parent.width
+                visible: !page.linuxGame
                 wrapMode: Text.Wrap
                 color: theme.palette.normal.backgroundSecondaryText
                 text: i18n.tr("For a game whose picture is smaller than the screen (a lower resolution): Fit makes it as large as possible and keeps its shape, Stretch fills the whole screen, Centered shows it pixel for pixel. Only on the default Wine base.")
@@ -270,12 +311,14 @@ Page {
             OptionSelector {
                 id: translatorSelector
 
+                visible: !page.linuxGame
                 text: i18n.tr("32-bit code")
                 model: [i18n.tr("Automatic (FEX)"), i18n.tr("Box64"), i18n.tr("FEX")]
             }
 
             Label {
                 width: parent.width
+                visible: !page.linuxGame
                 wrapMode: Text.Wrap
                 color: theme.palette.normal.backgroundSecondaryText
                 text: i18n.tr("Only for 32-bit games and programs. Automatic uses FEX, which ran every 32-bit game we tested at least as fast as Box64. Box64 can be tried for a game, but some games hang on it before their menu.")
@@ -366,9 +409,7 @@ Page {
             Repeater {
                 id: switchRepeater
 
-                // The CPU boost's row is left out while a clock profile is set (it is off then); its state
-                // stays in switches, so nothing is lost when the row comes back.
-                model: page.switchRows.filter(function(r) { return r.id !== "boost" || !page.profileActive })
+                model: page.shownRows()
 
                 delegate: ListItem {
                     required property var modelData
@@ -403,7 +444,9 @@ Page {
                 width: parent.width
                 wrapMode: Text.Wrap
                 color: theme.palette.normal.backgroundSecondaryText
-                text: i18n.tr("More settings, one NAME=value per line (for example GAME_OVERRIDES=d3dx9_43=n or WINEDEBUG_GAME=+loaddll).")
+                text: page.linuxGame
+                      ? i18n.tr("More settings, one NAME=value per line (for example UTDECK_LINUX_WINDOW=wayland or UTDECK_LINUX_ENV=NAME=value).")
+                      : i18n.tr("More settings, one NAME=value per line (for example GAME_OVERRIDES=d3dx9_43=n or WINEDEBUG_GAME=+loaddll).")
             }
 
             TextArea {
@@ -470,7 +513,8 @@ Page {
                     if (page.cloudKind === undefined)
                         return i18n.tr("Reading Steam's data...")
                     if (page.cloudKind === "")
-                        return i18n.tr("This game does not use Steam Cloud: its saves stay on the phone, in its Windows folder.")
+                        return page.linuxGame ? i18n.tr("This game does not use Steam Cloud: its saves stay on the phone.")
+                                              : i18n.tr("This game does not use Steam Cloud: its saves stay on the phone, in its Windows folder.")
                     return i18n.tr("Steam has not synced this game yet: it brings its cloud saves at the game's first start.")
                 }
             }
@@ -559,7 +603,9 @@ Page {
                         width: column.width - units.gu(5)
                         anchors.verticalCenter: parent.verticalCenter
                         wrapMode: Text.Wrap
-                        text: i18n.tr("Also delete its Windows folder, with any saved games not in Steam Cloud, and the files the game left in its install folder (Steam keeps both otherwise)")
+                        text: page.linuxGame
+                              ? i18n.tr("Also delete its folder in Steam's compatdata (UTDeck's settings for it, and a Windows folder if it once ran as a Windows game) and the files the game left in its install folder (Steam keeps both otherwise)")
+                              : i18n.tr("Also delete its Windows folder, with any saved games not in Steam Cloud, and the files the game left in its install folder (Steam keeps both otherwise)")
                     }
                 }
 
@@ -629,7 +675,7 @@ Page {
 
             Label {
                 visible: page.showLog && !!page.run.compat
-                text: i18n.tr("Steam's start of the game (utdeck-compat.log)")
+                text: i18n.tr("Steam's start of the game (%1)").arg(page.run.compatName || "utdeck-compat.log")
             }
 
             TextArea {
@@ -654,5 +700,6 @@ Page {
         property bool awake
         property bool x87
         property bool fill
+        property bool fexStats
     }
 }

@@ -20,6 +20,10 @@
 // boost, pause, x87, fill (true = on; the default comes from defaults.env, so a switch at its default
 // writes no line; boostValue keeps the boost's number, 1-1024), plus
 // advanced: the file's other NAME=value lines as text.
+// Stage 7.5 step 6: fexStats (FEX's statistics on the overlay, UTDECK_FEX_STATS), linux (true for a
+// Steam game that Steam starts with utdeck-linux, the Linux game under FEX: the page then shows only the
+// settings that apply to it) and thunks ("off", "gl", "vk" or "glvk": FEX's thunks for such a game,
+// UTDECK_FEX_THUNKS; off writes no line).
 // Stage 6.9: fpsLimit may also be "settings" (the cap in Settings over the game's recommendation);
 // recommended {fpsLimit, clocks, level} is the game's measured recommendation (game-defaults.env, the
 // same line game-run.sh reads), empty without one or where the port offers no clock profiles
@@ -79,8 +83,9 @@ public:
   Q_INVOKABLE bool protonInstalled() const;
   Q_INVOKABLE void downloadProton();
   Q_INVOKABLE void updateRuntime(const QString& kind);
-  // The last run's log: {summary, log (its last lines), compat (Steam's utdeck-compat.log, last lines),
-  // file}; empty strings when the game has not run.
+  // The last run's log: {summary, log (its last lines), compat (Steam's utdeck-compat.log, last lines;
+  // utdeck-linux.log for a Linux game), compatName (that file's name), file}; empty strings when the
+  // game has not run.
   Q_INVOKABLE QVariantMap lastRun(const QString& app_id) const;
 
 signals:

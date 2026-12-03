@@ -1,0 +1,42 @@
+#!/bin/sh
+# UTDeck stage 7.5, L13: runs inside Steam's container, just before the game's own command, when the
+# game's utdeck-env asks for FEX's thunks (UTDECK_FEX_THUNKS=gl, vk or glvk; utdeck-linux puts this script
+# in the chain). A thunk hands the game's x86-64 libGL or libvulkan calls to ARM64 code that FEX runs
+# natively (FEX's ThunksDB swaps the game's library for its own), so the driver runs at full speed instead
+# of emulated. That ARM64 side loads the ARM64 libGL and libvulkan by name, with the ARM64 dynamic linker,
+# from the library path of the game's FEX process. pressure-vessel puts the phone's own ARM64 libraries
+# there (overrides/lib/aarch64-linux-gnu, from /run/host: glvnd, the Vulkan loader, xcb, X11), but the
+# phone's Mesa has no Vulkan driver for this GPU and lists none for the container. So UTDeck's ARM64 Mesa
+# from the installed runtime (lib/gpu: zink's GLX, Turnip, the Vulkan loader) goes first:
+#   - LD_LIBRARY_PATH: lib/gpu's folders in front. x86-64 programs skip ARM64 files on the path, so the
+#     game's own libraries are found as before;
+#   - VK_DRIVER_FILES: Turnip's ARM64 manifest. With the Vulkan thunk, only it (the game's x86-64 Vulkan
+#     loader is not used); with the GL thunk only, in front of the x86-64 ones (zink's ARM64 Vulkan finds
+#     it, an x86-64 loader skips it);
+#   - VK_LAYER_PATH: the runtime's ARM64 MangoHud folder in front. With the thunk, Vulkan's layers load
+#     on the ARM64 side, from the runtime's loader (Khronos 1.3.275); a layer found through this list is
+#     loaded only when named, and utdeck-linux names VK_LAYER_MANGOHUD_overlay_aarch64 in
+#     VK_LOADER_LAYERS_ENABLE when MANGOHUD is set (as wine-env.sh does, stage 5.1). Not
+#     VK_ADD_LAYER_PATH: the loader ignores it when VK_LAYER_PATH is set, and pressure-vessel sets that;
+#     not VK_IMPLICIT_LAYER_PATH: this loader predates it (2026-12-03: Desk Job ran thunked without its
+#     overlay, twice);
+#   - zink named outright (MESA_LOADER_DRIVER_OVERRIDE) and glvnd's Mesa vendor, in every mode. GL runs
+#     on zink anyway (the x86-64 Mesa picks it itself), but its own choice goes through the software
+#     screen ("drisw") first, and that fails when Vulkan is thunked: with the Vulkan thunk alone, Aperture
+#     Desk Job's GL context (made at start, though it draws with Vulkan) failed, "glx: failed to create
+#     drisw screen", and the game closed (2026-12-03). Named outright, GLX takes DRI3 with zink, as the
+#     direct runs did.
+# Run by the container's x86-64 shell, under FEX; it changes nothing else and starts the game with exec.
+G=${UTDECK_THUNK_GPU:-}
+MODE=${UTDECK_THUNK_MODE:-}
+unset UTDECK_THUNK_GPU UTDECK_THUNK_MODE
+if [ -n "$G" ] && [ -f "$G/vulkan/icd.json" ]; then
+    export LD_LIBRARY_PATH="$G/glx:$G/gl:$G/loader${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    case "$MODE" in
+    *vk) export VK_DRIVER_FILES="$G/vulkan/icd.json"; unset VK_ICD_FILENAMES ;;
+    *) export VK_DRIVER_FILES="$G/vulkan/icd.json${VK_DRIVER_FILES:+:$VK_DRIVER_FILES}" ;;
+    esac
+    [ -f "$G/layers/MangoHud.json" ] && export VK_LAYER_PATH="$G/layers${VK_LAYER_PATH:+:$VK_LAYER_PATH}"
+    export MESA_LOADER_DRIVER_OVERRIDE=zink __GLX_VENDOR_LIBRARY_NAME=mesa
+fi
+exec "$@"

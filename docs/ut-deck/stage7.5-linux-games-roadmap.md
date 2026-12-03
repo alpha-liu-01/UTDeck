@@ -49,6 +49,7 @@ Open, each found with Desk Job (details in [stage7-roadmap.md](stage7-roadmap.md
 | L12 | Desk Job at the full 2780x1264 is GPU-bound: the GPU at its top clock (903 MHz) and 97-99 % busy, 30 fps held, dropping to 22 in heavier scenes, at 8-10 W | the X screen offers one mode, its own size (Xwayland emulates smaller modes only with `wp_viewporter`, which Mir 1.8.3 lacks, port note), so a game's resolution list has nothing smaller | to decide: a game's own render scale where it has one, or a lower resolution for X11 games from UTDeck (step 6, L5) or the port (`wp_viewporter`) |
 | L13 | Goat Simulator's Linux build (OpenGL through zink) runs slower than its 32-bit Windows build: 35 fps at 640x480, 4.2 W | (1) its saved "auto" clock profile (from the Windows build) capped the cores and the GPU, and the biggest core sat at 100 % at its 1939 MHz ceiling; (2) under FEX a Linux game's whole graphics driver (Mesa's GL state tracker, zink and Turnip, all x86-64 code in the x86 system) is emulated with the game, while for a Windows game the Vulkan driver (Turnip) is always ARM64 code, reached through Wine's thunks, and so is DXVK for an x86-64 game (ARM64EC; a 32-bit game's DXVK is emulated, as Goat Simulator's Windows build's is); OpenGL through zink is also the heaviest driver path | to measure: the same run at full speed, with FEX's statistics; then FEX's thunks (its forwarding of GL and Vulkan calls to the phone's ARM64 libraries) as the real cure, if Steam's FEX tool can use them in its container |
 | L14 | in Goat Simulator (Linux, X11, fullscreen) the volume buttons do not change the volume | the buttons reach Lomiri (its volume popup shows), but they set the volume of the "multimedia" media role (ayatana-indicator-sound, PulseAudio's stream-restore; the sink itself stays at 100 %), and the game's stream has no role: OpenAL Soft 1.19.1 (Steam's runtime, which the game plays through) blanks `media.role` and `phonon.streamid` on every stream it makes (`prop_filter`, always, no setting), which wins over the `media.role=multimedia` that `PULSE_PROP` gives the game's client; newer OpenAL Soft no longer does it | UTDeck: `utdeck-volume.py`, started by `game-run.sh` for every game: the game's streams without the multimedia role follow that role's volume and mute (**fixed** 2026-12-03, with Goat Simulator) |
+| L15 | Goat Simulator (Linux) with the GL thunk is still held by the CPU: 45-50 fps, the biggest core at about 97 %, the GPU at its lowest clock | PhysX (NVIDIA's physics engine, here its CPU part; its GPU part needs CUDA, which only NVIDIA graphics cards have) runs as emulated x86-64 code: its two worker threads (`PxWorker00/01`) take about 97 % of a core each. Not known yet: whether that is work or waiting by spinning. PhysX cannot become ARM64 code: the game ships it as separate x86-64 libraries (`libPhysXLoader.so.1`, `libPhysXCore.so`; as far as known PhysX 2.8, which was never released as source), and its C++ interface does not suit a thunk | to measure: what the workers do (FEX's statistics, a CPU profile); then FEX's per-game settings, mainly its x86 memory-ordering emulation (TSO, costly in multi-threaded code; relaxing it can break a game, so per game and tested), and the threads' placement on the cores |
 | L6 | the x86 system (`fex-rootfs`) is pushed by hand; the runtime on the phone still has Mesa without X11 | not packaged yet | UTDeck: a runtime release with patches 0009-0012 and X11, and the x86 system as a download the app installs, as the runtime is |
 
 ## UTDeck's settings for a Linux game
@@ -66,6 +67,7 @@ Open, each found with Desk Job (details in [stage7-roadmap.md](stage7-roadmap.md
 | Wine log, DLL choices (`WINEDEBUG_GAME`, `GAME_OVERRIDES`) | yes | no | |
 | More variables (`GAME_ENV`) | yes | yes | as `UTDECK_LINUX_ENV` does today |
 | FEX statistics on the overlay (`UTDECK_FEX_STATS`) | yes | yes | with L2's MangoHud |
+| Graphics driver (`UTDECK_FEX_THUNKS`: FEX's thunks) | no | yes | L13: `utdeck-linux` and `utdeck-linux-thunks` |
 | More MangoHud options (`UTDECK_OVERLAY_EXTRA`) | yes | yes | with L2's MangoHud |
 | Runs kept (`UTDECK_KEEP_RUNS`) | yes | yes | `game-run.sh` |
 | Touch controls (`UTDECK_TOUCH_CONTROLS`) | yes | yes, to try | the uinput pad; a Steam Input game may take it through Steam |
@@ -343,4 +345,143 @@ press, the screen's full landscape size.
   the helper started its silent multimedia stream, took the game's stream (role none) at the multimedia
   volume, stopped the silence when the game closed that stream and started it again with the game's next
   one (#38, then #40).
+- 2026-12-03: **L13: Goat Simulator directly under FEX, with and without the GL thunk** (`tools/ut-probe/goat-direct.sh
+  off|gl`: the game's Linux build run by Steam's FEX on the x86 system, no Steam container, hidden Steam
+  running for its Steam login, the port's performance hold as game-run.sh asks it, no CPU boost; MangoHud
+  logging every frame, the x86-64 one or, with the thunk, the runtime's ARM64 one; the maintainer playing
+  30 s in a busy spot each time). With the thunk the game's process had FEX's `libGL-host.so` and the
+  runtime's ARM64 gallium and Turnip, no x86-64 Mesa. The last 32 s of each:
 
+  | | usual (x86-64 Mesa emulated) | GL thunk (ARM64 Mesa) |
+  | --- | --- | --- |
+  | frames a second (average) | 28.5 | 33.7 |
+  | frame time, median / 99th percentile | 33.6 / 57.3 ms | 28.3 / 52.5 ms |
+  | CPU load (whole phone) | 51 % | 53 % |
+  | GPU load (at 231 MHz) | 38 % | 54 % |
+
+  The maintainer: "smoother than before", 36-40 fps seen on the overlay. So 18 % more frames: the driver's
+  share of the main thread, now native. The rest is the game's own emulated code. Both runs lacked
+  game-run.sh's CPU boost, which Steam runs have (46 fps in an earlier full-speed run inside Steam, a
+  different spot), so the absolute numbers are low and only the comparison counts.
+
+- 2026-12-03: **L13: Desk Job directly under FEX, with and without the Vulkan thunk** (`tools/ut-probe/desk-direct.sh
+  off|vk`: as `game/deskjob.sh` starts it, plus scout's `libpng12` by a link; hidden Steam running, the
+  performance hold, no CPU boost, no controller (Steam Input only), the title screen's scene untouched
+  30 s each; `fexthunk.sh` gained `vk` and `glvk`). With the thunk the game's process had FEX's
+  `libvulkan-host.so` and the runtime's ARM64 Turnip, no x86-64 Vulkan loader; FEX noted Vulkan functions
+  its thunk does not know (`vkGetPhysicalDeviceQueueFamilyDataGraph...ARM`, `vkCmdSetPrimitiveRestartIndexEXT`),
+  with no effect seen. The picture the same (the maintainer). The last 27 s of each:
+
+  | | usual (x86-64 Turnip emulated) | Vulkan thunk (ARM64 Turnip) |
+  | --- | --- | --- |
+  | frames a second (average) | 23.2 | 27.2 |
+  | frame time, median / 99th percentile | 45.6 / 61.5 ms | 41.8 / 61.2 ms |
+  | GPU load, clock | 99 %, 903 MHz | 98 %, 903 MHz |
+  | CPU load (whole phone) | 27 % | 28 % |
+
+  17 % more frames with the GPU at its top clock either way: probably the emulated driver handing work to
+  the GPU later or with gaps. One run each, so a first result. With Goat Simulator's 18 % (GL thunk), the
+  thunks are worth having for Steam's Linux games, which run inside Steam's container: the next part.
+
+- 2026-12-03: **L13: what thunks need inside Steam's container** (read only, Desk Job started from UTDeck
+  as usual; pressure-vessel's source, steam-runtime-tools `e6f7ced`):
+  - Steam's FEX tool (`fex-compat-tool`) already has a switch for thunks (`STEAM_COMPAT_FEX_CONFIG`,
+    `ThunksDB_GL:1`, `ThunksDB_Vulkan:1`), sets `FEX_PORTABLE=1` and points FEX's config at its thunk
+    libraries. But that switch also writes TSO (FEX's strict x86 memory ordering) and Multiblock as off
+    unless they are named. Steam sets `STEAM_COMPAT_FEX_CONFIG` empty for Desk Job and no
+    `STEAM_FEX_TSOENABLED`/`STEAM_FEX_MULTIBLOCK`, so FEX runs on its defaults; the tool writes its
+    per-game file (`FEX_APP_CONFIG`) only when that variable is not set already.
+  - FEX knows the container's library folder (`/usr/lib/pressure-vessel/overrides/lib` is in its list for
+    `@PREFIX_LIB@`), so its swap of the game's libGL or libvulkan works there. (Wrong, found in the runs
+    below: FEX uses that list only if its root has `usr/lib/x86_64-linux-gnu/`, and in the container it
+    has no root, so it looks in the game's folder.)
+  - pressure-vessel runs as ARM64 code (`pressure-vessel-arm64`), adds `aarch64-linux-gnu` to the
+    container's architectures (the FEX tool's `emulator.json` asks for it) and brings in the phone's own
+    ARM64 libraries from `/run/host` (`overrides/lib/aarch64-linux-gnu`: glibc, glvnd, the Vulkan loader,
+    xcb, X11; the game's FEX process already loads its glibc from there). Missing: a Vulkan driver. The
+    phone's Mesa (24.0.9) has no Vulkan ICD, so `VK_DRIVER_FILES` lists only the x86 system's x86-64 and
+    i386 Turnip, which the ARM64 side cannot load.
+  - UTDeck's ARM64 Mesa from the runtime (`lib/gpu`) needs only libraries the container already brings in
+    from the phone (X11, xcb, wayland-client, zlib, zstd, libstdc++). So it is enough to put its folders
+    first on the library path, and Turnip's ARM64 manifest in `VK_DRIVER_FILES`, inside the container.
+    (A separate ARM64 graphics provider, `PRESSURE_VESSEL_GRAPHICS_PROVIDER_aarch64_linux_gnu`, which the
+    phone's pressure-vessel 0.20261007.0 supports, would need a whole ARM64 system down to glibc: not
+    needed.)
+
+  Done (run below): `UTDECK_FEX_THUNKS=gl|vk|glvk` in a game's `utdeck-env`. `utdeck-linux` writes FEX's
+  per-game file itself (the thunks; TSO and Multiblock only where Steam set them, as the tool does) and
+  puts `utdeck-linux-thunks` right before the game's command. That script runs inside the container,
+  puts `lib/gpu` first on the library path, and sets Turnip's manifest, the ARM64 MangoHud's layer folder
+  and, for GL, zink. With the overlay on, `VK_LAYER_MANGOHUD_overlay_aarch64` is enabled too.
+
+- 2026-12-03: **L13: Desk Job through Steam with the Vulkan thunk (`UTDECK_FEX_THUNKS=vk`).** Started from
+  UTDeck as usual, frame limit off, overlay and FEX's statistics on. Four fixes before it ran as meant, each
+  in `docs/lessons-learned.md`:
+  1. zink named outright in every mode (`MESA_LOADER_DRIVER_OVERRIDE=zink`): the game's OpenGL context at
+     start failed through Mesa's software screen ("drisw") once Vulkan was thunked;
+  2. a per-game `ThunksDB.json` in `compatdata/<appid>/fex-emu`, written by `utdeck-linux`, naming the
+     container's library paths outright: FEX's own list missed them (see the correction above), so the
+     game kept the container's x86-64 Vulkan loader;
+  3. and 4. the ARM64 MangoHud's folder in front of `VK_LAYER_PATH`: the loader ignores
+     `VK_ADD_LAYER_PATH` when `VK_LAYER_PATH` is set (pressure-vessel sets it), and the runtime's loader
+     (1.3.275) does not know `VK_IMPLICIT_LAYER_PATH`.
+
+  With them the game's process had FEX's `libvulkan-host.so`, the runtime's ARM64 Vulkan loader, Turnip and
+  MangoHud, and no x86-64 Vulkan driver. It started much faster (the maintainer: "quite a bit faster"). At
+  the title screen, untouched (the overlay's fps read by the maintainer; the rest from the run's
+  `.sensors`, every sample with the GPU at 95 % or more, about 3 minutes each):
+
+  | | usual (x86-64 Turnip emulated) | Vulkan thunk (ARM64 Turnip) |
+  | --- | --- | --- |
+  | frames a second (overlay) | 30, falling to 28-29 | 30 |
+  | GPU load, clock (average) | 97-98 %, 869 MHz | 97-98 %, 896 MHz |
+  | CPU load (whole phone) | 28 % | 27 % |
+  | power (whole phone) | 10.18 W | 9.54 W |
+  | at the end: skin, GPU | 62 °C, 85 °C | 61 °C, 74 °C |
+
+  The GPU limits both, so the frame rate is about the same; the thunk saves about 0.6 W (6 %) for it,
+  and the GPU ran 11 °C cooler. The usual run warmed the GPU until it lowered its own clock (770-834 MHz
+  at the end), hence its 28-29 fps. The direct runs' 17 % more frames did not show here: both run at
+  about 30, above the direct runs' 23 and 27; not explained yet (the title scene, vsync on through
+  Steam with the limit off, or the performance settings UTDeck applies). The usual run hung once at the
+  Valve logo before this one (a race, in `docs/lessons-learned.md`; open).
+
+  Next: Goat Simulator through Steam with the GL thunk (`UTDECK_FEX_THUNKS=gl`), where the direct run found
+  the CPU to be the limit, so the thunk should show in the frame rate.
+
+- 2026-12-03: **L13: Goat Simulator through Steam with the GL thunk (`UTDECK_FEX_THUNKS=gl`).** Started from
+  UTDeck as usual, limit 60, overlay and FEX's statistics on, the same spot untouched; the phone cooled to
+  about 45 °C before each run. It worked at the first try (the fixes from Desk Job's runs cover GL too):
+  the game's process had FEX's `libGL-host.so`, the phone's glvnd and the runtime's zink, Turnip and
+  MangoHud, all ARM64, and no x86-64 graphics driver. The overlay's fps read by the maintainer; the rest
+  from the runs' `.sensors` (every sample while the game ran, about 2.5-3.5 minutes each):
+
+  | | usual (x86-64 Mesa emulated) | GL thunk (ARM64 Mesa) |
+  | --- | --- | --- |
+  | frames a second (overlay) | about 43 | 45-50 |
+  | CPU load (whole phone) | 55 % | 55 % |
+  | biggest core (c7) | 97 %, 3244 MHz | 97 %, 3244 MHz |
+  | GPU load, clock (average) | 60 %, 233 MHz | 64 %, 232 MHz |
+  | power (whole phone) | 8.31 W | 8.04 W |
+  | CPU temperature at the end | 95 °C | 95 °C |
+
+  The thunk gives about 5-15 % more frames for slightly less power, less than the direct run's 18 %. The
+  usual run's 43 fps is well above the 35 of the first run through Steam (2026-12-03 01:10), which still
+  had the old "auto" clock profile capping the cores. In both runs the game's process used about three
+  cores' worth of time (301 % of one core over 30 s), most of it in PhysX's two worker threads (97 % each,
+  which looks like waiting by spinning) and the biggest core sat at about 97 %, so a CPU thread remains the
+  limit; the GPU stayed at its lowest clock. Worth keeping on for Goat Simulator.
+
+- 2026-12-03: **Step 6 built: the game's page for a Linux game** (app 0.3.77; installed, and its pages checked by the maintainer on Desk Job, Goat Simulator and a Windows game). The app tells
+  a Linux game by Steam's mapping: a game mapped to `utdeck-linux` in Steam's `CompatToolMapping`
+  (`config.vdf`, read as `set-default.py` reads it; only that block, nothing of the file kept or shown).
+  For such a game the page hides the Wine base, the resolution, the picture scaling, the 32-bit
+  translator and "Fill the screen" (their lines stay in the file), and shows a **Graphics driver**
+  choice: translated with the game (the default), native for OpenGL, for Vulkan, or both
+  (`UTDECK_FEX_THUNKS`). **FEX statistics on the overlay** (`UTDECK_FEX_STATS`) is now a switch for
+  every game instead of an advanced line. The last run shows `utdeck-linux.log` instead of
+  `utdeck-compat.log`, and the Advanced hint, the Steam Cloud line and the uninstall question no longer
+  speak of a Windows folder for a Linux game. Saving checked on Desk Job: saved unchanged, then with
+  "OpenGL and Vulkan", the file kept every line in its place (the hidden `HODLL` too) and only the driver
+  line became `glvk`. Not done in step 6: the resolution for X11 games (waits
+  for L3).

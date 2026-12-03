@@ -29,7 +29,8 @@ const QStringList kKnown = {QStringLiteral("UTDECK_RUNTIME"), QStringLiteral("GA
                             QStringLiteral("UTDECK_BOOST"), QStringLiteral("UTDECK_PAUSE"), QStringLiteral("UTDECK_KEEP_AWAKE"),
                             QStringLiteral("FEX_X87REDUCEDPRECISION"), QStringLiteral("UTDECK_FILL"),
                             QStringLiteral("UTDECK_OVERLAY"), QStringLiteral("UTDECK_FPS_LIMIT"),
-                            QStringLiteral("UTDECK_SCALE"), QStringLiteral("UTDECK_CLOCKS")};
+                            QStringLiteral("UTDECK_SCALE"), QStringLiteral("UTDECK_CLOCKS"),
+                            QStringLiteral("UTDECK_FEX_STATS"), QStringLiteral("UTDECK_FEX_THUNKS")};
 
 // The performance overlay's levels (stage 5.1; game-run.sh turns them into MangoHud's settings) and
 // its places on the screen.
@@ -244,6 +245,49 @@ QHash<QString, QString> ReadEnv(const QString& path)
   return values;
 }
 
+// Stage 7.5 step 6: the compatibility tool Steam starts a game with, from the game's entry in Steam's
+// CompatToolMapping (config.vdf, under InstallConfigStore/Software/Valve/Steam, where set-default.py
+// writes it: the app id at five tabs, its "name" at six), or "" without one. "utdeck-linux" is a Linux
+// game run through FEX. config.vdf also holds account data: only the mapping block is looked at, and
+// nothing of the file is kept or shown.
+QString SteamTool(const QString& app_id)
+{
+  if (!kDigits.match(app_id).hasMatch())
+    return {};
+  QFile file(QDir::homePath() + QStringLiteral("/.local/share/Steam/config/config.vdf"));
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    return {};
+  const QString block = QStringLiteral("\t\t\t\t\"CompatToolMapping\"");
+  const QString block_end = QStringLiteral("\t\t\t\t}");
+  const QString app = QStringLiteral("\t\t\t\t\t\"") + app_id + QLatin1Char('"');
+  static const QRegularExpression name(QStringLiteral("^\\t{6}\"name\"\\t+\"([A-Za-z0-9_.-]*)\"$"));
+  static const QRegularExpression any_app(QStringLiteral("^\\t{5}\"\\d+\"$"));
+  bool in_block = false, in_app = false;
+  while (!file.atEnd())
+  {
+    QString line = QString::fromUtf8(file.readLine());
+    if (line.endsWith(QLatin1Char('\n')))
+      line.chop(1);
+    if (!in_block)
+      in_block = line == block;
+    else if (line == block_end)
+      break;
+    else if (any_app.match(line).hasMatch())
+      in_app = line == app;
+    else if (in_app)
+    {
+      const QRegularExpressionMatch m = name.match(line);
+      if (m.hasMatch())
+        return m.captured(1);
+    }
+  }
+  return {};
+}
+
+// FEX's thunks for a Linux game (stage 7.5, L13; utdeck-linux's UTDECK_FEX_THUNKS): the game's OpenGL,
+// Vulkan or both handed to the phone's ARM64 drivers. "off" (no line) is the emulated x86-64 drivers.
+const QStringList kThunks = {QStringLiteral("off"), QStringLiteral("gl"), QStringLiteral("vk"), QStringLiteral("glvk")};
+
 QString OneLine(const QString& value)
 {
   QString v = value;
@@ -334,6 +378,13 @@ QVariantMap GameSettings::load(const QString& app_id) const
   s[QStringLiteral("awake")] = value(QStringLiteral("UTDECK_KEEP_AWAKE"), QStringLiteral("0")) == QLatin1String("1");
   s[QStringLiteral("x87")] = value(QStringLiteral("FEX_X87REDUCEDPRECISION"), QStringLiteral("0")) == QLatin1String("1");
   s[QStringLiteral("fill")] = value(QStringLiteral("UTDECK_FILL"), QStringLiteral("0")) == QLatin1String("1");
+  // FEX's statistics on the overlay (stage 6.8; a switch since stage 7.5 step 6).
+  s[QStringLiteral("fexStats")] = value(QStringLiteral("UTDECK_FEX_STATS"), QStringLiteral("0")) == QLatin1String("1");
+  // Stage 7.5 step 6: a Steam game run by utdeck-linux (a Linux game under FEX) gets only the settings
+  // that apply to it, and the thunks.
+  s[QStringLiteral("linux")] = !app_id.startsWith(kOwnPrefix) && SteamTool(app_id) == QLatin1String("utdeck-linux");
+  const QString thunks = env.value(QStringLiteral("UTDECK_FEX_THUNKS"));
+  s[QStringLiteral("thunks")] = kThunks.contains(thunks) ? thunks : QStringLiteral("off");
   // The game's own overlay level, or "" for the one in Settings (user.env).
   const QString overlay = env.value(QStringLiteral("UTDECK_OVERLAY"));
   s[QStringLiteral("overlay")] = kOverlayLevels.contains(overlay) ? overlay : QString();
@@ -414,6 +465,10 @@ bool GameSettings::save(const QString& app_id, const QVariantMap& s)
   unless_default(QStringLiteral("UTDECK_KEEP_AWAKE"), s.value(QStringLiteral("awake")).toBool() ? QStringLiteral("1") : QStringLiteral("0"), QStringLiteral("0"));
   unless_default(QStringLiteral("FEX_X87REDUCEDPRECISION"), s.value(QStringLiteral("x87")).toBool() ? QStringLiteral("1") : QStringLiteral("0"), QStringLiteral("0"));
   unless_default(QStringLiteral("UTDECK_FILL"), s.value(QStringLiteral("fill")).toBool() ? QStringLiteral("1") : QStringLiteral("0"), QStringLiteral("0"));
+  unless_default(QStringLiteral("UTDECK_FEX_STATS"), s.value(QStringLiteral("fexStats")).toBool() ? QStringLiteral("1") : QStringLiteral("0"), QStringLiteral("0"));
+  // The thunks: off writes no line (utdeck-linux's default).
+  const QString thunks = s.value(QStringLiteral("thunks")).toString();
+  want[QStringLiteral("UTDECK_FEX_THUNKS")] = kThunks.contains(thunks) && thunks != QLatin1String("off") ? thunks : QString();
   const QString overlay = s.value(QStringLiteral("overlay")).toString();
   want[QStringLiteral("UTDECK_OVERLAY")] = kOverlayLevels.contains(overlay) ? overlay : QString();
   const QString limit = s.value(QStringLiteral("fpsLimit")).toString();
@@ -621,8 +676,13 @@ QVariantMap GameSettings::lastRun(const QString& app_id) const
   run[QStringLiteral("log")] = Tail(text, 300);
   run[QStringLiteral("file")] = log;
   if (!app_id.startsWith(kOwnPrefix))
-    run[QStringLiteral("compat")] =
-        Tail(ReadAll(QFileInfo(envPath(app_id)).path() + QStringLiteral("/utdeck-compat.log"), 1 << 20), 80);
+  {
+    // Stage 7.5 step 6: a Linux game's start is in utdeck-linux's log instead.
+    const QString name = SteamTool(app_id) == QLatin1String("utdeck-linux") ? QStringLiteral("utdeck-linux.log")
+                                                                           : QStringLiteral("utdeck-compat.log");
+    run[QStringLiteral("compat")] = Tail(ReadAll(QFileInfo(envPath(app_id)).path() + QLatin1Char('/') + name, 1 << 20), 80);
+    run[QStringLiteral("compatName")] = name;
+  }
   return run;
 }
 
