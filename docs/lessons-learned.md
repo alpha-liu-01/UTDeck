@@ -2848,3 +2848,31 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   devices (here XInput's slots) keeps the numbers it gave, so check what the program sees after the change,
   not only that the device is gone; and when a fix depends on the order of two events, force each order in
   a test (a delay, with a trace), since a pass may only mean the lucky order came up.
+- **Desk Job lists the new resolutions but is not scaled (stage 7.5, L12, 2026-12-03; open).** The port's P15 makes
+  Xwayland scale a game that sets a smaller RandR mode, and lists modes of the screen's shape; Desk Job offered
+  them, ran at 1576x720 with a third less power, but showed its picture 1:1 in the corner. Its window stayed
+  screen-sized with no emulated-mode property: the game never set a mode, it only made its Vulkan picture smaller,
+  expecting the compositor to scale it (as the Steam Deck's gamescope does). The request had been written from how
+  Windows games and SDL's exclusive fullscreen change resolution. Lesson: before asking for a mechanism, check how
+  the target game actually does the thing (here, read its window and the mode property while it runs at a smaller
+  size); a game made for the Steam Deck may count on the compositor.
+- **Mesa 0013's first version kept a stale swapchain after a resize (stage 7.5, L12, 2026-12-03; fixed).** To let a
+  game make a swapchain smaller than its window on Xwayland, the patch stopped reporting `VK_SUBOPTIMAL_KHR` when the
+  swapchain was no larger than the window. But that is also the state right after a window grows: Desk Job made its
+  swapchain while its window was 2780x1192 (Lomiri's bar still shown), the window then went fullscreen at
+  2780x1264, and the game, no longer told, kept the small swapchain, which Xwayland scaled with thin bars. Fixed by
+  telling apart the two causes: a change of the window's size still counts, only a swapchain made smaller than an
+  unchanged window does not. Lesson: when relaxing a "this is not optimal" signal, check every situation that
+  raised it, not only the one being allowed; here a resize and a deliberate size look the same at a single moment.
+- **`UTDECK_X11_ANY_EXTENT=1` broke Goat Simulator's OpenGL picture (stage 7.5, L12, 2026-12-03; fixed).** Tried
+  before making the switch a default for Linux games: Goat Simulator (OpenGL through zink, the GL thunk) showed a
+  thin slice of its picture beside a screen-filling overlay. Its log: "X11 swapchain 640x480 for a 2780x1264
+  window". zink, on X11, learns its window's size only from the surface's `currentExtent`; the switch leaves that
+  undefined, so zink kept the size of the window as first created (640x480, the game's resolution) after it went
+  fullscreen. The game drew for the full window, so only a corner landed in the swapchain; Xwayland (P17) then
+  scaled that 640x480 picture up, and MangoHud, drawn at its usual pixel size into the small picture, filled most
+  of it. The X11 notes had even claimed zink would take the window's size here: a misreading of
+  `zink_kopper.c`. Fixed in Mesa 0013: the switch does not apply to an instance whose engine is "mesa zink". Lesson:
+  a change to what a Vulkan surface reports reaches every Vulkan user in the process, including Mesa's own OpenGL
+  on Vulkan; test an OpenGL program through zink whenever the Vulkan window system code changes, and read a
+  driver's size logic from the code path for the platform in question, not from its comments' general rule.

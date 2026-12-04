@@ -46,11 +46,12 @@ Open, each found with Desk Job (details in [stage7-roadmap.md](stage7-roadmap.md
 | L9 | UTDeck's hidden library acted on the controller during a Linux game: it started Tales of Arise, then wiliwili, behind Desk Job; two runs at once then left the first game running with the app believing none ran | the app's controller navigation followed only its window being active, and during Desk Job (its X11 window in front, attributed to UTDeck's app) the hidden app kept the controllers open the whole run; the app also never refused a second game | UTDeck: navigation off whenever a game owns the front (app 0.3.76); `Library::play()` refuses a second game while one runs |
 | L10 | held sideways on the landscape X screen, Desk Job's borderless fullscreen came up fullscreen in one start of five; otherwise Lomiri's bar stays, the window is 2780x1192 and the game, drawing 2780x1264, makes GPU write faults | the game asks for fullscreen 2 ms after mapping and Mir applies it, then 35 ms later Lomiri requests the restored state: `Stage.qml` applies the app's saved window state when the surface is first drawn unless `window.state` already reads fullscreen (a race) | the port: **fixed** 2026-12-03 (giuliac-ut `cfd0e85`, image `5006d032...`: `mir1-0004`, the main cause, Mir wrote its old copy of the state back over the request; `qtmir-0005`, Lomiri's saved state at the first frame; P14) |
 | L11 | in fullscreen Desk Job on the landscape X screen, touch works on the OK button shown at launch, then no menu answers a tap | not UTDeck's: X11 touch is right (UTDeck's `inputtest-x11`: all nine targets, dots under the finger, a trail while dragging), and Desk Job's menus are made for a controller (keyboard and mouse are not supported; touch is used in one scene, writing a name) | none; the touch in that scene to check when a run gets there |
-| L12 | Desk Job at the full 2780x1264 is GPU-bound: the GPU at its top clock (903 MHz) and 97-99 % busy, 30 fps held, dropping to 22 in heavier scenes, at 8-10 W | the X screen offers one mode, its own size (Xwayland emulates smaller modes only with `wp_viewporter`, which Mir 1.8.3 lacks, port note), so a game's resolution list has nothing smaller | the port (asked 2026-12-03: [stage6-port-items-for-giuliac-ut.md](stage6-port-items-for-giuliac-ut.md), P15): Xwayland emulates a smaller mode by itself, without `wp_viewporter`, with modes of the screen's shape (1184x540, 1576x720, 1896x864, 1976x900 on 2780x1264), scaled to fit; the game picks one in its own resolution list. Desk Job also runs 4x MSAA and vsync (`video.txt`), its own settings to try |
+| L12 | Desk Job at the full 2780x1264 is GPU-bound: the GPU at its top clock (903 MHz) and 97-99 % busy, 30 fps held, dropping to 22 in heavier scenes, at 8-10 W | the X screen offers one mode, its own size (Xwayland emulates smaller modes only with `wp_viewporter`, which Mir 1.8.3 lacks, port note), so a game's resolution list has nothing smaller | the port: P15 (done 2026-12-03: Xwayland emulates a smaller mode by itself, with modes of the screen's shape, scaled to fit), which Desk Job does not reach: it sets no RandR mode, it only makes its picture smaller (as for the Steam Deck's compositor); so P17 (asked 2026-12-03, [stage6-port-items-for-giuliac-ut.md](stage6-port-items-for-giuliac-ut.md)): Xwayland scales a fullscreen window's picture when it is smaller than the window. At 1576x720, unscaled: 30 fps at 5.9-6.2 W against 8-10 W |
 | L13 | Goat Simulator's Linux build (OpenGL through zink) runs slower than its 32-bit Windows build: 35 fps at 640x480, 4.2 W | (1) its saved "auto" clock profile (from the Windows build) capped the cores and the GPU, and the biggest core sat at 100 % at its 1939 MHz ceiling; (2) under FEX a Linux game's whole graphics driver (Mesa's GL state tracker, zink and Turnip, all x86-64 code in the x86 system) is emulated with the game, while for a Windows game the Vulkan driver (Turnip) is always ARM64 code, reached through Wine's thunks, and so is DXVK for an x86-64 game (ARM64EC; a 32-bit game's DXVK is emulated, as Goat Simulator's Windows build's is); OpenGL through zink is also the heaviest driver path | to measure: the same run at full speed, with FEX's statistics; then FEX's thunks (its forwarding of GL and Vulkan calls to the phone's ARM64 libraries) as the real cure, if Steam's FEX tool can use them in its container |
 | L14 | in Goat Simulator (Linux, X11, fullscreen) the volume buttons do not change the volume | the buttons reach Lomiri (its volume popup shows), but they set the volume of the "multimedia" media role (ayatana-indicator-sound, PulseAudio's stream-restore; the sink itself stays at 100 %), and the game's stream has no role: OpenAL Soft 1.19.1 (Steam's runtime, which the game plays through) blanks `media.role` and `phonon.streamid` on every stream it makes (`prop_filter`, always, no setting), which wins over the `media.role=multimedia` that `PULSE_PROP` gives the game's client; newer OpenAL Soft no longer does it | UTDeck: `utdeck-volume.py`, started by `game-run.sh` for every game: the game's streams without the multimedia role follow that role's volume and mute (**fixed** 2026-12-03, with Goat Simulator) |
 | L15 | Goat Simulator (Linux) with the GL thunk is still held by the CPU: 45-50 fps, the biggest core at about 97 %, the GPU at its lowest clock | PhysX (NVIDIA's physics engine, here its CPU part; its GPU part needs CUDA, which only NVIDIA graphics cards have) runs as emulated x86-64 code: its two worker threads (`PxWorker00/01`) take about 97 % of a core each. Not known yet: whether that is work or waiting by spinning. PhysX cannot become ARM64 code: the game ships it as separate x86-64 libraries (`libPhysXLoader.so.1`, `libPhysXCore.so`; as far as known PhysX 2.8, which was never released as source), and its C++ interface does not suit a thunk | to measure: what the workers do (FEX's statistics, a CPU profile); then FEX's per-game settings, mainly its x86 memory-ordering emulation (TSO, costly in multi-threaded code; relaxing it can break a game, so per game and tested), and the threads' placement on the cores |
 | L16 | Linux games have no touch controls and no in-game menu (stage 8.2, 8.3): the app hides the "Touch controls" switch for them | the fingers are sorted where they arrive, before the game sees them: for Windows games in UTDeck's Wine (patch 0035), for an X11 game in the port's Xwayland, which does not do it; the menu and the controls are drawn by UTDeck's MangoHud, and the x86 system's x86-64 MangoHud lacks patches 0007-0009, whose variables do not reach Steam's container either | the port (asked 2026-12-03: [stage6-port-items-for-giuliac-ut.md](stage6-port-items-for-giuliac-ut.md), P16): Xwayland sends the fingers on the controls to UTDeck's helper, by the same files and messages as Wine; UTDeck: the helper writes `touch.layout` for it, the x86 MangoHud built with 0007-0009, the variables passed into the container, the menu on for Steam Linux games; then Desk Job by touch |
+| L17 | `vkcube` (Ubuntu's, native ARM64 or x86-64 through FEX's Vulkan thunk) cannot create its swapchain on X11: `vkCreateSwapchainKHR` fails, at any window size and with Mesa's linear or buffer image paths, with the runtime's Turnip before and after Mesa 0013; Mesa's software path (`MESA_VK_WSI_DEBUG=sw`) works, and Desk Job uses the DRI3 path fine | to find: which step of the X11 swapchain's DRI3 image creation fails for this program (its format, usage or composite alpha against Desk Job's), and the error code | UTDeck's Mesa (`wsi_common_x11.c`, patches 0009-0011 and 0013), or the port's Xwayland (DRI3) |
 | L6 | the x86 system (`fex-rootfs`) is pushed by hand; the runtime on the phone still has Mesa without X11 | not packaged yet | UTDeck: a runtime release with patches 0009-0012 and X11, and the x86 system as a download the app installs, as the runtime is |
 
 ## UTDeck's settings for a Linux game
@@ -59,7 +60,7 @@ Open, each found with Desk Job (details in [stage7-roadmap.md](stage7-roadmap.md
 | --- | --- | --- | --- |
 | Wine base (`UTDECK_RUNTIME`) | yes | no | no Wine |
 | Launch options (`GAME_ARGS`) | yes | yes | added to the game's command line |
-| Resolution (`UTDECK_RESOLUTION`) | Wine's screen-shaped modes | no (the game's own list) | the landscape X screen is done (L3); smaller modes of the screen's shape come from the port's Xwayland (P15, L12), and the game chooses among them |
+| Resolution (`UTDECK_RESOLUTION`) | Wine's screen-shaped modes | no (the game's own list) | the game's own setting: the port's Xwayland lists modes of the screen's shape (P15) and scales a smaller picture to the screen (P17), with UTDeck's Mesa 0013 letting the game make a smaller swapchain (`UTDECK_X11_ANY_EXTENT`, on by default; L12) |
 | 32-bit translator (`HODLL`) | yes | no | FEX runs the whole program |
 | CPU boost (`UTDECK_BOOST`) | yes | yes | `game-run.sh` |
 | Pause when locked or behind another app (`UTDECK_PAUSE`) | yes | yes | `game-run.sh`, on the game's processes (FEX and the container's) |
@@ -502,3 +503,101 @@ press, the screen's full landscape size.
   port's Xwayland (`xwayland-input.c`, the same file as P15), with the same files and messages as UTDeck's Wine;
   UTDeck's parts (the helper's `touch.layout`, the x86 MangoHud with 0007-0009, the container's variables, the
   menu for Steam Linux games) wait with it.
+- 2026-12-03: **L12: P15 done in the port** (giuliac-ut `16a020d`: `xwayland-0005`, Xwayland scales a window in an
+  emulated mode itself; `mir1-0005`, Mir keeps a fullscreen X11 window at its game's mode's size), read and
+  checked in UTDeck (shared port items, P15, "Checked in UTDeck"); the Ace 5 runs both since a boot at 17:49.
+  **What L12 still needs, on UTDeck's side:**
+  1. **Desk Job must ask for a smaller mode.** It runs in borderless fullscreen (`video.txt`:
+     `setting.fullscreen` 0, `setting.coop_fullscreen` 1), which keeps the desktop's 2780x1264. Exclusive
+     fullscreen (SDL2 sets a RandR mode) at a screen-shaped size is the test: in the game's own video menu if
+     its resolution list offers the new modes (that list is the first check), else in `video.txt`
+     (`setting.fullscreen` 1, `setting.coop_fullscreen` 0, `defaultres` 1576 x 720), the file kept first.
+  2. **Seen to scale:** Lomiri's journal reads "XWAYLAND: scaling window ... from 1576x720 to 2780x1264", the
+     picture fills the screen in shape, and the kernel logs no GPU fault.
+  3. **Measured** at the same spot, 30 s each with the overlay and the sampler, 2780x1264 (flipped, no copy)
+     against 1576x720 (two GPU passes a frame while scaled: Present's copy and the scale): frame rate, GPU
+     load and clock, power. Desk Job's own 4x MSAA and vsync stay as they are in both.
+  4. **The rest:** the overlay and the frame limit while scaled (MangoHud draws into the game's 1576x720 picture,
+     which is then scaled up); a 16:9 mode shows with bars; back at 2780x1264 the old path; the name scene's
+     touch, when a run reaches it.
+  5. **The documents:** the Resolution row of the settings table (the game's own list now has the screen's
+     shape), and L12 closed.
+- 2026-12-03: **L12 with Desk Job: the new modes are listed, but the picture is not scaled** (the maintainer, every
+  display mode of the game: fullscreen, windowed, borderless). Its resolution list offers the four screen-shaped
+  sizes; at 1576x720 the game holds 30 fps at **5.9-6.2 W** (8-10 W at 2780x1264), but its picture shows 1:1 in the
+  top-left corner, black around it; a 16:9 size the same. Read on the Ace 5 (`tools/ut-probe/x11/xemu.py`, read
+  only, the game running at 1576x720): the game's window is `2780x1264+0+0`, `_NET_WM_STATE_FULLSCREEN`, **with no
+  `_XWAYLAND_RANDR_EMU_MONITOR_RECTS`**, and Xwayland never logged "scaling window". So Desk Job sets no RandR mode:
+  it keeps a screen-sized window and only makes its Vulkan picture (the swapchain) smaller, which X copies 1:1
+  into the window's corner. That is how a game behaves when it expects the compositor to scale (the Steam Deck's
+  gamescope does). P15 scales a game that sets a mode, as asked, so it is right but not reached by this game.
+  Proposed to the maintainer: where to scale a picture smaller than its window (the port's Xwayland, as a P15
+  follow-up; UTDeck's Mesa; or a Vulkan layer of UTDeck's).
+- 2026-12-03: **L12: P17 asked from the port** (the maintainer chose the port's Xwayland over UTDeck's Mesa or a
+  Vulkan layer of UTDeck's): when a fullscreen window keeps presenting a picture smaller than itself at 0,0,
+  Xwayland scales it to the output with P15's scaling, input unchanged (the window is the screen's size). UTDeck's
+  test plan is in P17.
+- 2026-12-03: **L12: P17 done in the port** (giuliac-ut `3c5668b`, `xwayland-0006`, live-tested with a test client
+  presenting 1576x720 and 1920x1080 frames into a fullscreen 2780x1264 window: scaled, bars kept, flips before and
+  after, input unmapped), **and the port found why Desk Job still showed its picture in the corner: its swapchain
+  is the window's size** (six 2780x1264 images, every frame flipped), because UTDeck's Mesa offered X11 surfaces
+  only the window's size (`x11_surface_get_capabilities()`: currentExtent, minImageExtent and maxImageExtent all
+  the window's). Asked from UTDeck (shared port items, P17, "Found with Desk Job"): a Mesa patch for X11 on
+  Xwayland.
+- 2026-12-03: **Mesa patch 0013 built** (`tools/mesa-build/patches-26.3/`, "vulkan/wsi/x11: a swapchain smaller than
+  its window on Xwayland"): on Xwayland only, minImageExtent 1x1 (maxImageExtent and currentExtent stay the
+  window's); a swapchain no larger than its window is not `VK_SUBOPTIMAL_KHR` at creation nor on Present's
+  configure notify (only a window smaller than the swapchain counts); `UTDECK_X11_ANY_EXTENT=1` leaves currentExtent
+  undefined, as Mesa's Wayland surface does, for a game that takes currentExtent; and each swapchain made on
+  Xwayland is logged once ("MESA: info: UTDeck: X11 swapchain WxH for a WxH window (Xwayland)") in the run's log.
+  The first try with Desk Job tells which case it is: a 1576x720 swapchain with the caps alone, or 2780x1264
+  (it takes currentExtent), then the switch.
+- 2026-12-03: **Mesa 0013, first try with Desk Job: still in the corner.** The run's log: "X11 swapchain 2780x1264
+  for a 2780x1264 window", so the game takes currentExtent, the port's case 3. Also found: the window went from
+  2780x1192 to fullscreen 2780x1264 after the game made a 2780x1192 swapchain, and the first version's rule (only a
+  window smaller than the swapchain is suboptimal) let the game keep it, which Xwayland then scaled with thin bars
+  ("presented 2780x1192 to 2780x1192 at 0,36"). Fixed in 0013: on Xwayland a change of the window's size is
+  suboptimal again (as everywhere), only a swapchain made smaller than an unchanged window is not.
+- 2026-12-03: **L12 works: Desk Job at 1576x720 fills the screen** (the maintainer; `UTDECK_X11_ANY_EXTENT=1` in its
+  `utdeck-env`, the corrected 0013 in the runtime's Turnip, the Vulkan thunk, limit 30, overlay full). The run's log:
+  "X11 swapchain 1576x720 for a 2780x1264 window (Xwayland)"; Lomiri's journal: "XWAYLAND: scaling window 0x40001a
+  presented 1576x720 to 2780x1264 at 0,0 of 2780x1264"; no GPU fault. The sampler, in the game: the GPU about 70 %
+  busy at 500-580 MHz (97-99 % at its top 903 MHz at 2780x1264), the whole run 6.2 W on average (8-10 W at
+  2780x1264), skin about 46 degC, at the same 30 fps. Left:
+  - `UTDECK_X11_ANY_EXTENT` is a line to type: either a default for Linux games on X11 (after checking that another
+    X11 Vulkan program and an OpenGL one through zink still make a window-sized swapchain and flip), or a switch
+    on the game's page;
+  - Mesa 0013 in the x86 system's x86-64 Mesa too (games without the Vulkan thunk), and in the runtime's release;
+  - a 16:9 size with bars, and back at 2780x1264 flipped again, with this game.
+- 2026-12-03: **The switch as a default, check 1: another X11 Vulkan program** (`vkcube`, before the switch becomes
+  the default). Ubuntu 24.04's arm64 `vkcube` (vulkan-tools 1.3.275, only the binary, in `utdeck-probe/input/`), run
+  natively with the runtime's loader and Turnip on `:0`: with `UTDECK_X11_ANY_EXTENT=1` it made "X11 swapchain
+  500x500 for a 500x500 window" (it takes its window's size when the surface leaves the size open), and after
+  Lomiri resized its window, a new one at the new size ("1264x2652 for a 1264x2652 window"): a resize still makes
+  a program rebuild, as 0013's corrected rule meant. **Found on the way, older than 0013 and not from the switch:**
+  `vkcube` cannot create its swapchain on X11's DRI3 path (`vkCreateSwapchainKHR` fails right after Mesa's log
+  line, `cube.c:1369`), natively and through FEX's Vulkan thunk (x86-64 `vkcube`), with the switch on or off, at
+  500x500, 1024x512 and 1000x600, with `MESA_VK_WSI_DEBUG=linear` or `buffer`, and with the runtime's Turnip from
+  before 0013 too; only Mesa's software path (`MESA_VK_WSI_DEBUG=sw`, MIT-SHM copies) works. Desk Job uses the DRI3
+  path fine. Open as **L17** (the error code and the step of image creation that fails, to find).
+- 2026-12-03: **The switch as a default, check 2: Goat Simulator (OpenGL through zink) broke** (the maintainer's
+  screenshot: a slice of the picture at the right, the rest the overlay, about 2.6 times its size). The log: "X11
+  swapchain 640x480 for a 2780x1264 window", Xwayland "presented 640x480 to 1685x1264 at 547,0": zink takes its
+  window's size from `currentExtent` alone on X11, so with the switch it kept the 640x480 of the window as first
+  made (lessons-learned). Mesa 0013 changed: the switch leaves `currentExtent` undefined only for an instance whose
+  engine is not "mesa zink" (zink's own instance), so the game's own Vulkan gets it and zink does not. Rebuilding;
+  then Goat Simulator again with the switch.
+- 2026-12-03: **Check 2 passed with the zink exception** (Mesa 0013 rebuilt, `feb7bd5d...` in the runtime's Turnip;
+  Goat Simulator with the switch still on): its picture as always (the maintainer), and the log follows the window:
+  "640x480 for a 640x480 window", then "2780x1264 for a 2780x1264 window" once it went fullscreen; Xwayland scaled
+  nothing; no GPU fault.
+- 2026-12-03: **Check 3 passed: Desk Job's three sizes in one run** (the maintainer: all three work). The log and
+  Xwayland's journal, in the order switched: 1576x720 (scaled to the whole screen), 1920x1080 ("to 2247x1264 at
+  266,0": bars at the sides), 2780x1264 (a 2780x1264 swapchain, "no longer scaling": flipped again), 1576x720
+  (scaled again); a new swapchain at each change; no GPU fault.
+- 2026-12-03: **`UTDECK_X11_ANY_EXTENT=1` is the default for Linux games on X11** (`utdeck-linux`, in the X11 branch,
+  kept where a game's `utdeck-env` sets it; listed in `utdeck-linux.log`'s environment). The hand-added lines taken
+  out of Desk Job's and Goat Simulator's `utdeck-env`; Desk Job again at 1576x720 on the default alone: "env:
+  UTDECK_X11_ANY_EXTENT=1", "X11 swapchain 1576x720 for a 2780x1264 window", scaled to the whole screen (the
+  maintainer). **L12 done** for Linux games using the Vulkan thunk. Left: Mesa 0013 in the x86 system's x86-64 Mesa
+  (Linux games without the thunk), and in the next runtime release (its Turnip rebuilt); L17 (`vkcube`), open.

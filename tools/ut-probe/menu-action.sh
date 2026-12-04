@@ -24,8 +24,9 @@
 # - level: a new hold on the performance service (io.github.alphaliu01.utdeck.Performance1) with the same
 #   clock ceilings and process, then the old hold released (the newest hold wins).
 # - quit ask: a Windows game gets Wine's taskkill without /f, which posts WM_CLOSE to every top-level window
-#   of the game's processes, as Lomiri's close does through the window (stage8-roadmap.md, check 4); a
-#   native program gets SIGTERM. quit force: wineserver -k (what game-run.sh does at a game's end), or
+#   of the game's processes, as Lomiri's close does through the window (stage8-roadmap.md, check 4); once the
+#   processes that drew its frames have ended, what it left in its prefix is ended too (below); a native
+#   program gets SIGTERM. quit force: wineserver -k (what game-run.sh does at a game's end), or
 #   SIGKILL for a native program.
 # Each change is logged in the run's log ("menu: ..."). Changes run one at a time (flock on $B.menu.lock).
 set -u
@@ -145,6 +146,32 @@ case "$KEY $VALUE" in
                 WINEDEBUG=-all wine taskkill /im "$e" >> "$B.log" 2>&1 &
             done
             log "quit asked: taskkill /im" $exes
+            # What the game leaves running once it has closed (a launcher waiting on its background programs,
+            # such as EA's app for Need for Speed: Most Wanted, 2026-12-03) would keep the run, and UTDeck's
+            # "game running", alive: once every process that drew the game's frames (one frame-time file each,
+            # Wine's patch 0031, Proton's 0027) has ended and the run has not, the rest of the prefix is ended
+            # (wineserver -k), 2 s later. A game that asks before closing keeps its drawing process, so it is
+            # never cut off; one that does not react gets Force quit, as before. Watched for at most 2 minutes,
+            # without the lock (fd 9) so that the menu's next changes are not held.
+            drawers=$(for f in "$B".frametimes.*; do [ -e "$f" ] && echo "${f##*.}"; done)
+            if [ -n "$drawers" ]; then
+                (
+                    i=0
+                    while [ $i -lt 120 ] && kill -0 "$GAME" 2> /dev/null; do
+                        alive=
+                        for d in $drawers; do [ -d "/proc/$d" ] && alive=1; done
+                        if [ -z "$alive" ]; then
+                            sleep 2
+                            kill -0 "$GAME" 2> /dev/null || exit 0
+                            wineserver -k 2> /dev/null
+                            log "quit: the game's drawing processes ended ($(echo $drawers)), the rest of its prefix ended too (wineserver -k)"
+                            exit 0
+                        fi
+                        sleep 1
+                        i=$((i + 1))
+                    done
+                ) 9>&- > /dev/null 2>&1 &
+            fi
         fi
     fi ;;
 "quit force")

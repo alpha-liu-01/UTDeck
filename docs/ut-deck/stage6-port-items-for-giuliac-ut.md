@@ -30,8 +30,9 @@ and cpu 7 at idle (`min_cpus` 0), the GPU's governor `msm-adreno-tz` with its ow
 | **P12** Mir's warning on every game frame | **done** (2026-12-02, `tools/mir1/`; Lomiri logged 0 lines in 20 s of Celeste, 1200 before); installed on the Ace 5 by the maintainer the same day (the packaged path holds `5a26e728…`, no bind mount, after a boot at 10:50) | every game: Lomiri logs one line per frame (3600 a minute at 60 fps); see P12 |
 | **P13** Lomiri aborts when a minimized X11 window is activated | **fixed in the port** (2026-12-02, `tools/qtmir/` `qtmir-0003`, qtmir's server library `46b1afe7...`; live-tested, in image `67923212...`, installed on the Ace 5 the same day (boot clean); see P13, "Done in the port") | X11 games that minimize themselves on focus loss (SDL), Desk Job first |
 | **P14** Lomiri undoes an X11 game's fullscreen right after it starts | **fixed in the port** (2026-12-02: `mir1-0004`, the real cause, in Mir; `qtmir-0005`, the race UTDeck read in Lomiri; live with Desk Job: 6 of 6 starts fullscreen, 3 played into the level with no GPU fault; in image `5006d032...`, installed on the Ace 5 on 2026-12-03 (boot clean); see P14, "Done in the port") | X11 games that ask for fullscreen right after mapping (Desk Job), or before it (SDL2) |
-| **P15** lower resolutions for X11 games | **asked** (2026-12-03, see P15 below): Xwayland emulates a smaller mode by itself (no `wp_viewporter` in Mir), screen-shaped modes, fit with bars, touch scaled | X11 games held by the GPU at the full size (UTDeck stage 7.5, L12: Desk Job at 2780x1264) |
+| **P15** lower resolutions for X11 games | asked (2026-12-03, see P15 below): Xwayland emulates a smaller mode by itself (no `wp_viewporter` in Mir), screen-shaped modes, fit with bars, touch scaled; **done in the port the same day** (`xwayland-0005`, and `mir1-0005`: Mir's X11 window manager keeps a fullscreen window at its game's mode's size; live-tested with a test client; giuliac-ut `16a020d`, on the Ace 5 since a boot at 17:49; read and checked in UTDeck, see P15, "Checked in UTDeck"); with a game in UTDeck: stage 7.5, L12 | X11 games held by the GPU at the full size (UTDeck stage 7.5, L12: Desk Job at 2780x1264) |
 | **P16** touch controls for X11 games | **asked** (2026-12-03, see P16 below): Xwayland sends fingers on UTDeck's touch controls to UTDeck's input helper instead of the X client, as UTDeck's Wine does for Windows games | UTDeck stage 8.3's on-screen gamepad for Linux games (Desk Job); stage 7.5, L16 |
+| **P17** scale a picture smaller than its fullscreen window | asked (2026-12-03, see P17 below): Xwayland scales a fullscreen window's presented picture when it is smaller than the window, with P15's scaling; **done in the port the same day** (`xwayland-0006`; live-tested with a test client presenting DRI3 frames, in the overlay for the next image; see P17, "Done in the port"); **Desk Job does not reach it yet:** its swapchain is the window's size, because UTDeck's Mesa allows no other on X11; asked from UTDeck: a Mesa change (see P17, "Found with Desk Job"); **works with Desk Job** once UTDeck's Mesa 0013 allows the smaller swapchain (2026-12-03: 1576x720 filling the screen, 6.2 W against 8-10 W at 2780x1264; see P17, "Checked in UTDeck") | X11 games that make only their picture smaller and expect the compositor to scale it, as on the Steam Deck (UTDeck stage 7.5, L12: Desk Job, which P15 does not reach) |
 
 UTDeck's 6.7 (the display choices in the app) needs nothing more from the port (`DisplayTiming1` runs)
 and can be done meanwhile.
@@ -1223,6 +1224,72 @@ Not asked: `wp_viewporter` in Mir (route B in UTDeck's notes). It would scale in
 Xwayland and suit Wayland clients too, but needs Mir, qtmir's drawing and Lomiri's direct path changed
 together, and the mode list would still need step 1.
 
+### Done in the port (2026-12-03)
+
+giuliac-ut's `docs/stage3-display-performance.md`, items 19 and 20, "P15, lower resolutions for X11
+games":
+- **One part more than asked: Mir.** The game's window has to take the mode's size, and Mir gave a
+  fullscreen window the output's size (`mir1-0003`'s rule even restored a window made fullscreen for
+  covering the screen once it asked for less). Desktop window managers read
+  `_XWAYLAND_RANDR_EMU_MONITOR_RECTS`, which Xwayland puts on a game's top-level windows while it uses
+  an emulated mode. **`mir1-0005`** does the same: a fullscreen X11 window's X size is its game's mode,
+  while Lomiri's surface keeps the output's size; a window asking for the whole mode counts as covering
+  the screen; back at the output's mode, the window gets the output's size again. qtmir and Lomiri are
+  unchanged.
+- **`xwayland-0005`**, steps 1 to 6 as asked:
+  1. The list: 2780x1264, then 1184x540, 1576x720, 1896x864, 1976x900, then the fake modes that fit
+     (36 in all); upright, the same sizes turned.
+  2. A window in its game's mode is scaled into buffers of the output's size (RENDER's Composite with
+     glamor, bilinear, edges padded: one GPU pass per frame). Lomiri sees an output-sized surface.
+  3. Fit and centred with black bars; within 1 % of the screen's shape it fills (the four shaped modes
+     do).
+  4. Present does not flip a scaled window: the frame is copied into the window, then scaled. At the
+     output's mode, flips as before.
+  5. Pointer and touch mapped to the window; a touch on a bar goes to the nearest edge.
+  6. The whole buffer damaged.
+
+  A scaled window also follows a turn of the phone. A window made after the mode change gets the
+  property at once (Mir does not reparent windows, so upstream's way of setting it did not reach it).
+- **Live on the Ace 5** (both files bind-mounted over image `70992933...`'s, a Lomiri restart, held
+  sideways). `tools/phone-debug/x11-mode-test.py` does what SDL2 does (RandR `SetCrtcConfig`, the window
+  sized to the mode, fullscreen asked):
+  - 1576x720: the window stayed 1576x720 at 0,0 and fullscreen, scaled to the whole 2780x1264, "filled,
+    sharp" (the maintainer); taps on the corners and edges landed at the window's corners and edges
+    (45,41; 1548,50; 1549,691; 22,381; 1552,299).
+  - 1920x1080: scaled to 2247x1264 at 266,0, bars left and right; corner taps right, a tap on a bar at
+    the window's edge (0,618).
+  - Turned upright and back during 1576x720: 1264x577 with bars above and below, then the full screen.
+  - Back at 2780x1264 each time; no GPU fault.
+- **For UTDeck, with Desk Job:**
+  - First, whether its resolution setting sets a RandR mode at all: its borderless "fullscreen"
+    (`coop_fullscreen`) may only render smaller into a screen-sized window, which this does not touch.
+    Xwayland logs "XWAYLAND: scaling window ..." in Lomiri's journal when it scales.
+  - While scaled, each frame costs two GPU passes: Present's copy of the game's frame (1.1 million
+    pixels at 1576x720) and the scale (3.5 million). The measurement against 2780x1264, which is
+    flipped with no pass, says whether the trade pays.
+  - A Vulkan or GL client while scaled was not tested in the port (Xwayland's ordinary copy path).
+
+#### Checked in UTDeck: P15 (2026-12-03)
+
+Read in giuliac-ut `16a020d` (`xwayland-0005`, `mir1-0005`) and on the Ace 5 (read only): the phone runs the
+commit's Xwayland (`e8593637...`) and Mir (`libmir1server.so.53` `f83c989f...`), from a boot at 17:49, with no
+bind mount; no window has been scaled in this boot yet (no "XWAYLAND: scaling window" in the journal).
+- **Every step asked is there.** 1: `output_get_shaped_mode()` (the four heights, the width rounded down to a
+  multiple of 8, smaller than the output and not already a fake mode, turned when upright), ahead of the fake
+  list. 2: `xwl_window_enable_scaling()` and `xwl_window_buffers_get_scaled_pixmap()`: output-sized gralloc
+  buffers (the hybris backend's, opaque for depth 24), filled black once, the window's pixmap composited in
+  with a bilinear filter and padded edges, reused only after the compositor releases them. 3: fit and
+  centre, a mode within 1 % of the output's shape fills it. 4: `xwl_present_check_flip()` refuses a scaled
+  window. 5: pointer and touch through `xwl_window_surface_to_window()`; a touch on a bar goes to the nearest
+  edge. 6: the whole buffer damaged at each attach, the opaque region the buffer's size.
+- **`mir1-0005` is needed and right:** without it Mir would size the fullscreen window to the output, and the
+  game's picture would no longer be its mode.
+- **For UTDeck's touch controls (P16, added there):** a scaled window's lookup must be in the window's
+  coordinates, since MangoHud draws the controls into the game's picture.
+- **What it needs from a game:** a RandR mode change (SDL2's exclusive fullscreen does it). Desk Job runs in
+  borderless fullscreen (`video.txt`: `setting.fullscreen` 0, `setting.coop_fullscreen` 1), which keeps the
+  desktop's size, so it must be switched to exclusive fullscreen at a smaller mode (stage 7.5, L12).
+
 ## P16. Touch controls for X11 games (asked 2026-12-03)
 
 UTDeck's stage 8.3 puts an on-screen gamepad over a game: a finger on one of its controls works UTDeck's virtual
@@ -1266,6 +1333,169 @@ controls drawn, each control works the virtual pad, a finger elsewhere is the mo
 works by touch, and the controls step aside for a real controller (and, there, whether the game follows the real
 pad when the virtual one goes: SDL numbers its controllers its own way). No hardware is touched: only where
 touches go.
+
+**Added after P15 (2026-12-03):** a window that Xwayland scales (P15's `xwl_window->scaled`) has a surface of the
+output's size but a picture of its game's mode, possibly with bars. UTDeck's MangoHud draws the controls into the
+game's own picture, so the lookup must be in the window's coordinates, not the surface's: the point taken through
+`xwl_window_surface_to_window()` (as P15 does for touch and pointer), `W H` the window's size, and a finger on a bar
+is on no control (the clamping to the nearest edge is for the client, not for the lookup). The `d` message then
+carries window coordinates and the window's size, as for an unscaled window.
+
+## P17. Scale a picture smaller than its fullscreen window (asked 2026-12-03)
+
+A follow-up to P15, found when UTDeck tried it with Aperture Desk Job (stage 7.5, L12). P15 works as asked, but this
+game does not reach it: its resolution list offers P15's four screen-shaped sizes, and at 1576x720 it holds 30 fps
+at 5.9-6.2 W (8-10 W at 2780x1264), but its picture shows 1:1 in the top-left corner with black around it, in every
+display mode of the game (exclusive fullscreen, borderless, windowed), and a 16:9 size the same.
+
+**Why, read on the Ace 5** (UTDeck's `tools/ut-probe/x11/xemu.py`, read only, the game running at 1576x720): its
+window is `2780x1264+0+0`, `_NET_WM_STATE_FULLSCREEN`, with no `_XWAYLAND_RANDR_EMU_MONITOR_RECTS`, and Xwayland
+never logged "XWAYLAND: scaling window". **Desk Job sets no RandR mode.** It keeps a screen-sized window and only
+makes its Vulkan picture (the swapchain) smaller. That picture cannot be flipped (its size is not the window's), so
+Present copies it into the window at 0,0 (`xwl_present_execute`, then `present_execute_copy`), 1:1. A game made for
+the Steam Deck can do this: there its compositor (gamescope) scales a picture smaller than its window to the
+screen. OpenGL through zink, or Mesa's own X11 path, would present the same way.
+
+**Asked: Xwayland scales such a picture as P15 scales a window in an emulated mode.**
+1. **Noticing it.** In `xwl_present_execute`'s copy branch (a Present that is not a flip), Xwayland notes on the
+   window the presented pixmap's size and offset. A window is **content-scaled** when it is a client's top-level
+   window covering its output (fullscreen, or at 0,0 with the output's size), and its last two Presents were
+   pixmaps smaller than the window in width or height, copied at offset 0,0. Any other Present ends it: a pixmap of
+   the window's size (which flips again, as before), another offset, or the window no longer covering the output.
+   A Present of a partial update (an update region smaller than the pixmap) neither starts nor ends it.
+2. **Scaling.** P15's path (`xwl_window_buffers_get_scaled_pixmap()`: output-sized buffers, filled black once, a
+   Composite with a bilinear filter and padded edges, reused after the compositor releases them, the whole buffer
+   damaged, opaque for depth 24), with the **source rectangle the presented size** at 0,0 of the window's pixmap
+   instead of the whole window. Fitted and centred with black bars, a picture within 1 % of the output's shape
+   filling it, as P15 does. The rest of the window's pixmap (old, never shown) is not drawn. Logged as P15 does,
+   with the presented size ("XWAYLAND: scaling window 0x... presented 1576x720 to 2780x1264 ...").
+3. **Input unchanged.** The window really is the output's size, so pointer and touch positions stay in its
+   coordinates, as now; a game that draws a smaller picture into a screen-sized window maps them itself (SDL's
+   logical size, or the game's own code, as under gamescope). Unlike P15, no `xwl_window_surface_to_window()`
+   mapping.
+4. **Leaving it** (a full-size Present, a mode change, the window no longer covering the output): new buffers at the
+   window's size and the whole window damaged, as P15's `xwl_window_scaling_changed()`; then flips as before.
+5. **P15 keeps priority**: a window in an emulated mode is scaled by P15's rule; the content rule applies to the
+   others.
+
+The cost is P15's: Present's copy of the game's picture (1.1 million pixels at 1576x720) and the scale into the
+output (3.5 million), against a flip at 2780x1264. UTDeck measured the game at 1576x720 already: a third less power
+at the same 30 fps before any scaling; the scaling's share is to measure.
+
+**For UTDeck:** nothing to set. UTDeck checks with Desk Job (its `video.txt` back as it was before, borderless
+fullscreen):
+- at 1576x720: the journal's "scaling window ... presented 1576x720", the picture fills the screen in shape; the frame
+  rate, GPU load and clock and the power against 2780x1264, at the same spot for 30 s, with the overlay (UTDeck's
+  MangoHud draws into the game's picture, so it is scaled with it);
+- a 16:9 size with bars; back at 2780x1264: flipped again (no copy), as before;
+- no GPU faults in the kernel log, in the game's context or Lomiri's.
+For P16 (the touch controls): MangoHud draws the controls into the game's picture, so for a content-scaled window
+the lookup takes the point into the picture's rectangle (the scaled rectangle, then the presented size), and a
+finger on a bar is on no control.
+
+### Done in the port (2026-12-03)
+
+giuliac-ut's `docs/stage3-display-performance.md`, items 19 and 20, "P17, a picture smaller than its
+fullscreen window":
+- **`xwayland-0006`**, Xwayland only, steps 1 to 5 as asked:
+  1. Noticed at each copied Present (`xwl_present_execute`, before `present_execute_copy`): a client's
+     top-level window covering its output whose last two copied Presents were pixmaps smaller than it,
+     at 0,0, is content-scaled. Once scaling, another smaller size is taken at once; a Present of the
+     window's size, another offset, or the window no longer covering its output (also checked when the
+     window or the output changes) ends it; a partial update neither starts nor ends it.
+  2. P15's path with the presented size as the source rectangle; fit, bars and the 1 % rule as P15
+     (the fitting code is now shared). Logged as "XWAYLAND: scaling window 0x... presented WxH to WxH at
+     X,Y of WxH", and "no longer scaling window 0x..." at the end.
+  3. Input unchanged: no mapping for a content-scaled window.
+  4. Leaving it: new buffers and the whole window damaged; `check_flip()` still refuses every scaled
+     window, so the first full-size Present is copied (and ends it), the next one flips.
+  5. P15 first: a window in an emulated mode is never content-scaled.
+- **Live on the Ace 5** (Xwayland `91156847...` bind-mounted over image `c64c9b22...`'s, one Lomiri
+  restart, held sideways). `tools/phone-debug/x11-present-scale-test.py` does what Desk Job's swapchain
+  does: a fullscreen screen-sized window, frames from `/dev/dma_heap/system` given with DRI3
+  `PixmapFromBuffers`, presented at 30 a second, 2 s at the window's size, then the asked size, then 3 s
+  at the window's size:
+  - 1576x720 for 30 s: 60 flips, then 895 copies scaled "to 2780x1264 at 0,0", then 1 copy and 89
+    flips; filled the screen (the maintainer).
+  - 1920x1080 for 20 s: "to 2247x1264 at 266,0", bars left and right (the maintainer), flips before and
+    after; taps on the picture's corners at 302,39 and 2537,36 (top), 339,1197 and 2461,1228 (bottom),
+    on the bars at 159,659 and 2607,654: the screen-sized window's coordinates, not mapped.
+  - P15's RandR path checked again on the same build: "from 1576x720", taps mapped to the mode's window.
+  - No GPU fault.
+- **For UTDeck, with Desk Job** (its `video.txt` back to borderless fullscreen): the journal line
+  "presented 1576x720", the picture filling the screen, the numbers against 2780x1264; a 16:9 size with
+  bars; back at 2780x1264 flipped again. The test client presents from Python, so Desk Job is the first
+  Vulkan client on this path.
+- **For P16:** as asked here, the lookup for a content-scaled window takes the point into the picture's
+  rectangle: `scaled_x`, `scaled_y`, `scaled_dst_width`, `scaled_dst_height` on the surface, then
+  `scaled_src_width`, `scaled_src_height` (the presented size), with `scaled_content` set.
+
+### Found with Desk Job: its swapchain is the window's size (2026-12-03)
+
+Read on the Ace 5 the same evening (read only, the game running at 1576x720 on the port's test Xwayland,
+borderless fullscreen: `game/steampal/cfg/video.txt` has `setting.defaultres` 1576, `defaultresheight` 720,
+`coop_fullscreen` 1, `fullscreen` 0). The picture was still 1:1 in the top left corner, and Xwayland logged no
+scaling line. A watcher selecting Present's completion and idle reports on the game's window (the idle report
+names each presented pixmap; `GetGeometry` gives its size) showed:
+- **six swapchain images of 2780x1264**, the window's size, not 1576x720;
+- every frame flipped (90 of 90 in 3 s), so Lomiri gets the game's own image with its picture in the corner.
+
+So the game draws its 1576x720 picture into the top left of window-sized images, and P17's rule (pixmaps
+smaller than the window) never sees one. The swapchain's size comes from **UTDeck's Mesa 26.3**
+(`src/vulkan/wsi/wsi_common_x11.c`; with `UTDECK_FEX_THUNKS=vk` the game's Vulkan calls reach UTDeck's ARM64
+Mesa):
+- `x11_surface_get_capabilities()` reports `currentExtent`, `minImageExtent` and `maxImageExtent` all equal to
+  the window's size (from `GetGeometry`), so the only swapchain a game may make is the window's size;
+- Mesa makes its images at the size asked (`x11_surface_create_swapchain()`: `chain->extent =
+  pCreateInfo->imageExtent`), so the 2780x1264 is what the game asked for: it apparently clamps its size to
+  that range and then keeps drawing at its own resolution (P14's write faults were the same habit: 2780x1264
+  drawn into 1192-row images).
+- Mesa's Wayland surface (`wsi_common_wayland.c`) instead reports `currentExtent` undefined (`UINT32_MAX`) and
+  `minImageExtent` 1x1: the program picks the size. Gamescope on the Steam Deck likewise lets a game's swapchain
+  be smaller than its window and scales it, which is what this game (its "steampal" settings) expects.
+- The game's SDL (2.x, `game/bin/linuxsteamrt64/libSDL2-2.0.so.0`) has no Xwayland case and sets no RandR mode
+  in borderless fullscreen, so P15 does not apply either.
+
+**Asked from UTDeck: a Mesa patch for X11 on Xwayland** (`tools/mesa-build/patches-26.3/`, the next number,
+`wsi_conn->is_xwayland` only; a real X server keeps upstream's rules):
+1. **The caps.** In `x11_surface_get_capabilities()`: `minImageExtent` 1x1 and `maxImageExtent` the window's
+   size; `currentExtent` the window's size, as now. A game that takes `currentExtent` still gets the window's
+   size (and its flips); one that clamps its own size, as Desk Job seems to, can now make a smaller swapchain.
+   Not larger than the window: Xwayland would clip it, and P17 scales only smaller pictures.
+2. **No "suboptimal" for a smaller swapchain.** Mesa reports `VK_SUBOPTIMAL_KHR` whenever the swapchain's
+   size differs from the window's: at creation (`x11_surface_create_swapchain()`: `chain->status =
+   VK_SUBOPTIMAL_KHR` when `chain->extent` is not `cur_width` x `cur_height`, so on every present) and at each
+   `XCB_PRESENT_CONFIGURE_NOTIFY` (`x11_handle_dri3_present_event()`). A game that rebuilds its swapchain on
+   `VK_SUBOPTIMAL_KHR` would rebuild it at every frame. On Xwayland, a swapchain no larger than the window in
+   either direction should not count as suboptimal in those two places (a window that shrinks below it still
+   does). Mesa's own switch, `vk_x11_ignore_suboptimal` (driconf, also readable from the environment), turns
+   off every such report, resizes included, so it can serve for a first try, but not as the fix.
+   The software path's check (`x11_present_to_x11_sw()`, `VK_ERROR_OUT_OF_DATE_KHR` on any size difference) is
+   not used on this phone (DRI3), so it can stay.
+3. **If Desk Job still makes 2780x1264 images** with 1 and 2 (it takes `currentExtent` when it is defined):
+   `currentExtent` undefined (`UINT32_MAX`, `UINT32_MAX`) on Xwayland as well, as Mesa's Wayland surface does.
+   The game then picks the size itself. Other games then take their own size too (usually the window's,
+   from SDL), so check one other X11 Vulkan program (`vkcube`) still makes a window-sized swapchain and flips.
+   A layer or log line printing `vkCreateSwapchainKHR`'s `imageExtent` would tell which case it is before
+   trying.
+
+**Then, with Desk Job** (its `video.txt` as now): the swapchain images 1576x720 (the watcher, or the log
+line), Lomiri's journal "XWAYLAND: scaling window 0x... presented 1576x720 to 2780x1264 at 0,0 of
+2780x1264", the picture filling the screen, and the checks under "Done in the port" above (16:9 with bars;
+2780x1264 flipped again; no GPU fault). The port's Xwayland needs nothing more for this: the test client
+presenting 1576x720 DRI3 frames into a 2780x1264 fullscreen window is exactly that case. The port's test
+Xwayland stays bind-mounted until the phone's next reboot; after it, the next image will have it.
+
+#### Checked in UTDeck: P17 with Desk Job (2026-12-03)
+
+UTDeck's side done as asked: Mesa patch 0013 (`tools/mesa-build/patches-26.3/`, Xwayland only: minImageExtent 1x1;
+no `VK_SUBOPTIMAL_KHR` for a swapchain made smaller than an unchanged window, while a change of the window's size
+still counts; `UTDECK_X11_ANY_EXTENT=1` for currentExtent undefined; one log line per swapchain). Desk Job takes
+currentExtent (the first try made "X11 swapchain 2780x1264 for a 2780x1264 window"), so it needs the switch, case 3.
+With it: "X11 swapchain 1576x720 for a 2780x1264 window", Xwayland's "scaling window 0x40001a presented 1576x720 to
+2780x1264 at 0,0 of 2780x1264", the picture filling the screen (the maintainer), no GPU fault, the GPU about 70 %
+at 500-580 MHz and 6.2 W against 97-99 % at 903 MHz and 8-10 W at 2780x1264, both at 30 fps. **P17 works with a
+Vulkan game.** Still to try in UTDeck: a 16:9 size with bars and the way back to 2780x1264 with this game.
 
 ## A correction to the port's notes
 

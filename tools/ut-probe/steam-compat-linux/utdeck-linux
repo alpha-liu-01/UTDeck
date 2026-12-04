@@ -241,6 +241,12 @@ if [ "$WINDOW" = x11 ] && [ -n "$XD" ]; then
     export DISPLAY=$XD SDL_VIDEODRIVER=x11
     unset SDL_DYNAMIC_API
     log "  window: X11 on $XD (DRI3)"
+    # Stage 7.5, L12: the game picks its swapchain's size (UTDeck's Mesa 0013 leaves the X11 surface's
+    # currentExtent undefined, as on Wayland; not for zink, whose OpenGL keeps the window's size). A game made
+    # for the Steam Deck draws at its resolution setting into a screen-sized window, and the port's Xwayland
+    # (P17) scales that smaller picture to the screen: Desk Job at 1576x720, 6.2 W instead of 8-10 W. A game
+    # that takes its window's size gets it as before. UTDECK_X11_ANY_EXTENT=0 in a game's utdeck-env turns it off.
+    export UTDECK_X11_ANY_EXTENT=${UTDECK_X11_ANY_EXTENT:-1}
 else
     export SDL_VIDEODRIVER=wayland
     export SDL_DYNAMIC_API=/usr/lib/x86_64-linux-gnu/libSDL2-2.0.so.0
@@ -329,7 +335,7 @@ if [ "$THUNKS" != off ]; then
     log "  FEX thunks: $THUNKS (FEX_APP_CONFIG $cfg: $(cat "$cfg")), the runtime's ARM64 Mesa $G"
 fi
 
-env | grep -E '^(STEAM_COMPAT_[A-Z_]+|SteamAppId|SteamGameId|STEAM_RUNTIME[A-Z_]*|PRESSURE_VESSEL_[A-Z_]+|FEX_[A-Z_]+|LD_LIBRARY_PATH|LD_PRELOAD|VK_[A-Z_]+|__EGL_VENDOR_LIBRARY_FILENAMES|MESA_[A-Z_]+|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|SDL_VIDEODRIVER|SDL_DYNAMIC_API|SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS|MANGOHUD|MANGOHUD_CONFIGFILE|vblank_mode|DESKTOP_FILE_HINT|UTDECK_IN_SCOPE|PWD)=' \
+env | grep -E '^(STEAM_COMPAT_[A-Z_]+|SteamAppId|SteamGameId|STEAM_RUNTIME[A-Z_]*|PRESSURE_VESSEL_[A-Z_]+|FEX_[A-Z_]+|LD_LIBRARY_PATH|LD_PRELOAD|VK_[A-Z_]+|__EGL_VENDOR_LIBRARY_FILENAMES|MESA_[A-Z_]+|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|SDL_VIDEODRIVER|SDL_DYNAMIC_API|SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS|UTDECK_X11_ANY_EXTENT|MANGOHUD|MANGOHUD_CONFIGFILE|vblank_mode|DESKTOP_FILE_HINT|UTDECK_IN_SCOPE|PWD)=' \
     | sed 's/^/  env: /' | sort >> "$LOG"
 # The thunks' script goes last, after scout's entry point (which sets scout's library path), right
 # before the game's command.

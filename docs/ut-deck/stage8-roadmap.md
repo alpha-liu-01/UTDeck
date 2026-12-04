@@ -646,3 +646,25 @@ in edit mode.
   `utdeck-touch.conf` holds what was last set (the defaults, after a Reset). Not shown in this run's logs: the
   edits kept across a restart (one game run; the restart's log line would read "with this game's edits").
   **8.4 done**, that check left for the next game played by touch.
+- 2026-12-03: **stage 8 paused** at the maintainer's request after 8.4 (8.5 is a new feature); stage 7.5 resumes with
+  L12, now that the port has done P15. Found while reading P15, for later: **the touch controls' hit test and
+  their drawing can disagree when the game's picture does not cover the whole surface.** MangoHud draws the
+  controls into the game's own picture (its swapchain), while Wine (patch 0035) looks a finger up against the
+  whole surface (`content_width` x `content_height`). The two agree when the picture fills the surface (Celeste,
+  BeamNG, any game at the screen's own size), but not for a Windows game in a smaller mode that Wine's fill shows
+  with bars (`UTDECK_FILL`, "Fit"): a control would be drawn inside the picture and looked up on the whole
+  screen. Fix when it is met: Wine maps the point into the client area's rectangle (`fill_dst`, as
+  `pointer_handle_motion_internal` already does) and uses the client area's size.
+- 2026-12-03: **the menu's Quit with Need for Speed: Most Wanted (Proton's base, release test of
+  `proton11.0-20261203.2`): the game closed, the run did not.** The quit sent `taskkill` to the game's programs: EA's
+  launcher and app got the close (the game, `NFS13.exe`, went down with them, so taskkill no longer found it), but
+  `steam.exe` (the run's first process) kept waiting on EA's background programs (`EABackgroundService.exe`,
+  `OriginLegacyCompatibility.exe`), which never quit, so UTDeck kept the game as running ("stuck forever", the
+  maintainer); Force quit was offered after 10 s, but as a second step after the game was already gone. Ended by
+  hand (`wineserver -k`). Fixed in `menu-action.sh`: after the polite close, the processes that drew the game's
+  frames (one frame-time file each) are watched; once all have ended and the run has not, the rest of the prefix is
+  ended 2 s later and logged. A game that asks before closing keeps its drawing process, so it is never cut off.
+  Tried on the PC with stand-ins; pushed.
+- 2026-12-03: **the Quit fix works** (Need for Speed: Most Wanted again, Proton's base): at 21:02:49 the quit sent the
+  close to EA's launcher and app; then "quit: the game's drawing processes ended (60312), the rest of its prefix ended
+  too (wineserver -k)", and the run ended ("exit 0"), UTDeck back at its library (the maintainer: "quit cleanly").

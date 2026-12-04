@@ -323,6 +323,39 @@ phablet) exists before it starts an X11 game.
 
 Next: Aperture Desk Job (step 2 of the order below).
 
+## A swapchain smaller than its window (Mesa patch 0013, 2026-12-03)
+
+Found with Aperture Desk Job (stage 7.5, L12). A game made for a compositor that scales (the Steam Deck's gamescope)
+keeps a screen-sized window and makes its Vulkan swapchain at its own, smaller resolution, for the compositor to
+scale. The port's Xwayland now does that scaling for a fullscreen window (giuliac-ut's P17). But Mesa's X11 surfaces
+allowed only the window's size (`x11_surface_get_capabilities()`: `currentExtent`, `minImageExtent` and
+`maxImageExtent` all the window's), so Desk Job set to 1576x720 made 2780x1264 images and drew its picture into
+their top-left corner.
+
+`tools/mesa-build/patches-26.3/0013` (`src/vulkan/wsi/wsi_common_x11.c`), on Xwayland only (`wsi_conn->is_xwayland`;
+a real X server keeps upstream's rules):
+- **The range:** `minImageExtent` 1x1; `maxImageExtent` and `currentExtent` stay the window's size. A program that
+  takes `currentExtent` still gets window-sized images and their flips. Not larger than the window: Xwayland would
+  clip it, and P17 scales only smaller pictures.
+- **`UTDECK_X11_ANY_EXTENT=1`:** `currentExtent` undefined (`UINT32_MAX`), as Mesa's Wayland surface reports it, so
+  that the program picks the size itself. Desk Job needs it: it takes `currentExtent` when it is defined. **Not for
+  zink** (OpenGL on Vulkan; its instance's engine name is "mesa zink"): on X11, zink learns the window's size only
+  from `currentExtent` (`zink_kopper.c` takes its own last size when it is undefined), so with the switch Goat
+  Simulator kept a 640x480 swapchain after its window went fullscreen, and showed a corner of its picture, scaled,
+  under a giant overlay (lessons-learned). An earlier note here said zink would take the window's size; that was a
+  misreading.
+- **`VK_SUBOPTIMAL_KHR`:** not for a swapchain made smaller than an unchanged window, neither at creation (upstream
+  set it whenever the extent differed from the window's, so every present returned it) nor on Present's configure
+  notify; but a change of the window's size, or a window smaller than the swapchain, still counts. A game that
+  rebuilds its swapchain on `VK_SUBOPTIMAL_KHR` would otherwise rebuild it at every frame. The first version counted
+  only a window smaller than the swapchain, and Desk Job, whose window grew from 2780x1192 to fullscreen
+  2780x1264 after it made its swapchain, kept the small one (lessons-learned).
+- **A log line:** each swapchain made on Xwayland once on stderr, "MESA: info: UTDeck: X11 swapchain WxH for a WxH
+  window (Xwayland)", which lands in the game's run log.
+
+With it and the switch, Desk Job at 1576x720 made a 1576x720 swapchain, Xwayland scaled it to the whole 2780x1264
+screen, and the phone drew 6.2 W instead of 8-10 W at the same 30 fps (stage 7.5, L12).
+
 ## Sources
 
 - giuliac-ut `c761e81`: `tools/xwayland/` (the two patches), `docs/stage3-display-performance.md`
