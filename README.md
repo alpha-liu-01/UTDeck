@@ -50,7 +50,8 @@ the app switcher.
 - **Touch controls** for Windows games: on-screen sticks and buttons you can move and resize. They step aside
   when a real controller connects and come back when it leaves.
 - **Per-game settings**: Wine base (Wine 11 or Proton 11's Wine), resolution (lower resolutions are scaled to
-  the full screen), launch options, frame limit, overlay, performance level.
+  the full screen), launch options, frame limit, overlay, performance level, and CPU and GPU clock limits for
+  games that run badly on every preset ([how to write them](docs/custom-performance.md)).
 - **Performance overlay and frame limiter** (MangoHud), and performance levels that keep the phone within its
   temperature limits.
 - **Game icons in the app drawer**: start a game straight from Lomiri.

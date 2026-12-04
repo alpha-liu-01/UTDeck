@@ -2255,3 +2255,16 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   shell, whose command line contained that same text. Lesson: on a slow link, publish one release at a time with a
   retry, check that the release exists before relying on it, and never wait with a `pgrep -f` pattern that the
   waiting command itself contains (wait on the process id, or use the bracket trick, `[g]h release create`).
+  Why the uploads were slow (measured 2026-12-04): not GitHub. GitHub's status was green and downloads from its
+  releases ran at about 9.6 MB/s, but uploads were slow to any server (about 130 KiB/s to Cloudflare's speed test
+  too). The upload's TCP connection had resent about 10% of its packets and its send window had shrunk to 3-5
+  packets, and `mtr` (a traceroute that measures loss at each hop) showed losses starting at the internet
+  provider's first hop. So the home connection's upload path was losing packets. To check this again, compare
+  an upload and a download speed test, and read `ss -ti` for the upload's `bytes_retrans` and `cwnd`.
+  Restarting the modem did not help, so the upload moved to a phone hotspot (about 2.2 MB/s, 17 times faster).
+  Two more traps then: the running upload kept its connection on the old Ethernet address and sent nothing,
+  and stopping `gh` by hand left an empty **draft** release behind (`gh release create` makes a draft, uploads
+  into it, then publishes it; a killed `gh` cannot clean up). The retry script took that draft for a finished
+  release and stopped. Lesson: after changing networks, restart a long upload; to check that a release is done,
+  ask for its asset's digest (`/releases/tags/TAG` does not return drafts) rather than whether the release
+  exists, and delete stray drafts before retrying.
