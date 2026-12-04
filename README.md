@@ -12,7 +12,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-alpha-E95420" alt="Status: alpha">
-  <img src="https://img.shields.io/badge/Ubuntu%20Touch-24.04-E95420" alt="Ubuntu Touch 24.04">
+  <img src="https://img.shields.io/badge/Ubuntu%20Touch-24.04--2.x-E95420" alt="Ubuntu Touch 24.04-2.x">
   <img src="https://img.shields.io/badge/GPU-Adreno%20(Turnip)-informational" alt="GPU: Adreno, through Turnip">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
 </p>
@@ -71,7 +71,7 @@ The notes for each are in [docs/ut-deck/](docs/ut-deck/).
 
 ## Phones
 
-UTDeck needs **Ubuntu Touch 24.04** and an **Adreno GPU that Turnip supports**. It never names a phone in its
+UTDeck needs **Ubuntu Touch 24.04-2.x** and an **Adreno GPU that Turnip supports**. It never names a phone in its
 code: what a phone needs beyond that (a CPU boost while a game runs, X11 drawn on the GPU, the vendor's thermal
 values) comes from the phone's Ubuntu Touch port, through interfaces UTDeck defines.
 
@@ -87,7 +87,8 @@ What UTDeck asks of a port is listed in
 ## Install
 
 1. Download the app (`utdeck.alphaliu01_*_arm64.click`) from [Releases](https://github.com/alpha-liu-01/UTDeck/releases).
-2. Install it from a PC over adb, with this repository's script:
+2. Install it on the phone with the **OpenStore** app or **UT Tweak Tool** (both install a downloaded click), or
+   from a PC over adb with this repository's script:
    ```sh
    tools/app-build/install-click.sh utdeck.alphaliu01_VERSION_arm64.click
    ```
