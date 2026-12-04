@@ -30,7 +30,7 @@ Started 2026-11-21 (after 3.6; 3.4's items 8-11 stay open).
   So a Linux build can use the GPU only if it can draw on Wayland: mostly a question of the SDL
   version it bundles (SDL2 has a Wayland driver from 2.0.2, usable from about 2.0.22).
 - ARMDeck (the mainline OnePlus 8) met the same: x86 Linux games closed at once without the
-  `fex-mesa` system (`docs/compat-perf-audit.md`, C2).
+  `fex-mesa` system ([`docs/compat-perf-audit.md`](https://github.com/GabrielCRadu/ARMDeck/blob/main/docs/compat-perf-audit.md), C2).
 
 ## Plan
 

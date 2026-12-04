@@ -58,7 +58,7 @@ TOKEN = None
 
 
 def get_json(url):
-    headers = {"User-Agent": "armdeck-check-sources", "Accept": "application/json"}
+    headers = {"User-Agent": "utdeck-check-sources", "Accept": "application/json"}
     if TOKEN and url.startswith("https://api.github.com/"):
         headers["Authorization"] = f"Bearer {TOKEN}"
     with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:

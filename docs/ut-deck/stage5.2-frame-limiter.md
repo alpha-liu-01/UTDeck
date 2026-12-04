@@ -252,7 +252,7 @@ Measured on the Ace 5 after the search (vkcube on Turnip, MangoHud hidden with p
 fps on 60 Hz, 40 on 120 Hz and 45 on 90 Hz with 0 to 2 % of frames a refresh off. 28 and 48 fit no mode
 there (nothing changes, no file). Not yet run: a real game through the app, which needs UTDeck on the
 Ace 5 (giuliac-ut's item 13) and a runtime release with MangoHud built with patch 0004; Steam's launch
-(`userspace/steam/steam-in-container.sh`) does not ask for the panel yet.
+([ARMDeck's `userspace/steam/steam-in-container.sh`](https://github.com/GabrielCRadu/ARMDeck/blob/main/userspace/steam/steam-in-container.sh)) does not ask for the panel yet.
 
 ## Status
 

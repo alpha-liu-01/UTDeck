@@ -1,26 +1,28 @@
 name: Bug report
-description: Something on ARMDeck does not work as it should.
+description: Something in UTDeck does not work as it should.
 title: "[Bug] "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        If the bug is in another project (Steam, Proton, Mesa, FEX, postmarketOS), it may need to
-        be reported there too. Remove private data from logs before posting
-        (see [Privacy](https://github.com/GabrielCRadu/ARMDeck/blob/main/CONTRIBUTING.md#6-privacy)).
+        If the bug is in another project (Steam, Wine, Mesa, FEX, Ubuntu Touch, your phone's port), it may need
+        to be reported there too. Remove private data from logs before posting
+        (see [Privacy](https://github.com/alpha-liu-01/UTDeck/blob/main/CONTRIBUTING.md#6-privacy)).
   - type: input
-    id: device
+    id: phone
     attributes:
-      label: Device and variant
-      placeholder: "OnePlus 8, IN2013"
+      label: Phone and Ubuntu Touch version
+      placeholder: "OnePlus Ace 5 (giuliac), Ubuntu Touch 24.04-2.x devel"
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: ARMDeck commit or kernel version
-      description: "`uname -v` on the phone, and the ARMDeck commit you installed from."
+      label: UTDeck version and runtime
+      placeholder: "0.3.84, runtime 11.16-20261203.3"
+    validations:
+      required: true
   - type: textarea
     id: what
     attributes:
@@ -32,5 +34,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: "`journalctl -b`, `dmesg`, Steam logs from `~/.local/share/Steam/logs/`, or the files in `/var/log/op8/`."
+      description: "A game's log from `~/utdeck-probe/wine/games/`, or the setup's `~/utdeck-probe/setup-*.log`. Read them for private data first."
       render: text

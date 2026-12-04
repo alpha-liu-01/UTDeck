@@ -291,7 +291,7 @@ stone runs kernel 5.4. Halium kernels range from about 4.14 to 5.15 (6.1 on the 
   the product runtime should be built from Proton's ARM64 sources, not plain upstream Wine.
 - On our own ports (stone), NTSYNC is a small, self-contained driver that could be backported to the
   Halium kernel as a module. ARMDeck turned it on and measured it (it hung Subnautica, so it needs a
-  per-game opt-out: `docs/compat-perf-audit.md`). Optional, and only for ports we build.
+  per-game opt-out: [`docs/compat-perf-audit.md`](https://github.com/GabrielCRadu/ARMDeck/blob/main/docs/compat-perf-audit.md)). Optional, and only for ports we build.
 - `binfmt_misc` is **not needed**: Wine is native ARM64, and FEX and Box64 run as Wine DLLs. This
   removes the reason Winebox failed on most devices.
 - Unprivileged user namespaces matter only for the Steam client (its container, pressure-vessel).
@@ -803,8 +803,8 @@ This repository is ARMDeck. Most of it does not apply to a Halium product:
 - **Does not apply:** `pmaports/` (mainline kernel and device packages), the thermal guard,
   charging and audio limiters (on Halium the vendor's own services do this), deep sleep work,
   `reference/dts/`, the Steam Game Mode session and Decky.
-- **Applies as knowledge:** `docs/compat-perf-audit.md` (Proton ARM64, DXVK pins, NTSYNC per game,
-  FEX TSO), `docs/patch-scan.md` (DroidDeck's Wine and FEX fixes), `docs/widescreen.md`.
+- **Applies as knowledge:** [`docs/compat-perf-audit.md`](https://github.com/GabrielCRadu/ARMDeck/blob/main/docs/compat-perf-audit.md) (Proton ARM64, DXVK pins, NTSYNC per game,
+  FEX TSO), [`docs/patch-scan.md`](https://github.com/GabrielCRadu/ARMDeck/blob/main/docs/patch-scan.md) (DroidDeck's Wine and FEX fixes), [`docs/widescreen.md`](https://github.com/GabrielCRadu/ARMDeck/blob/main/docs/widescreen.md).
 - **Applies as is:** `tools/check-sources.py` and `docs/sources.md`, `CONTRIBUTING.md` and the Code
   of Conduct (adjusted), the verification-log habit.
 
@@ -836,7 +836,7 @@ Our own notes:
 - dolphin-ut: `docs/ut-port/roadmap.md`, `stage0-probe.md`, `stage2-wayland.md`,
   `stage3-roadmap.md`, `stage3.2-emulation.md`, `stage4-adreno.md`, `stage5-packaging.md`.
 - stone-ut: `docs/feasibility.md`, `docs/roadmap-hardware-2.md` (items 10, 11).
-- ARMDeck (this repository): `docs/compat-perf-audit.md`, `docs/patch-scan.md`, `docs/sources.md`.
+- ARMDeck (the project this repository was forked from): [`docs/compat-perf-audit.md`](https://github.com/GabrielCRadu/ARMDeck/blob/main/docs/compat-perf-audit.md), [`docs/patch-scan.md`](https://github.com/GabrielCRadu/ARMDeck/blob/main/docs/patch-scan.md), `docs/sources.md`.
 
 Upstream:
 - DroidDeck README: https://github.com/Droid-Deck/DroidDeck

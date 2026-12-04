@@ -8,7 +8,7 @@
 *.elf
 *.bin
 
-# pmbootstrap / chroot output
+# Build output
 .output/
 out/
 build/
@@ -20,7 +20,7 @@ _build/
 secrets/
 dumps/
 # Phone backups and fastboot output (IMEI, serial number, unique calibration
-# data): never commit these, this repo is public. See docs/hardware-safety.md.
+# data): never commit these, this repo is public.
 backup*/
 getvar*.txt
 partitii.txt
@@ -37,17 +37,9 @@ desktop.ini
 scratch/
 tmp/
 
-# Local-only working notes (not for the public repo)
-docs/brick-risk-audit.md
-
-# Original research draft (Romanian, superseded by docs/verification-log.md); kept locally only
-Gaming Mainline OnePlus 8.md
 __pycache__/
 
 # Local state of tools/check-sources.py
 tools/.sources-state.json
-
-# Local phone address for tools/deploy.sh
-tools/.phone
 
 /third_party/

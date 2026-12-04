@@ -210,7 +210,7 @@ to the test folder. The driver is selected with `VK_DRIVER_FILES` and an ICD fil
 | 2.7.1 | ok | ok | **41 of 41** |
 | 3.1.1 | ok | ok | 51 of 53: missing `storageBuffer16BitAccess` and `storageBuffer8BitAccess` |
 
-This matches what ARMDeck found on the Adreno 650 (`docs/compat-perf-audit.md`) and DroidDeck's
+This matches what ARMDeck found on the Adreno 650 ([`docs/compat-perf-audit.md`](https://github.com/GabrielCRadu/ARMDeck/blob/main/docs/compat-perf-audit.md)) and DroidDeck's
 DXVK 2.7.1 pin for Adreno 6xx. VKD3D-Proton (Direct3D 12) is checked in stage 3.
 
 ## 5. Baseline against Android

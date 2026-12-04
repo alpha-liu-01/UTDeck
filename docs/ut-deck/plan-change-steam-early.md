@@ -24,7 +24,7 @@ Terms used here:
   ([stage3.2-games.md](stage3.2-games.md)).
 - The Steam library already exists from ARMDeck (Tiny Rails, Slime Rancher, INSIDE, Firewatch, Hue,
   The Forest, Subnautica, Content Warning, Isaac, Undertale, Geometry Dash, Muffin Knight, Terraria,
-  A Story About My Uncle, Poppy Playtime, Tomb Raider and others; see `docs/compat-perf-audit.md`).
+  A Story About My Uncle, Poppy Playtime, Tomb Raider and others; see [`docs/compat-perf-audit.md`](https://github.com/GabrielCRadu/ARMDeck/blob/main/docs/compat-perf-audit.md)).
   Unity, Unreal 3 and 4, XNA, GameMaker, Direct3D 9 and 11, 32 and 64-bit: the spread the table
   needs.
 - Steam is also the store most UTDeck users will have, so it was going to be needed anyway (stage
@@ -51,7 +51,7 @@ or more games.
 The Steam client runs natively (ARM64, Linux); Windows games run in **our** runtime, registered
 as a custom compatibility tool, with Proton's `lsteamclient` added so games find Steam.
 
-- Known from ARMDeck (`docs/gaming-stack.md`, `docs/verification-log.md` 5.2): the ARM64 client
+- Known from ARMDeck ([`docs/gaming-stack.md`](https://github.com/GabrielCRadu/ARMDeck/blob/main/docs/gaming-stack.md), [`docs/verification-log.md`](https://github.com/GabrielCRadu/ARMDeck/blob/main/docs/verification-log.md) 5.2): the ARM64 client
   exists (an unannounced automated build, channels `steamdeck_publicbeta` and `steamdeck_stable`),
   downloads directly from Valve, logs in, and starts Windows games through Proton 11 ARM64 with FEX.
   There it ran in a Fedora container (glibc 2.43) under gamescope. Drakulix's notes on

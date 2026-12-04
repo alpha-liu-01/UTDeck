@@ -1,5 +1,5 @@
 name: Game report
-description: Tell us how a game runs on ARMDeck, whether it works or not.
+description: Tell us how a game runs with UTDeck, whether it works or not.
 title: "[Game] "
 labels: ["game report"]
 body:
@@ -7,20 +7,39 @@ body:
     attributes:
       value: |
         Failures are as useful as successes. Please remove private data from anything you paste
-        (see [Privacy](https://github.com/GabrielCRadu/ARMDeck/blob/main/CONTRIBUTING.md#6-privacy)).
+        (see [Privacy](https://github.com/alpha-liu-01/UTDeck/blob/main/CONTRIBUTING.md#6-privacy)).
   - type: input
     id: game
     attributes:
-      label: Game and Steam app ID
-      description: The app ID is the number in the game's Steam store URL.
-      placeholder: "Subnautica, 264710"
+      label: Game, and its Steam app ID if it is a Steam game
+      description: The app ID is the number in the game's Steam store address.
+      placeholder: "Celeste, 504230"
     validations:
       required: true
   - type: input
-    id: device
+    id: phone
     attributes:
-      label: Device and variant
-      placeholder: "OnePlus 8, IN2013"
+      label: Phone and Ubuntu Touch version
+      description: "Ubuntu Touch's version is in System Settings, About."
+      placeholder: "OnePlus Ace 5 (giuliac), Ubuntu Touch 24.04-2.x devel"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: UTDeck version and runtime
+      description: "The app's version, and the runtime shown in UTDeck's Settings, Wine."
+      placeholder: "0.3.84, runtime 11.16-20261203.3"
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Which build of the game
+      options:
+        - Windows
+        - Linux
+        - Not sure
     validations:
       required: true
   - type: dropdown
@@ -35,23 +54,22 @@ body:
     validations:
       required: true
   - type: input
-    id: proton
-    attributes:
-      label: Proton version
-      description: Properties > Compatibility in Steam.
-      placeholder: "Proton 11.0-2 (ARM64)"
-    validations:
-      required: true
-  - type: input
-    id: fps
+    id: settings
     attributes:
       label: Frame rate and settings
-      placeholder: "about 30 FPS, low preset, 1600x720"
-  - type: input
-    id: launch
+      description: "The overlay shows the frame rate; the game's page in UTDeck shows its settings (Wine base, resolution, launch options)."
+      placeholder: "about 30 fps, Proton 11 base, 1600x720, game's low preset"
+  - type: dropdown
+    id: input
     attributes:
-      label: Launch options
-      placeholder: "PROTON_NO_NTSYNC=1 %command%"
+      label: Controls used
+      multiple: true
+      options:
+        - Controller (USB)
+        - Controller (Bluetooth)
+        - Touch controls
+        - Touch as a mouse
+        - Keyboard or mouse
   - type: textarea
     id: notes
     attributes:
@@ -59,6 +77,6 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Logs
-      description: For games that fail, a Proton log helps. Add `PROTON_LOG=1 %command%` to the launch options, start the game once, then attach `~/proton-logs/steam-<appid>.log`.
+      label: Log
+      description: "For a game that fails: the newest file for it in `~/utdeck-probe/wine/games/` on the phone. Read it for private data first."
       render: text

@@ -121,7 +121,7 @@ games use is unchanged), in a fresh prefix:
 
 Seen on the way: FEX sets the Turnip option `tu_override_uncached_as_cache_coherent=true` inside every
 process it runs in (Turnip prints "default value ... overridden by environment"; an older audit,
-`docs/compat-perf-audit.md`, noted it). The same on both bases; a default no one has measured on this
+[`docs/compat-perf-audit.md`](https://github.com/GabrielCRadu/ARMDeck/blob/main/docs/compat-perf-audit.md), noted it). The same on both bases; a default no one has measured on this
 phone yet, for 3.4.
 
 **Step 2 done:** Proton 11's Wine builds in our container from one switch and runs on this phone.

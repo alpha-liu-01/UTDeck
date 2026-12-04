@@ -119,7 +119,7 @@ FEX's 32-bit DLL offers SSE4.2 and POPCNT only.
   gave +13 %, and this FEX build honours `FEX_*` environment variables (its DLL lists
   `FEX_MULTIBLOCK`, `FEX_HOSTFEATURES`, `FEX_SMCCHECKS`, ... and reads `AppConfig/` profiles). TSO
   off is only safe for programs that do not rely on x86 memory ordering, so it stays a per-game
-  setting, as ARMDeck found (`docs/compat-perf-audit.md`).
+  setting, as ARMDeck found ([`docs/compat-perf-audit.md`](https://github.com/GabrielCRadu/ARMDeck/blob/main/docs/compat-perf-audit.md)).
 - The phone's power management switches cores on and off (`nproc` read 6, later 4), so the
   all-core numbers vary from run to run; the single-thread numbers are the comparable ones.
 - Temperatures stayed low (CPU 31-39 °C).

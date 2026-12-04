@@ -75,9 +75,8 @@ UTDeck's documents are in [docs/ut-deck/](docs/ut-deck/), starting with
 [feasibility-and-roadmap.md](docs/ut-deck/feasibility-and-roadmap.md) and the stage roadmaps; problems
 and fixes are in [docs/lessons-learned.md](docs/lessons-learned.md).
 
-**This repository is a fork of ARMDeck**, a different project (a OnePlus 8 with mainline Linux). Its
-documents are still here (every file directly in `docs/` except `docs/sources.md`, which lists
-sources for both, and the newer part of `docs/lessons-learned.md`; for example
-`docs/verification-log.md`, `docs/hardware-safety.md`, `docs/gaming-stack.md`), but they are not
-UTDeck's and do not describe the maintainer's phones. Never take a phone fact (a panel size, a limit,
-a driver) from them: read it from the phone in hand or from its port's documents.
+**This repository is a fork of ARMDeck**, a different project (a OnePlus 8 with mainline Linux). ARMDeck's
+own files (its packages, scripts, documents and lessons) were removed on 2026-12-03; they stay in
+[ARMDeck's repository](https://github.com/GabrielCRadu/ARMDeck), and UTDeck's notes link there where they
+built on them. They do not describe the maintainer's phones: never take a phone fact (a panel size, a limit,
+a driver) from them; read it from the phone in hand or from its port's documents.

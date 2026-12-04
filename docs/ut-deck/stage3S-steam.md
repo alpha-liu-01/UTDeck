@@ -64,7 +64,7 @@ Recorded, not blocking the tests of stage 3:
 
 ### Installing ([`tools/ut-probe/steam-install.sh`](../../tools/ut-probe/steam-install.sh))
 
-ARMDeck's method (`userspace/steam/stageA_steam.sh`, from pocknix-os), on Ubuntu Touch itself
+ARMDeck's method ([ARMDeck's `userspace/steam/stageA_steam.sh`](https://github.com/GabrielCRadu/ARMDeck/blob/main/userspace/steam/stageA_steam.sh), from pocknix-os), on Ubuntu Touch itself
 instead of a container, into `~/.local/share/Steam` (nothing system-wide):
 
 - Phase 1 (40 s): the Steam Runtime 3c for arm64 (`steamrt3c` 3c.0.20261103, from
@@ -239,7 +239,7 @@ free-to-play ones often use anti-cheat that Wine cannot run anyway.)
 Steam also fetched, by itself, what it would run a Windows game with: Proton Experimental (appid
 1493710), Steam Linux Runtime 4 (4183110), its FEX package (3127680) and the Steamworks
 redistributables (228980). UTDeck will not use Proton Experimental (its DXVK 3 fails on Adreno 6xx,
-`docs/compat-perf-audit.md`; it cannot present on Lomiri either); with our runtime set as Steam's
+[`docs/compat-perf-audit.md`](https://github.com/GabrielCRadu/ARMDeck/blob/main/docs/compat-perf-audit.md); it cannot present on Lomiri either); with our runtime set as Steam's
 default compatibility tool (step 3) these downloads should not be needed.
 
 This game uses Steamworks (Steam's DRM and API), so it is also the test for step 5: it will need

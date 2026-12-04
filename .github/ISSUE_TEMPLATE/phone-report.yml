@@ -1,0 +1,55 @@
+name: Phone report
+description: Tell us whether UTDeck sets up and runs games on your phone.
+title: "[Phone] "
+labels: ["phone report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        UTDeck needs Ubuntu Touch 24.04-2.x and an Adreno GPU. A report from a phone where it does not work
+        helps as much as one where it does. Remove private data first
+        (see [Privacy](https://github.com/alpha-liu-01/UTDeck/blob/main/CONTRIBUTING.md#6-privacy)).
+  - type: input
+    id: phone
+    attributes:
+      label: Phone, codename and SoC
+      placeholder: "OnePlus Ace 5, giuliac, Snapdragon 8 Gen 3 (Adreno 750)"
+    validations:
+      required: true
+  - type: input
+    id: ut
+    attributes:
+      label: Ubuntu Touch version and port
+      description: "System Settings, About; and where the port comes from (UBports' installer, a community port's page)."
+      placeholder: "24.04-2.x devel, community port"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: UTDeck version
+      placeholder: "0.3.84"
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works
+      options:
+        - label: UTDeck's setup finishes (the runtime downloads and installs)
+        - label: Steam sets up and signs in
+        - label: A Windows game starts and shows its picture
+        - label: A Linux game starts (with the x86 system)
+        - label: A controller works in a game
+        - label: Touch controls work in a Windows game
+  - type: textarea
+    id: notes
+    attributes:
+      label: What happened
+      description: "Games tried, frame rates, heat, anything that failed."
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "For a failed setup: `~/utdeck-probe/setup-*.log`. For a game: its newest file in `~/utdeck-probe/wine/games/`. Read them for private data first."
+      render: text

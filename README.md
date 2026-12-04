@@ -135,8 +135,9 @@ line and are not sent upstream. If AI involvement rules a project out for you, t
 ## Origin
 
 This repository is a fork of [ARMDeck](https://github.com/GabrielCRadu/ARMDeck), a project that runs Steam on a
-OnePlus 8 with mainline Linux instead of Android. ARMDeck's documents are still here (most files directly in
-[docs/](docs/)), but they describe ARMDeck's phone, not UTDeck's.
+OnePlus 8 with mainline Linux instead of Android. ARMDeck's own files (its phone's packages, scripts and
+documents) were removed here; they are in ARMDeck's repository, and UTDeck's notes link to them where UTDeck
+built on them.
 
 ## Thanks
 
