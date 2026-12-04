@@ -1,10 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <rect width="256" height="256" rx="48" fill="#3b2a6b"/>
-  <path d="M70 92h116c22 0 36 18 40 46l6 40c3 20-14 32-30 20l-28-22H82l-28 22c-16 12-33 0-30-20l6-40c4-28 18-46 40-46z" fill="#f2f0f8"/>
-  <rect x="66" y="118" width="12" height="40" rx="3" fill="#3b2a6b"/>
-  <rect x="52" y="132" width="40" height="12" rx="3" fill="#3b2a6b"/>
-  <circle cx="176" cy="124" r="9" fill="#e95420"/>
-  <circle cx="196" cy="144" r="9" fill="#e95420"/>
-  <circle cx="156" cy="144" r="9" fill="#e95420"/>
-  <circle cx="176" cy="164" r="9" fill="#e95420"/>
+<defs><radialGradient id="bg" cx="0.5" cy="0.42" r="0.75"><stop offset="0" stop-color="#1B222B"/><stop offset="1" stop-color="#05070A"/></radialGradient></defs>
+<rect width="256" height="256" rx="48" fill="url(#bg)"/>
+<g transform="translate(53.000 61.300) scale(0.670481)"><g transform="translate(223.72 31.98) rotate(90)"><path fill="#FFFFFF" d="M-31.98 0H56.055V40.489A71.81 71.81 0 0 0 56.055 183.231V223.72H-31.98Z"/><path fill="#FFFFFF" d="M71.885 0.28A111.86 111.86 0 0 1 71.885 223.44V183.234A71.81 71.81 0 0 0 71.885 40.486Z"/><circle fill="#E95420" cx="63.98" cy="111.86" r="55.98"/></g></g>
 </svg>

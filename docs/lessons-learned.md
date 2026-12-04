@@ -2889,3 +2889,10 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   altogether, so "not given" has to count as x86-64. Lesson: Steam's launch entries say what Steam starts, not
   what is inside the download; a short list shipped with UTDeck, checked by hand per game, overrides them, and the
   user's own choice overrides both.
+- **A release upload failed, and the scripts waiting for it never noticed (2026-12-03; retried).** The Proton
+  runtime's upload (206 MB, at about 100 KiB/s) ended with GitHub's "HTTP 408: Upload body timed out due to
+  inactivity", and `gh` removed the half-made release, while the app's `runtimes.list` already named it. The two
+  scripts meant to wait for it (`while pgrep -f "gh release create"`) never ended: `pgrep -f` matched their own
+  shell, whose command line contained that same text. Lesson: on a slow link, publish one release at a time with a
+  retry, check that the release exists before relying on it, and never wait with a `pgrep -f` pattern that the
+  waiting command itself contains (wait on the process id, or use the bracket trick, `[g]h release create`).

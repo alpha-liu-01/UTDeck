@@ -1,175 +1,172 @@
 <p align="center">
-  <img src="docs/images/armdeck-banner.png" alt="ARMDeck" width="620">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="artwork/utdeck-banner-dark.svg">
+    <img alt="UTDeck" src="artwork/utdeck-banner-light.svg" width="100%">
+  </picture>
 </p>
 
 <p align="center">
-  <b>Turn a Snapdragon phone into a Linux gaming handheld.</b><br>
-  Mainline Linux, Steam in Game Mode and Windows games through Proton ARM64. No Android.
+  <b>Windows and Linux games on an Ubuntu Touch phone, like on a Steam Deck.</b><br>
+  Your Steam library and your own games, with a controller or touch, on a phone that stays a phone.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-experimental-orange" alt="Status: experimental">
-  <img src="https://img.shields.io/badge/devices-1-informational" alt="Devices: 1">
-  <img src="https://img.shields.io/badge/based%20on-postmarketOS-009900" alt="Based on postmarketOS">
+  <img src="https://img.shields.io/badge/status-alpha-E95420" alt="Status: alpha">
+  <img src="https://img.shields.io/badge/Ubuntu%20Touch-24.04-E95420" alt="Ubuntu Touch 24.04">
+  <img src="https://img.shields.io/badge/GPU-Adreno%20(Turnip)-informational" alt="GPU: Adreno, through Turnip">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
 </p>
 
-<!--
-  Hero image goes here once it exists, for example:
-  <p align="center"><img src="docs/images/hero.jpg" width="80%" alt="ARMDeck running Steam on a OnePlus 8"></p>
--->
-
 > [!WARNING]
-> ARMDeck replaces Android completely. The phone is wiped, and calls, SMS and mobile data stop
-> working. Read [Hardware safety](docs/hardware-safety.md) before you flash anything.
+> UTDeck is an **alpha**. It is tested on few phones and few games, and things will break. Nothing in UTDeck
+> flashes the phone or changes the system: it is an app plus files in your home folder, and it can remove
+> itself (Settings, "Uninstall UTDeck").
 
 ## What it is
 
-ARMDeck takes a phone with a Qualcomm Snapdragon chip, wipes Android and boots a mainline Linux
-kernel on postmarketOS. On top of that runs the Steam client for ARM64 in Game Mode, inside
-gamescope, the same compositor the Steam Deck uses. Windows games run through Proton ARM64 and
-the FEX x86 emulator. The result is a dedicated console: no apps, no notifications, just Steam.
+UTDeck is an Ubuntu Touch app that runs games:
 
-One person cannot port every phone. ARMDeck is the shared stack plus a contribution process,
-so the community can bring it to more devices and keep them working.
+- **Windows games** through Wine for ARM64, with **FEX** translating x86 code to ARM64, **DXVK** and
+  **VKD3D-Proton** turning Direct3D 8-12 into Vulkan, and **Turnip** (Mesa's open driver for Adreno GPUs)
+  drawing it.
+- **Linux games** built for x86 or x86-64, through FEX and an x86 system that the app downloads.
+- **Steam games**: Steam's own ARM64 client runs hidden in the background and does the downloads, the sign-in
+  and the DRM; UTDeck's app is the interface. You can also add **your own games** (a folder with an `.exe`, or
+  an installer), each in its own Wine prefix.
+
+It is a normal Lomiri app: calls, messages and the rest of the phone keep working, and a game is one card in
+the app switcher.
+
+## What works
+
+- **Library**: Steam games and your own games together, with cover art; installing and uninstalling Steam
+  games from the app; signing in to Steam with its QR code.
+- **The best build of each Steam game**, chosen automatically (Windows ARM64 over Linux x86-64 over Windows
+  x86-64, and so on), with a per-game override.
+- **Controllers** over USB and Bluetooth (Xbox-style pads and others), and the whole app usable with
+  a controller.
+- **In-game menu** (the controller's Home button; in Windows games also a tap on the small button that shows after a touch): frame rate
+  limit, performance overlay, performance level, touch controls, quit.
+- **Touch controls** for Windows games: on-screen sticks and buttons you can move and resize. They step aside
+  when a real controller connects and come back when it leaves.
+- **Per-game settings**: Wine base (Wine 11 or Proton 11's Wine), resolution (lower resolutions are scaled to
+  the full screen), launch options, frame limit, overlay, performance level.
+- **Performance overlay and frame limiter** (MangoHud), and performance levels that keep the phone within its
+  temperature limits.
+- **Game icons in the app drawer**: start a game straight from Lomiri.
+- **Updates from the app**: the game runtimes and the x86 system are downloads from this repository's releases,
+  installed and updated in Settings.
+
+Games played on the main test phone include Celeste, Need for Speed: Most Wanted (2012), Stardew Valley,
+BeamNG.drive, Stray and Tales of Arise (Windows builds), and Aperture Desk Job and Goat Simulator (Linux builds).
+The notes for each are in [docs/ut-deck/](docs/ut-deck/).
+
+## Not yet
+
+- Linux games have no touch controls or in-game menu yet, and Linux ARM64 builds of games are not used yet.
+- Steam's own interface (store, friends, Big Picture) is not shown: UTDeck's app replaces it.
+- Games with kernel-level anti-cheat do not run (as on any Wine-based setup).
+- UTDeck is not in the OpenStore: it needs an unconfined app (it starts Steam, Wine and its own services),
+  which the OpenStore does not accept.
+
+## Phones
+
+UTDeck needs **Ubuntu Touch 24.04** and an **Adreno GPU that Turnip supports**. It never names a phone in its
+code: what a phone needs beyond that (a CPU boost while a game runs, X11 drawn on the GPU, the vendor's thermal
+values) comes from the phone's Ubuntu Touch port, through interfaces UTDeck defines.
+
+| Phone | SoC / GPU | Ubuntu Touch | Status |
+|---|---|---|---|
+| OnePlus Ace 5 (`giuliac`) | Snapdragon 8 Gen 3 / Adreno 750 | 24.04-2.x, the `giuliac-ut` port (not public yet) | main test phone, everything above |
+| Nothing Phone (1) (`Spacewar`) | Snapdragon 778G+ / Adreno 642L | 24.04-2.x | tested through stage 5 (the app, Steam, the first games) |
+| Redmi Note 12 5G (`stone`) | Snapdragon 4 Gen 1 / Adreno 619 | 24.04-2.x | the first development phone; low end |
+
+What UTDeck asks of a port is listed in
+[stage6-port-items-for-giuliac-ut.md](docs/ut-deck/stage6-port-items-for-giuliac-ut.md).
+
+## Install
+
+1. Download the app (`utdeck.alphaliu01_*_arm64.click`) from [Releases](https://github.com/alpha-liu-01/UTDeck/releases).
+2. Install it from a PC over adb, with this repository's script:
+   ```sh
+   tools/app-build/install-click.sh utdeck.alphaliu01_VERSION_arm64.click
+   ```
+3. Open UTDeck. Its setup page downloads the game runtime (about 230 MB) and, if you want Steam, installs
+   Steam's client and signs you in with Steam's QR code (scan it with the Steam app on another phone).
+4. For Linux games, download the x86 system in **Settings, Wine** (about 430 MB, 1.6 GB unpacked).
+
+Building from source: [tools/app-build/](tools/app-build/) (the app), [tools/wine-build/](tools/wine-build/)
+(the runtime), [tools/mesa-build/](tools/mesa-build/) (UTDeck's Mesa).
 
 ## How it works
 
 ```mermaid
 flowchart TB
-    subgraph host["postmarketOS (host)"]
-        kernel["Mainline Linux kernel<br/>device tree, drivers, power"]
-        gs["gamescope<br/>compositor on the phone screen"]
-        sys["ARMDeck services<br/>buttons, sleep, thermal guard, audio limiter"]
+    app["UTDeck app (QML)<br/>library, settings, controller navigation"]
+    steam["Steam ARM64 client<br/>hidden, on a virtual X screen"]
+    run["game-run.sh<br/>input helper, overlay, menu, performance levels"]
+    subgraph rt["UTDeck runtime"]
+        wine["Wine ARM64 + FEX<br/>DXVK, VKD3D-Proton"]
+        linux["x86 system + FEX<br/>for Linux games"]
+        mesa["UTDeck's Mesa<br/>Turnip, zink"]
     end
-    subgraph box["Fedora container (distrobox)"]
-        steam["Steam ARM64 client<br/>Game Mode UI"]
-        proton["Proton ARM64 + FEX<br/>DXVK, VKD3D-Proton"]
-    end
-    game["Windows x86 game"]
-    kernel --> gs
-    gs --> steam
-    steam --> proton --> game
-    sys -.-> steam
+    lomiri["Lomiri (Mir), Xwayland"]
+    gpu["Adreno GPU (KGSL, the vendor kernel's driver)"]
+    app --> steam --> run
+    app --> run
+    run --> wine --> mesa
+    run --> linux --> mesa
+    mesa --> gpu
+    wine --> lomiri
+    linux --> lomiri
 ```
 
-- **postmarketOS** runs the hardware. Steam needs glibc, postmarketOS uses musl, so Steam runs
-  in a Fedora container that shares the GPU, sound and home folder with the host. It is not a
-  virtual machine and costs no performance.
-- **Steam** starts in its Steam Deck mode. Its power, brightness and update calls are answered
-  by small ARMDeck adapters on the host.
-- **Proton** translates Windows calls to Linux, **FEX** translates x86 code to ARM64, and
-  **Turnip** (Mesa) drives the Adreno GPU through Vulkan.
-
-## Devices
-
-| Device | Variants tested | SoC / GPU | Status |
-|---|---|---|---|
-| OnePlus 8 (`instantnoodle`) | IN2013 | Snapdragon 865 / Adreno 650 | Daily use |
-
-Phones sold under one name often differ by region: modem, radio board, sometimes the panel.
-Each entry lists the exact variants tested on real hardware. Anything else is untested until
-someone reports it. Want your phone here? See [Contributing](CONTRIBUTING.md).
-
-## What works on the OnePlus 8
-
-- Steam Game Mode, full screen at the native 2400x1080, touch like on a Steam Deck
-- Windows games through Proton 11 ARM64, performance overlay (MangoHud)
-- Controllers over USB and Bluetooth (tested: Xbox, GameSir X3 Pro)
-- Sound through a protected speaker output, Wi-Fi, Bluetooth
-- Volume Up + Volume Down opens the Steam menu, even in games
-- Kernel with NTSYNC, full preemption and MGLRU
-- Charging limited to 5 V, battery-temperature thermal guard
-
-**Not yet:** deep sleep (the screen-off drain is being reduced step by step), native x86 Linux
-games (they need an x86 Mesa for FEX; use the Windows version through Proton for now), Proton
-Experimental ARM64 (its DXVK 3 needs a GPU feature the Adreno 650 lacks) and Remote Play
-(a bug in Valve's ARM64 client). Details in the
-[compatibility and performance audit](docs/compat-perf-audit.md).
-
-## Install
-
-There is no one-step installer yet. Today an install means building the kernel and device
-packages with pmbootstrap, flashing the phone, then running the setup scripts:
-
-1. [Hardware safety](docs/hardware-safety.md): what can go wrong and how to back up first.
-2. [Build environment](docs/build-environment.md): building the packages and the image.
-3. [Userspace setup](userspace/README.md): Steam session, buttons, sound, sleep, logging.
-
-## Contributing
-
-Device ports, game reports, fixes and documentation are all welcome. The rules are short and
-about fairness: be honest about what you tested, keep hardware changes within the
-manufacturer's limits, credit other people's work, say when AI helped you, and respect the
-projects we build on. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[Code of Conduct](CODE_OF_CONDUCT.md).
+The full story, stage by stage, starts at [feasibility-and-roadmap.md](docs/ut-deck/feasibility-and-roadmap.md).
+Every problem met so far and how it was solved is in [lessons-learned.md](docs/lessons-learned.md).
 
 ## How this is built
 
-The maintainer develops ARMDeck with AI assistance (Claude models), for research, source
-verification, packaging and build work. Every non-obvious claim is traced to a primary
-source (a vendor file, a real build, a measurement on the phone) in the
-[verification log](docs/verification-log.md), so the work can be checked rather than taken on
-faith. If AI involvement rules a project out for you, that is a fair choice.
+The maintainer develops UTDeck with AI assistance (Claude models): research, code, builds and documentation.
+Every change that touches the hardware is checked against the vendor's values and the real phone, and every
+claim in the notes is traced to a source or a measurement. UTDeck's Mesa patches carry a `Generated-by: LLM`
+line and are not sent upstream. If AI involvement rules a project out for you, that is a fair choice.
+
+## Origin
+
+This repository is a fork of [ARMDeck](https://github.com/GabrielCRadu/ARMDeck), a project that runs Steam on a
+OnePlus 8 with mainline Linux instead of Android. ARMDeck's documents are still here (most files directly in
+[docs/](docs/)), but they describe ARMDeck's phone, not UTDeck's.
 
 ## Thanks
 
-### Inspired by
-
-- [DroidDeck](https://github.com/Droid-Deck/DroidDeck): Steam on Android handhelds; the model
-  for this README and for device reports.
-- [pocknix-os](https://github.com/shuuri-labs/pocknix-os): Steam ARM64 in Game Mode on a
-  handheld, the first-run registry and the DXVK approach for Proton ARM64.
-- [Armada](https://github.com/armada-os/armada): EDID handling for internal panels and the
-  x86 Mesa root for FEX.
-- [SteamOS-ARM-Handhelds](https://github.com/hashtagbasit/SteamOS-ARM-Handhelds): display
-  profiles for phone panels.
-- [ROCKNIX](https://github.com/ROCKNIX/distribution): Linux on ARM handhelds, x86 Mesa for FEX.
-- [Nova-Deck](https://github.com/Nova-Deck/os-build): the DXVK 3 findings on the Adreno 650.
-- [SteamOS and the Steam Deck](https://store.steampowered.com/steamdeck), and
-  [Bazzite](https://bazzite.gg): what a Linux gaming handheld should feel like.
-
-### Built on
-
-- [postmarketOS](https://postmarketos.org): the base system, pmbootstrap, mkinitfs,
-  [bootmac](https://gitlab.postmarketos.org/postmarketOS/bootmac). Please note that
-  postmarketOS does not accept AI-assisted contributions; see [CONTRIBUTING.md](CONTRIBUTING.md).
-- Kernel and device trees for the OnePlus 8:
-  [Xo666/mainline-instantnoodle](https://github.com/Xo666/mainline-instantnoodle) (the kernel
-  ARMDeck uses), [ObiKeahloa/linux](https://gitlab.com/ObiKeahloa/linux),
-  [WuerfelDev/linux-sm8250](https://gitlab.postmarketos.org/WuerfelDev/linux-sm8250), and the
-  [LineageOS OnePlus SM8250 kernel](https://github.com/LineageOS/android_kernel_oneplus_sm8250),
-  used as the vendor reference for every hardware value.
-- Valve: the Steam client, [Proton](https://github.com/ValveSoftware/Proton) and
-  [gamescope](https://github.com/ValveSoftware/gamescope).
+- [DroidDeck](https://github.com/Droid-Deck/DroidDeck): Steam on Android handhelds, the model for the
+  experience, and the source of UTDeck's logo (see [artwork/](artwork/)).
+- [Hangover](https://github.com/AndreRH/hangover) and [Wine](https://www.winehq.org); Valve's
+  [Proton](https://github.com/ValveSoftware/Proton) and the Steam client.
 - [FEX](https://github.com/FEX-Emu/FEX), [DXVK](https://github.com/doitsujin/dxvk),
   [VKD3D-Proton](https://github.com/HansKristian-Work/vkd3d-proton),
-  [Mesa](https://gitlab.freedesktop.org/mesa/mesa) (Turnip and Freedreno).
-- [MangoHud](https://github.com/flightlessmango/MangoHud) and the session setup from
-  [ChimeraOS gamescope-session-steam](https://github.com/ChimeraOS/gamescope-session-steam).
-- [Fedora](https://fedoraproject.org), [distrobox](https://github.com/89luca89/distrobox),
-  [Podman](https://github.com/containers/podman),
-  [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire) and
-  [WirePlumber](https://gitlab.freedesktop.org/pipewire/wireplumber),
-  [python-evdev](https://github.com/gvalkov/python-evdev),
-  [qbootctl](https://github.com/linux-msm/qbootctl), Alpine Linux.
+  [Mesa](https://gitlab.freedesktop.org/mesa/mesa) (Turnip and zink),
+  [MangoHud](https://github.com/flightlessmango/MangoHud).
+- [UBports](https://ubports.com) and Ubuntu Touch, [Halium](https://github.com/Halium) and
+  [libhybris](https://github.com/libhybris/libhybris).
+- [panxiao81/debian-mesa](https://github.com/panxiao81/debian-mesa) (Turnip on libhybris) and
+  [varmd/wine-wayland](https://github.com/varmd/wine-wayland); [Winebox](https://github.com/fredldotme/Box64AndWine),
+  the first Wine on Ubuntu Touch.
+- [ARMDeck](https://github.com/GabrielCRadu/ARMDeck), which this started from.
+
+The full list of projects UTDeck follows is in [docs/sources.md](docs/sources.md).
 
 ## License
 
-ARMDeck's own files (documents, scripts, packaging) are MIT licensed, see [LICENSE](LICENSE).
-Kernel patches are GPL-2.0, like the kernel they apply to. The device trees under
-`reference/dts/` come from the kernel forks listed above and keep their own SPDX headers
-(GPL-2.0 or BSD, dual licensed). Firmware is never included: it is proprietary and is copied
-from your own phone.
+UTDeck's own files are MIT licensed, see [LICENSE](LICENSE). The logo and the app icon are GPL-3.0, as they come
+from DroidDeck's artwork ([artwork/LICENSE](artwork/LICENSE)). Patches to other projects (Wine, Mesa, MangoHud)
+follow those projects' licenses.
 
 ## Disclaimer
 
-ARMDeck is an independent project. It is not affiliated with, endorsed or sponsored by Valve,
-OnePlus, Qualcomm, Google, the postmarketOS project or the authors of the kernel forks it uses.
-Steam and Steam Deck are trademarks of Valve Corporation; all trademarks belong to their
-owners.
+UTDeck is an independent project, not affiliated with, endorsed or sponsored by Valve, Canonical, UBports,
+OnePlus, Nothing, Xiaomi, Qualcomm or DroidDeck. Steam and Steam Deck are trademarks of Valve Corporation;
+Ubuntu is a trademark of Canonical; all trademarks belong to their owners.
 
-Everything here is provided as is, without warranty of any kind. Flashing a phone carries real
-risk, including a bricked device, data loss and hardware damage. The authors and contributors
-accept no liability for any damage or loss from using this project. By installing it on a
-device you accept that risk.
+Everything here is provided as is, without warranty of any kind. Games push a phone hard: it gets warm and the
+battery drains fast. The authors accept no liability for any damage or loss from using this project.
