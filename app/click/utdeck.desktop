@@ -2,7 +2,7 @@
 Type=Application
 Name=UTDeck
 Comment=Play your Steam games
-Exec=launcher.sh
+Exec=launcher.sh %u
 Icon=utdeck.svg
 Terminal=false
 X-Lomiri-Touch=true

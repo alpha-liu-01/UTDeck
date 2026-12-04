@@ -57,8 +57,9 @@ public:
   QString downloadResult() const { return m_download_result; }
   // "default" or "proton": the base the running or last download is for.
   QString downloadKind() const { return m_download_kind; }
-  // [{kind, name, installed, listed, update}], the default base first; installed is "" for a base not
-  // on the phone, listed "" for one the list does not name.
+  // [{kind, name, installed, listed, update}], the default base first, then Proton's, then the x86 system for
+  // Linux games (kind "x86", stage 7.5's L6); installed is "" for one not on the phone, listed "" for one the
+  // list does not name.
   QVariantList runtimes() const;
 
   Q_INVOKABLE QVariantMap load(const QString& app_id) const;

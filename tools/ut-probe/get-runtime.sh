@@ -4,6 +4,7 @@
 # need (the second compatibility tool, "UTDeck runtime (Proton 11)"), is not shipped by default.
 #
 #   get-runtime.sh KIND             download the version named in runtimes.list, check it, install it
+#                                   (KIND default, proton or x86, the x86 system for Linux games, below)
 #   get-runtime.sh KIND FILE        install from a file already on the phone (runtime-push.sh proton
 #                                   pushes one from the PC); checked against FILE.sha256 if present,
 #                                   else against runtimes.list
@@ -57,9 +58,59 @@ if [ "${1:-}" = prune ]; then
     exit 0
 fi
 KIND=${1:-}
-case "$KIND" in proton) LINK=runtime-proton ;; default) LINK=runtime ;; *) echo "usage: $0 default|proton [FILE]" >&2; exit 2 ;; esac
+case "$KIND" in proton) LINK=runtime-proton ;; default) LINK=runtime ;; x86) LINK= ;; *) echo "usage: $0 default|proton|x86 [FILE]" >&2; exit 2 ;; esac
 FILE=${2:-}
 LIST=$HERE/runtimes.list
+
+# The x86 system (stage 7.5, L6): the folder x86-64 Linux games run on through FEX (FEX's root filesystem,
+# with UTDeck's x86-64 Mesa and MangoHud; tools/fex-rootfs/build-x86-system.sh), which Steam's Linux games
+# need (utdeck-linux stops without it). runtimes.list's "x86 VERSION SHA256 URL" names it
+# (utdeck-x86-system-VERSION.tar.zst, about 430 MB, 1.6 GB unpacked). Installed as
+# utdeck-probe/fex-rootfs/Ubuntu_24_04, the path utdeck-linux and game-run.sh use; the one it replaces is
+# kept as Ubuntu_24_04.prev for going back (rm -rf Ubuntu_24_04 && mv Ubuntu_24_04.prev Ubuntu_24_04), an
+# older .prev removed. Not while a program uses it (a Linux game running): its files are open then.
+if [ "$KIND" = x86 ]; then
+    X=/home/phablet/utdeck-probe/fex-rootfs
+    entry=$(grep "^x86 " "$LIST" 2>/dev/null | tail -1 || true)
+    VER=$(echo "$entry" | awk '{print $2}') SUM=$(echo "$entry" | awk '{print $3}') URL=$(echo "$entry" | awk '{print $4}')
+    mkdir -p "$X"
+    free=$(df -m "$X" | awk 'NR == 2 {print $4}')
+    [ "$free" -ge 2500 ] || { echo "not enough space: $free MB free, about 2500 MB needed" >&2; exit 1; }
+    if grep -qsF "$X/Ubuntu_24_04/" /proc/[0-9]*/maps; then
+        echo "the x86 system is in use (a Linux game runs): end it first" >&2; exit 1
+    fi
+    if [ -z "$FILE" ]; then
+        [ -n "$URL" ] || { echo "no download address for x86 in $LIST" >&2; exit 1; }
+        mkdir -p "$W/dl"
+        FILE=$W/dl/$(basename "$URL")
+        echo "downloading $(basename "$URL") (about 430 MB)"
+        wget -q -O "$FILE.part" "$URL" || { rm -f "$FILE.part"; echo "download failed: $URL" >&2; exit 1; }
+        mv "$FILE.part" "$FILE"
+    fi
+    [ -f "$FILE" ] || { echo "no such file: $FILE" >&2; exit 1; }
+    if [ -f "$FILE.sha256" ]; then
+        want=$(cut -d' ' -f1 < "$FILE.sha256")
+    elif [ "$(basename "$FILE")" = "utdeck-x86-system-$VER.tar.zst" ]; then
+        want=$SUM
+    else
+        echo "no checksum for $(basename "$FILE"): neither $(basename "$FILE").sha256 nor an entry in runtimes.list" >&2
+        exit 1
+    fi
+    have=$(sha256sum "$FILE" | cut -d' ' -f1)
+    [ "$have" = "$want" ] || { echo "checksum mismatch for $(basename "$FILE"): got $have" >&2; exit 1; }
+    rm -rf "$X/Ubuntu_24_04.new"; mkdir "$X/Ubuntu_24_04.new"
+    tar -C "$X/Ubuntu_24_04.new" -I zstd -xf "$FILE" \
+        || { rm -rf "$X/Ubuntu_24_04.new"; echo "unpacking failed" >&2; exit 1; }
+    [ -f "$X/Ubuntu_24_04.new/Ubuntu_24_04/graphics_provider.json" ] \
+        || { rm -rf "$X/Ubuntu_24_04.new"; echo "not an x86 system: $(basename "$FILE")" >&2; exit 1; }
+    rm -rf "$X/Ubuntu_24_04.prev"
+    [ -d "$X/Ubuntu_24_04" ] && mv "$X/Ubuntu_24_04" "$X/Ubuntu_24_04.prev"
+    mv "$X/Ubuntu_24_04.new/Ubuntu_24_04" "$X/Ubuntu_24_04"; rmdir "$X/Ubuntu_24_04.new"
+    case "$FILE" in "$W"/dl/*) rm -f "$FILE" "$FILE.sha256" ;; esac
+    echo "installed: $(head -1 "$X/Ubuntu_24_04/UTDECK-BUILD-INFO" 2>/dev/null), $(du -sh "$X/Ubuntu_24_04" | cut -f1)"
+    [ -d "$X/Ubuntu_24_04.prev" ] && echo "x86: kept for going back: Ubuntu_24_04.prev"
+    exit 0
+fi
 
 entry=$(grep "^$KIND " "$LIST" 2>/dev/null | tail -1 || true)
 VER=$(echo "$entry" | awk '{print $2}') SUM=$(echo "$entry" | awk '{print $3}') URL=$(echo "$entry" | awk '{print $4}')

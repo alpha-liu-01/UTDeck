@@ -7,9 +7,11 @@
 
 Runs on the phone (steam-service.sh start runs it). Reads only Steam's install records
 (steamapps/appmanifest_<appid>.acf: name and state) and Steam's image cache (the game's cover as
-its icon); no account data. Tapping an entry starts "steam-service.sh play APPID" as a transient
-user service and returns at once: the job starts hidden Steam if needed, waits for it to sign in,
-then starts the game.
+its icon); no account data. Tapping an entry opens UTDeck's app with the link utdeck://play/APPID
+(Lomiri's URL dispatcher; the app's click registers the scheme), and the app starts the game as its
+library's Play does (hidden Steam started if needed): the game's windows are then part of UTDeck's app,
+landscape from the start, one card in the app switcher. Until app 0.3.80 an entry started
+"steam-service.sh play APPID" directly, and a game started sideways that way came up portrait (3.S, K1).
 """
 import os
 import re
@@ -77,10 +79,11 @@ def entry(appid, title):
         "Type=Application",
         f"Name={title}",
         "Comment=Steam game, started through UTDeck",
-        f"Exec=systemd-run --user --collect --quiet --unit=utdeck-play-{appid} {SERVICE} play {appid}",
+        f"Exec=lomiri-url-dispatcher utdeck://play/{appid}",
         f"Icon={icon_for(appid)}",
         "Terminal=false",
         "X-Lomiri-Touch=true",
+        "X-Lomiri-Supported-Orientations=landscape",
         "",
     ])
 

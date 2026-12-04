@@ -228,6 +228,21 @@ void Setup::gameEnded()
 void Setup::gameStarting()
 {
   m_steam_stop.stop();
+  QProcess::startDetached(QStringLiteral("systemctl"),
+                          {QStringLiteral("--user"), QStringLiteral("stop"), QStringLiteral("utdeck-steam-stop.timer")});
+}
+
+void Setup::stopSteamAfterApp()
+{
+  if (m_steam_enabled || !steamRunning())
+    return;
+  QProcess::execute(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("stop"),
+                                                  QStringLiteral("utdeck-steam-stop.timer"),
+                                                  QStringLiteral("utdeck-steam-stop.service")});
+  QProcess::execute(QStringLiteral("systemd-run"),
+                    {QStringLiteral("--user"), QStringLiteral("--collect"), QStringLiteral("--quiet"),
+                     QStringLiteral("--unit=utdeck-steam-stop"), QStringLiteral("--on-active=45"),
+                     QStringLiteral("sh"), m_service, QStringLiteral("stop")});
 }
 
 void Setup::steamService(const QString& command)

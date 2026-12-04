@@ -601,3 +601,17 @@ press, the screen's full landscape size.
   UTDECK_X11_ANY_EXTENT=1", "X11 swapchain 1576x720 for a 2780x1264 window", scaled to the whole screen (the
   maintainer). **L12 done** for Linux games using the Vulkan thunk. Left: Mesa 0013 in the x86 system's x86-64 Mesa
   (Linux games without the thunk), and in the next runtime release (its Turnip rebuilt); L17 (`vkcube`), open.
+- 2026-12-03: **L6, the x86 system as a download in the app** (for the first alpha; it was pushed by hand until
+  now, and `utdeck-linux` stops without it). Built: the x86 system again (`build-x86-system.sh`, with the x86-64
+  Mesa now carrying patch 0013 and the x86-64 MangoHud 0001-0009); `get-runtime.sh x86 [FILE]`: runtimes.list's
+  `x86 VERSION SHA256 URL` (`utdeck-x86-system-VERSION.tar.zst`, about 430 MB, 1.6 GB unpacked), checked, unpacked
+  beside the current one, swapped in as `fex-rootfs/Ubuntu_24_04` (the path everything uses), the one it replaces
+  kept as `Ubuntu_24_04.prev`; refused while a Linux game uses it, and with less than 2.5 GB free. The app's
+  Settings, under Wine, list it as "x86 system (Linux games)" with its version (`UTDECK-BUILD-INFO`'s first line),
+  a Download button where it is missing and Update where the list names a newer one; a Linux game's page says
+  when it is missing. Since app 0.3.79 the click also carries `utdeck-linux` itself.
+- 2026-12-03: **The x86 system `20261204` installed through `get-runtime.sh x86`** (pushed, `62bedbd4...`, 427 MB, 1.6 GB
+  unpacked; the old one kept as `Ubuntu_24_04.prev`) and checked (the maintainer): Desk Job (Vulkan thunk) at 1576x720
+  filling the screen; Goat Simulator with "Translated with the game" (no thunk: the x86-64 Mesa with 0013 and the
+  x86-64 MangoHud 0001-0009): its swapchain followed the window (640x480, then 2780x1264), the overlay and the frame
+  limit on the display's grid; no GPU fault.

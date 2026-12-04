@@ -10,6 +10,7 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QStringList>
 #include <QSurfaceFormat>
 #include <QTimer>
 
@@ -135,7 +136,16 @@ int main(int argc, char** argv)
   QObject::connect(&controller_idle, &QTimer::timeout, &app,
                    [&] { keep_awake.release(QStringLiteral("controller")); });
 
+  // A game's drawer icon starts the app with a link, utdeck://play/<appid> (Lomiri's URL dispatcher, the
+  // click's "urls" hook); Main.qml plays the game as the library's Play does. While the app runs, the
+  // link comes through UriHandler instead.
+  QStringList start_links;
+  for (const QString& arg : app.arguments().mid(1))
+    if (arg.startsWith(QLatin1String("utdeck://")))
+      start_links << arg;
+
   QQmlApplicationEngine engine;
+  engine.rootContext()->setContextProperty(QStringLiteral("startLinks"), start_links);
   engine.rootContext()->setContextProperty(QStringLiteral("library"), &library);
   engine.rootContext()->setContextProperty(QStringLiteral("setup"), &setup);
   engine.rootContext()->setContextProperty(QStringLiteral("steamLaunch"), &steam_launch);

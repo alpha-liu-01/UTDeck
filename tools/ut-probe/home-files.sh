@@ -30,6 +30,13 @@ for f in compatibilitytool.vdf toolmanifest.vdf utdeck-compat set-default.py ste
     cp "$T/steam-compat/$f" "$C/"
 done
 cp "$REPO_DIR/build/win/setmode.exe" "$C/"   # tools/ut-probe/win/build.sh
+# Stage 7.5: Steam's compatibility tool for Linux games (x86-64 under FEX), next to the Windows one; it also
+# needs the x86 system (utdeck-probe/fex-rootfs), which it reports missing where there is none.
+CL=$S/compatibilitytools.d/utdeck-linux
+mkdir -p "$CL"
+for f in compatibilitytool.vdf toolmanifest.vdf utdeck-linux utdeck-linux-thunks; do
+    cp "$T/steam-compat-linux/$f" "$CL/"
+done
 
 # The Wine runtime's scripts and defaults (runtime-push.sh's list); env.sh is wine-env.sh.
 cp "$T/wine-env.sh" "$P/wine/env.sh"
@@ -43,4 +50,4 @@ done
 cp "$T/steam-compat/utdeck-profile.py" "$P/wine/"   # own-run.sh's user folders (stage 4.7)
 
 chmod 755 "$P"/steam/*.sh "$P/steam/steam-library.py" "$P/xwin.py" "$P"/wine/*.sh \
-    "$C/utdeck-compat" "$C/set-default.py" "$C/utdeck-profile.py"
+    "$C/utdeck-compat" "$C/set-default.py" "$C/utdeck-profile.py" "$CL/utdeck-linux" "$CL/utdeck-linux-thunks"

@@ -5,6 +5,7 @@
 #include <QFileSystemWatcher>
 #include <QString>
 #include <QTimer>
+#include <QVariantMap>
 #include <QVector>
 
 // The installed Steam games and the user's own (stage 4.5: wine/own/<id>/game.conf, id "own:<id>"),
@@ -92,6 +93,9 @@ public:
   Q_INVOKABLE QString preparing(const QString& app_id) const;
   // Stage 4.8: the game's row in the library, or -1 (the grid's selection kept across a refresh).
   Q_INVOKABLE int indexOf(const QString& app_id) const;
+  // A game's {title, cover} (cover a file URL or empty), or an empty map for a game not in the library
+  // (a drawer icon's link, utdeck://play/<appid>, names a game by its id alone).
+  Q_INVOKABLE QVariantMap gameInfo(const QString& app_id) const;
 
 signals:
   void countChanged();

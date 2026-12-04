@@ -118,3 +118,31 @@ waiting, the job restarts it once and waits for the fresh sign-in.
   started and quit. **3.8 done.**
 - 2026-11-20: a signed-out Steam stalled a start (its server dropped the sign-in, next try in
   582 s); `play` now restarts a client that stays signed out.
+
+## The drawer icons through UTDeck's app (2026-12-03, apps 0.3.79-0.3.81)
+
+Checked before the first alpha: the icons still started their games (Celeste, UTDeck closed: started, played, quit
+cleanly), but **K1 was still there**: started sideways, the game came up portrait until the phone was turned. A
+game started by hidden Steam alone belongs to no app, so Lomiri has no orientation rule for its window; from
+UTDeck's library, its windows carry UTDeck's app id (Wine patch 0016) and get the app's landscape-only rule.
+- **The icons now start the game through the app** (0.3.80): `steam-library.py` writes `Exec=lomiri-url-dispatcher
+  utdeck://play/<appid>` (and `X-Lomiri-Supported-Orientations=landscape`); the click registers the `utdeck`
+  scheme with Lomiri's URL dispatcher (`utdeck.url-dispatcher`, the manifest's `urls` hook) and its desktop entry
+  takes the link (`launcher.sh %u`). The app reads the link at start (its arguments) or while running (Lomiri's
+  `UriHandler`) and plays the game as the library's Play does (refused while a game runs, ignored during the
+  first-time setup). With UTDeck closed and with it open: landscape from the start, one card (the maintainer).
+- **Back to the drawer** (0.3.81): a game started from its icon that ends without a problem closes the app, so the
+  player comes back to where the icon was tapped (one that ended with a problem keeps the app open to show it).
+  With Steam's switch off, the 45 s stop of Steam goes to a user timer outside the app (`utdeck-steam-stop`, which
+  Lomiri does not end with the app; the next game's start calls it off), since the app's own timer ends with it.
+- Since 0.3.79 the click also carries Steam's compatibility tool for Linux games (`compatibilitytools.d/
+  utdeck-linux`), until then put on the phone by hand.
+K1 is closed for games started from UTDeck or its icons; a game started from Steam's own interface on a PC (remote
+play, not used) would still be outside the app.
+- 2026-12-03: **0.3.81 on the Ace 5**: started from Celeste's icon with UTDeck closed and with it open, the game
+  quit back to the drawer, UTDeck closed; from the library's Play it came back to the library (the maintainer).
+  **Two Celeste icons in the drawer** afterwards, with one desktop file on disk (none elsewhere in the home folder
+  nor in Lomiri's `XDG_DATA_DIRS`): Celeste was the only game launched from its old entry (`systemd-run ...
+  steam-service.sh play`) before `steam-library.py` replaced the file (written beside it, renamed over it), and
+  Lomiri kept that launched app next to the new entry. Gone after a Lomiri restart (the maintainer). New installs
+  write the entries with the new command once, so they do not meet it.

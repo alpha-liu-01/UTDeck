@@ -24,6 +24,51 @@ Window {
     readonly property bool gameOwnsFront: library.runningGame !== "" && library.gameInFront
                                           && library.runningGameProblem === "" && !steamLaunch.waitingForUser
 
+    // A game's icon in Lomiri's app drawer starts it through this app (utdeck://play/<appid>, the click's
+    // URL handler; steam-library.py writes the icons), so that it runs as from the library: its windows
+    // part of this app, landscape from the start (3.S's K1: started by hidden Steam alone, a game sideways
+    // came up portrait), one card, the app knowing it runs. Played as the library's Play does, from the
+    // library's page (other pages over it are closed first); refused there while a game runs. Not during
+    // the first-time setup.
+    function openLink(link) {
+        const m = /^utdeck:\/\/play\/([^/?#]+)/.exec(link)
+        if (!m)
+            return
+        const appId = decodeURIComponent(m[1])
+        const info = library.gameInfo(appId)
+        if (!info.title) {
+            console.log("UTDeck: " + link + ": no such game in the library")
+            return
+        }
+        while (pageStack.depth > 1 && !(pageStack.currentPage && typeof pageStack.currentPage.playGame === "function"))
+            pageStack.pop()
+        const page = pageStack.currentPage
+        if (!page || typeof page.playGame !== "function") {
+            console.log("UTDeck: " + link + ": not played (the library is not open)")
+            return
+        }
+        if (page.playGame(appId, info.title, info.cover || ""))
+            window.linkGame = appId
+    }
+
+    // The game a drawer icon started: when it ends without a problem, the app closes, back to where the
+    // icon was tapped (as a game started from the library comes back to the library). A game that ended
+    // with a problem keeps the app open to show it.
+    property string linkGame: ""
+
+    Connections {
+        target: UriHandler
+        function onOpened(uris) {
+            for (const uri of uris)
+                window.openLink(uri)
+        }
+    }
+
+    Component.onCompleted: Qt.callLater(function() {
+        for (const link of startLinks)
+            window.openLink(link)
+    })
+
     function follow() {
         // Steam waits for the user (a dialog before a game starts, stage 4.3), or the running game's
         // log shows it cannot go on: the app shows itself, even over the game's window.
@@ -320,10 +365,19 @@ Window {
         Connections {
             target: library
             function onRunningGameChanged() {
-                if (library.runningGame === "")
-                    setup.gameEnded()
-                else
+                if (library.runningGame === "") {
+                    const fromLink = window.linkGame !== "" && library.lastGame === window.linkGame
+                                     && library.lastGameProblem === ""
+                    window.linkGame = ""
+                    if (fromLink) {
+                        setup.stopSteamAfterApp()
+                        Qt.callLater(Qt.quit)
+                    } else {
+                        setup.gameEnded()
+                    }
+                } else {
                     setup.gameStarting()
+                }
             }
         }
 

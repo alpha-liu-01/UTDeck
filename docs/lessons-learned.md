@@ -2876,3 +2876,9 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   a change to what a Vulkan surface reports reaches every Vulkan user in the process, including Mesa's own OpenGL
   on Vulkan; test an OpenGL program through zink whenever the Vulkan window system code changes, and read a
   driver's size logic from the code path for the platform in question, not from its comments' general rule.
+- **A game showed twice in Lomiri's app drawer after its entry was rewritten (2026-12-03; gone after a Lomiri
+  restart).** The drawer icons were changed to start games through UTDeck's app, and `steam-library.py` rewrote
+  every entry; Celeste, the only game launched from its old entry in that session, then had two icons, while only
+  one desktop file existed. Lomiri kept the app it had launched from the old entry beside the replaced one; its
+  restart rebuilt the drawer from the files. Lesson: Lomiri's drawer is not a plain view of the desktop files;
+  before looking for a second file, compare with what Lomiri itself has launched, and check after a restart of it.

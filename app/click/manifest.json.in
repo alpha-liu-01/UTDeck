@@ -9,7 +9,8 @@
     "hooks": {
         "utdeck": {
             "apparmor": "utdeck.apparmor",
-            "desktop": "utdeck.desktop"
+            "desktop": "utdeck.desktop",
+            "urls": "utdeck.url-dispatcher"
         }
     }
 }

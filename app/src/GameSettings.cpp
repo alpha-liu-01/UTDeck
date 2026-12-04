@@ -164,6 +164,18 @@ QString InstalledRuntime(const QString& kind)
   return target.startsWith(QLatin1String("runtime-")) ? target.mid(8) : target;
 }
 
+// The x86 system's version (stage 7.5, L6: utdeck-probe/fex-rootfs/Ubuntu_24_04, its UTDECK-BUILD-INFO's first
+// line, "UTDeck x86 system 20261204 (...)"), or "" where there is none.
+QString InstalledX86()
+{
+  QFile file(Wine() + QStringLiteral("/../fex-rootfs/Ubuntu_24_04/UTDECK-BUILD-INFO"));
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    return QString();
+  static const QRegularExpression first(QStringLiteral("^UTDeck x86 system (\\S+)"));
+  const QRegularExpressionMatch m = first.match(QString::fromUtf8(file.readLine()));
+  return m.hasMatch() ? m.captured(1) : QString();
+}
+
 // The version runtimes.list names for a kind (its "KIND VERSION SHA256 URL" line; the last one wins, as
 // in get-runtime.sh), or "".
 QString ListedRuntime(const QString& kind)
@@ -614,14 +626,17 @@ void GameSettings::downloadProton()
 QVariantList GameSettings::runtimes() const
 {
   QVariantList out;
-  for (const QString& kind : {QStringLiteral("default"), QStringLiteral("proton")})
+  for (const QString& kind : {QStringLiteral("default"), QStringLiteral("proton"), QStringLiteral("x86")})
   {
     const QString installed =
-        QFileInfo(RuntimeLink(kind) + QStringLiteral("/bin/wine")).isExecutable() ? InstalledRuntime(kind) : QString();
+        kind == QLatin1String("x86") ? InstalledX86()
+        : QFileInfo(RuntimeLink(kind) + QStringLiteral("/bin/wine")).isExecutable() ? InstalledRuntime(kind) : QString();
     const QString listed = ListedRuntime(kind);
     QVariantMap r;
     r[QStringLiteral("kind")] = kind;
-    r[QStringLiteral("name")] = kind == QLatin1String("proton") ? tr("Proton 11") : tr("Default (Wine 11.16)");
+    r[QStringLiteral("name")] = kind == QLatin1String("proton") ? tr("Proton 11")
+                                : kind == QLatin1String("x86") ? tr("x86 system (Linux games)")
+                                                               : tr("Default (Wine 11.16)");
     r[QStringLiteral("installed")] = installed;
     r[QStringLiteral("listed")] = listed;
     r[QStringLiteral("update")] = !installed.isEmpty() && !listed.isEmpty() && NewerRuntime(listed, installed);
@@ -633,7 +648,7 @@ QVariantList GameSettings::runtimes() const
 void GameSettings::updateRuntime(const QString& kind)
 {
   if (m_download.state() != QProcess::NotRunning ||
-      (kind != QLatin1String("default") && kind != QLatin1String("proton")))
+      (kind != QLatin1String("default") && kind != QLatin1String("proton") && kind != QLatin1String("x86")))
     return;
   m_download_result.clear();
   m_download_kind = kind;

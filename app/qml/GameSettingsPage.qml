@@ -258,6 +258,16 @@ Page {
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
             }
 
+            // A Linux game without the x86 system on the phone (stage 7.5, L6): it cannot start; the system is
+            // a download in Settings (utdeck-linux logs it missing).
+            Label {
+                width: parent.width
+                visible: page.linuxGame && !gameSettings.runtimes.some(function(r) { return r.kind === "x86" && r.installed !== "" })
+                wrapMode: Text.Wrap
+                color: theme.palette.normal.negative
+                text: i18n.tr("This Linux game needs the x86 system, which is not on this phone yet: download it in Settings, under Wine.")
+            }
+
             // --- The graphics driver of a Linux game (stage 7.5 step 6; FEX's thunks, L13) ---
             OptionSelector {
                 id: thunkSelector

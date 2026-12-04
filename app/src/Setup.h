@@ -110,6 +110,11 @@ public:
   Q_INVOKABLE void gameEnded();
   // A game is being started or runs: a pending stop of Steam (gameEnded) is called off.
   Q_INVOKABLE void gameStarting();
+  // The app is closing after a game started from its drawer icon ended (Main.qml): with Steam's switch
+  // off, Steam's stop 45 s later goes to a user timer outside the app (utdeck-steam-stop), since Lomiri
+  // ends the app's own processes with it; gameStarting() calls it off. It does not wait for downloads,
+  // as gameEnded()'s stop does.
+  Q_INVOKABLE void stopSteamAfterApp();
 
 signals:
   void neededChanged();

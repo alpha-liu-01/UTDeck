@@ -104,16 +104,18 @@ Page {
     property bool keyUsed: false
     readonly property bool showFocus: controllers.controllerUsed || page.keyUsed
 
+    // true when the game was started (a drawer icon's link needs to know, Main.qml)
     function playGame(appId, title, cover) {
-        if (library.play(appId)) {
-            setup.gameStarting()
-            page.starting = title
-            page.startingOwn = library.isOwn(appId)
-            startingTimer.restart()
-            // The starting page (stage 4.3) follows this launch until the game's window is in front.
-            steamLaunch.expect(appId)
-            page.pageStack.push(Qt.resolvedUrl("StartingPage.qml"), {appId: appId, title: title, cover: cover})
-        }
+        if (!library.play(appId))
+            return false
+        setup.gameStarting()
+        page.starting = title
+        page.startingOwn = library.isOwn(appId)
+        startingTimer.restart()
+        // The starting page (stage 4.3) follows this launch until the game's window is in front.
+        steamLaunch.expect(appId)
+        page.pageStack.push(Qt.resolvedUrl("StartingPage.qml"), {appId: appId, title: title, cover: cover})
+        return true
     }
 
     function openGamePage(appId, title) {

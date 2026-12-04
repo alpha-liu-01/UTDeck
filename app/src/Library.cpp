@@ -209,6 +209,14 @@ void Library::refresh()
     emit countChanged();
 }
 
+QVariantMap Library::gameInfo(const QString& app_id) const
+{
+  const int i = indexOf(app_id);
+  if (i < 0)
+    return {};
+  return {{QStringLiteral("title"), m_games[i].title}, {QStringLiteral("cover"), m_games[i].cover}};
+}
+
 int Library::indexOf(const QString& app_id) const
 {
   for (int i = 0; i < m_games.size(); ++i)

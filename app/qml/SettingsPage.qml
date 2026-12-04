@@ -181,7 +181,10 @@ Page {
 
                     width: column.width
                     spacing: units.gu(1)
-                    visible: modelData.installed !== "" || done
+                    // the x86 system is offered for download where it is missing (Proton's base only from a game's page)
+                    readonly property bool missingX86: modelData.kind === "x86" && modelData.installed === ""
+                                                      && modelData.listed !== ""
+                    visible: modelData.installed !== "" || done || missingX86
 
                     ListItem {
                         width: parent.width
@@ -192,17 +195,20 @@ Page {
                             id: runtimeLayout
 
                             title.text: modelData.name
-                            subtitle.text: modelData.update ? i18n.tr("Version %1, update available: %2").arg(modelData.installed).arg(modelData.listed)
-                                                            : i18n.tr("Version %1").arg(modelData.installed)
+                            subtitle.text: missingX86 ? i18n.tr("Not on this phone. Steam's Linux games need it: about 430 MB to download, 1.6 GB once unpacked.")
+                                           : modelData.update ? i18n.tr("Version %1, update available: %2").arg(modelData.installed).arg(modelData.listed)
+                                                              : i18n.tr("Version %1").arg(modelData.installed)
+                            subtitle.maximumLineCount: 3
+                            subtitle.wrapMode: Text.Wrap
                         }
                     }
 
                     Row {
                         spacing: units.gu(1.5)
-                        visible: modelData.update || busy
+                        visible: modelData.update || busy || missingX86
 
                         Button {
-                            text: i18n.tr("Update")
+                            text: missingX86 ? i18n.tr("Download") : i18n.tr("Update")
                             color: theme.palette.normal.positive
                             enabled: !gameSettings.downloading
                             onClicked: gameSettings.updateRuntime(modelData.kind)
@@ -219,7 +225,8 @@ Page {
                         width: parent.width
                         visible: busy || done
                         wrapMode: Text.Wrap
-                        text: busy ? i18n.tr("Downloading and installing (about 200 MB to download, a few minutes)...")
+                        text: busy ? (modelData.kind === "x86" ? i18n.tr("Downloading and installing (about 430 MB to download, a few minutes)...")
+                                                               : i18n.tr("Downloading and installing (about 200 MB to download, a few minutes)..."))
                                    : gameSettings.downloadResult
                     }
                 }

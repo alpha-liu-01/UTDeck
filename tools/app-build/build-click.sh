@@ -47,7 +47,7 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$root:/src" -w /src utde
   rm -rf '$stage'
   mkdir -p '$stage/lib/aarch64-linux-gnu/qt6/plugins/wayland-shell-integration'
   aarch64-linux-gnu-strip -o '$stage/utdeck' build/app/utdeck
-  cp app/click/launcher.sh app/click/utdeck.desktop app/click/utdeck.apparmor app/click/utdeck.svg '$stage/'
+  cp app/click/launcher.sh app/click/utdeck.desktop app/click/utdeck.apparmor app/click/utdeck.svg app/click/utdeck.url-dispatcher '$stage/'
   # The first-time setup (stage 4.2): its script, and every UTDeck file a home folder needs, at its
   # place (tools/ut-probe/home-files.sh), with the version they came with.
   mkdir -p '$stage/setup'
