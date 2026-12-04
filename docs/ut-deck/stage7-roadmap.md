@@ -509,3 +509,17 @@ with several builds runs the one first in the order above.
   game gets where it makes sense. Desk Job's open problems move there:
   [stage7.5-linux-games-roadmap.md](stage7.5-linux-games-roadmap.md). Also seen: Desk Job's "Use Native
   Resolution" gives the same GPU fault picture (native is the X screen's portrait size to the game).
+- 2026-12-03: **7.4 built: choosing the build of a Steam game** (for the first alpha; app 0.3.83, not yet on the phone).
+  `appinfo.py` adds a column, the game's builds best first in the maintainer's order (Linux ARM64, Windows ARM64,
+  Linux x86-64, Windows x86-64, Linux x86, Windows x86), from its launch entries' system and CPU (`oslist`,
+  `osarch`; a CPU not given counts as x86-64, which Steam's data mostly leaves out). Read on the Ace 5: Goat
+  Simulator "linux-64 windows-64 linux-32", Desk Job, Celeste and BeamNG.drive "linux-64 windows-64", the
+  Windows-only games "windows-64". BeamNG.drive's Windows ARM64 build is not in Steam's data (its launcher picks
+  it inside the Windows files), so **`builds.list`** (shipped) names it: `284160 windows`. `steam-game.sh install`
+  takes the user's choice (`wine/builds.conf`), else the list's, else the order (Linux ARM64 skipped: no route yet;
+  a Linux build without the x86 system falls back to the Windows one where there is one) and maps the game to
+  `utdeck-linux` or `utdeck-proton` (a Windows-only game needs no mapping); `steam-game.sh build APPID
+  auto|windows|linux` changes it for an installed game (Steam restarted; it downloads the other build's files by
+  itself). Tried on the PC with stand-ins in every case. The app: the Steam library page offers Linux-only games
+  (it said "Linux only: not playable yet"), and a game with both builds gets a "Build" choice on its page
+  (Automatic, Windows, Linux), applied on saving in a user unit of its own.

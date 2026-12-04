@@ -23,7 +23,8 @@ class SteamGames : public QObject
 {
   Q_OBJECT
   // {appId, name, systems, sizeMb, cover, installed, windows (has a Windows build), cloud ("auto",
-  // "api" or "": how the game uses Steam Cloud, appinfo.py)}, sorted by name.
+  // "api" or "": how the game uses Steam Cloud, appinfo.py), builds (stage 7.4: best first in the
+  // maintainer's order), playable (a Windows build, or a Linux x86-64 or x86 one)}, sorted by name.
   Q_PROPERTY(QVariantList games READ games NOTIFY gamesChanged)
   Q_PROPERTY(bool loading READ loading NOTIFY gamesChanged)
   // The downloads in progress: {appId, name, percent (-1 while unknown), doneMb, totalMb (0 while

@@ -164,6 +164,38 @@ QString InstalledRuntime(const QString& kind)
   return target.startsWith(QLatin1String("runtime-")) ? target.mid(8) : target;
 }
 
+// Stage 7.4: a Steam game's builds, best first in the maintainer's order (appinfo.py's last column, e.g.
+// "linux-64 windows-64"; about 0.1 s on the OnePlus Ace 5), and the user's choice of build (wine/builds.conf,
+// "APPID windows|linux", written by steam-game.sh build), "auto" without one.
+QStringList GameBuilds(const QString& app_id)
+{
+  QProcess p;
+  p.start(QStringLiteral("python3"), {QStringLiteral("-I"), QDir::homePath() + QStringLiteral("/utdeck-probe/appinfo.py"), app_id});
+  if (!p.waitForFinished(5000))
+  {
+    p.kill();
+    p.waitForFinished(1000);
+    return {};
+  }
+  const QStringList f = QString::fromUtf8(p.readAllStandardOutput()).trimmed().split(QLatin1Char('\t'));
+  return f.size() > 6 ? f[6].split(QLatin1Char(' '), Qt::SkipEmptyParts) : QStringList();
+}
+
+QString BuildChoice(const QString& app_id)
+{
+  QFile file(Wine() + QStringLiteral("/builds.conf"));
+  QString choice = QStringLiteral("auto");
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    return choice;
+  for (const QString& line : QString::fromUtf8(file.readAll()).split(QLatin1Char('\n')))
+  {
+    const QStringList f = line.simplified().split(QLatin1Char(' '));
+    if (f.size() >= 2 && f[0] == app_id && (f[1] == QLatin1String("windows") || f[1] == QLatin1String("linux")))
+      choice = f[1];
+  }
+  return choice;
+}
+
 // The x86 system's version (stage 7.5, L6: utdeck-probe/fex-rootfs/Ubuntu_24_04, its UTDECK-BUILD-INFO's first
 // line, "UTDeck x86 system 20261204 (...)"), or "" where there is none.
 QString InstalledX86()
@@ -398,6 +430,12 @@ QVariantMap GameSettings::load(const QString& app_id) const
   // Stage 7.5 step 6: a Steam game run by utdeck-linux (a Linux game under FEX) gets only the settings
   // that apply to it, and the thunks.
   s[QStringLiteral("linux")] = !app_id.startsWith(kOwnPrefix) && SteamTool(app_id) == QLatin1String("utdeck-linux");
+  // Stage 7.4: the game's builds and the user's choice among them (a Steam game).
+  if (!app_id.startsWith(kOwnPrefix))
+  {
+    s[QStringLiteral("builds")] = GameBuilds(app_id);
+    s[QStringLiteral("build")] = BuildChoice(app_id);
+  }
   const QString thunks = env.value(QStringLiteral("UTDECK_FEX_THUNKS"));
   s[QStringLiteral("thunks")] = kThunks.contains(thunks) ? thunks : QStringLiteral("off");
   // The game's own overlay level, or "" for the one in Settings (user.env).
@@ -453,6 +491,18 @@ bool GameSettings::save(const QString& app_id, const QVariantMap& s)
   const QString path = envPath(app_id);
   if (path.isEmpty())
     return false;
+  // Stage 7.4: a new choice of build: steam-game.sh maps the game to the build's tool (Steam restarted for a
+  // moment; it then downloads the build's files by itself), in a user unit of its own, so that closing the app
+  // cannot leave Steam stopped halfway.
+  const QString build = s.value(QStringLiteral("build")).toString();
+  if (!app_id.startsWith(kOwnPrefix) &&
+      (build == QLatin1String("auto") || build == QLatin1String("windows") || build == QLatin1String("linux")) &&
+      build != BuildChoice(app_id))
+    QProcess::startDetached(QStringLiteral("systemd-run"),
+                            {QStringLiteral("--user"), QStringLiteral("--collect"), QStringLiteral("--quiet"),
+                             QStringLiteral("--unit=utdeck-build-") + app_id, QStringLiteral("sh"),
+                             QDir::homePath() + QStringLiteral("/utdeck-probe/steam/steam-game.sh"),
+                             QStringLiteral("build"), app_id, build});
   const QHash<QString, QString> defaults = ReadEnv(Wine() + QStringLiteral("/defaults.env"));
   // Each setting's line, or "" for none (its default applies).
   QHash<QString, QString> want;

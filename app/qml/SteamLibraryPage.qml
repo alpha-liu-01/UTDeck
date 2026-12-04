@@ -180,10 +180,10 @@ Page {
                         width: parent.width
                         textSize: Label.Small
                         color: item.modelData.installed ? theme.palette.normal.positive
-                               : !item.modelData.windows ? theme.palette.normal.negative
+                               : !item.modelData.playable ? theme.palette.normal.negative
                                : theme.palette.normal.backgroundSecondaryText
                         text: item.modelData.installed ? i18n.tr("Installed")
-                              : !item.modelData.windows ? i18n.tr("Linux only: not playable yet")
+                              : !item.modelData.playable ? i18n.tr("No build UTDeck can run")
                               : item.modelData.sizeMb > 0 ? i18n.tr("%1 MB").arg(item.modelData.sizeMb) : ""
                     }
                 }
@@ -201,11 +201,14 @@ Page {
                 Label {
                     width: parent.width
                     wrapMode: Text.Wrap
-                    text: !item.modelData.windows
-                          ? i18n.tr("This game has no Windows build, which UTDeck runs; Linux games come later.")
-                          : i18n.tr("Its Windows build: about %1 MB. Free on the phone: %2 MB.").arg(item.modelData.sizeMb).arg(steamGames.freeMb())
-                          + (item.modelData.systems.indexOf("linux") >= 0
-                             ? " " + i18n.tr("It also has a Linux build: Steam is told to install the Windows one (it restarts for a moment).") : "")
+                    text: !item.modelData.playable
+                          ? i18n.tr("This game has no build UTDeck can run (Windows, or Linux for x86).")
+                          : (item.modelData.windows && item.modelData.sizeMb > 0
+                             ? i18n.tr("Its Windows build: about %1 MB. ").arg(item.modelData.sizeMb) : "")
+                            + i18n.tr("Free on the phone: %1 MB.").arg(steamGames.freeMb())
+                            + (item.modelData.windows && item.modelData.systems.indexOf("linux") >= 0
+                               ? " " + i18n.tr("It has a Windows and a Linux build: UTDeck installs one by its order (a Linux build first on the same processor, where the x86 system is on the phone; Steam restarts for a moment). The game's page can change it later.")
+                               : !item.modelData.windows ? " " + i18n.tr("A Linux game: it runs under FEX and needs the x86 system (Settings, under Wine).") : "")
                 }
 
                 Button {
@@ -213,7 +216,7 @@ Page {
 
                     text: i18n.tr("Install")
                     color: theme.palette.normal.positive
-                    enabled: item.modelData.windows && steamGames.task.appId === undefined
+                    enabled: item.modelData.playable && steamGames.task.appId === undefined
                     // On to the Downloads page, which follows it (Steam's Install window comes over it).
                     onClicked: {
                         if (steamGames.install(item.modelData.appId, item.modelData.name))

@@ -2,7 +2,7 @@
 """UTDeck stage 4.7: read Steam's appinfo.vdf, its local copy of each app's public data. Reads only.
 
     appinfo.py [--library] [APPID...]     one line per app, tab-separated:
-                                          appid, type, systems, Windows size in MB, name, cloud
+                                          appid, type, systems, Windows size in MB, name, cloud, builds
 
 --library: the apps in Steam's library cache (appcache/librarycache/<appid>/: Steam caches the art of
 every game in the user's library), the user's games; with APPIDs, only those. Without either, every
@@ -113,6 +113,38 @@ def cloud(info):
         return ""
 
 
+# The maintainer's order of builds (stage 7.4, 2026-12-01): a native build before a translated one, and on the
+# same CPU a Linux build before a Windows one.
+BUILD_ORDER = ["linux-arm64", "windows-arm64", "linux-64", "windows-64", "linux-32", "windows-32"]
+
+
+def builds(info):
+    """builds (stage 7.4): the game's Linux and Windows builds, best first in BUILD_ORDER, from its launch entries'
+    system and CPU (config oslist and osarch: "64", "32", or "arm64"), or its systems where no launch entry
+    names one. A build whose CPU is not given counts as x86-64 (Steam's data mostly leaves it out: Celeste, a
+    32-bit Windows exe in Goat Simulator). A Windows ARM64 build that a game's launcher picks by itself inside its
+    Windows files (BeamNG.drive) is not visible here: game-defaults.env names such games (UTDECK_BUILD)."""
+    common = info.get("common", {})
+    systems = [x for x in str(common.get("oslist", "")).split(",") if x]
+    found = set()
+    launch = info.get("config", {}).get("launch", {}) if isinstance(info.get("config"), dict) else {}
+    for entry in (launch or {}).values():
+        if not isinstance(entry, dict):
+            continue
+        config = entry.get("config", {}) if isinstance(entry.get("config"), dict) else {}
+        oses = [x for x in str(config.get("oslist", "")).split(",") if x] or (systems if len(systems) == 1 else [])
+        arch = str(config.get("osarch", "")).lower()
+        arch = "arm64" if arch in ("arm64", "aarch64") else "32" if arch == "32" else "64"
+        for os_ in oses:
+            if os_ in ("linux", "windows"):
+                found.add(os_ + "-" + arch)
+    if not any(b.startswith(os_) for b in found for os_ in ("linux", "windows")):
+        for os_ in systems or ["windows"]:
+            if os_ in ("linux", "windows"):
+                found.add(os_ + "-64")
+    return [b for b in BUILD_ORDER if b in found]
+
+
 def main():
     args = sys.argv[1:]
     wanted = {int(a) for a in args if a.isdigit()}
@@ -125,7 +157,7 @@ def main():
             continue
         common = info.get("common", {})
         print("\t".join([str(appid), str(common.get("type", "")).lower(), common.get("oslist", ""),
-                         str(windows_size(info)), common.get("name", ""), cloud(info)]))
+                         str(windows_size(info)), common.get("name", ""), cloud(info), " ".join(builds(info))]))
 
 
 main()

@@ -88,6 +88,13 @@ Page {
     readonly property bool linuxGame: !!page.s.linux
     // FEX's thunks (stage 7.5, L13): off is the emulated x86-64 drivers, the default.
     readonly property var thunkValues: ["off", "gl", "vk", "glvk"]
+    // Stage 7.4: the build a Steam game runs, where it has a Windows build and a Linux one UTDeck can run
+    // (x86-64 or x86, under FEX): auto (the maintainer's order), windows or linux
+    readonly property var buildValues: ["auto", "windows", "linux"]
+    readonly property var gameBuilds: page.s.builds || []
+    readonly property bool buildChoice: !library.isOwn(page.appId)
+                                        && gameBuilds.some(function(b) { return b.indexOf("windows-") === 0 })
+                                        && gameBuilds.some(function(b) { return b === "linux-64" || b === "linux-32" })
     readonly property var switchRows: [
         {id: "boost", title: i18n.tr("CPU boost"), subtitle: i18n.tr("Higher CPU clocks for the game: a few frames per second more, a little warmer.")},
         {id: "pause", title: i18n.tr("Pause when not in front"), subtitle: i18n.tr("Freezes the game while the phone is locked or another app is in front.")},
@@ -127,6 +134,7 @@ Page {
             fexStats: switches.fexStats,
             touch: switches.touch,
             thunks: page.thunkValues[thunkSelector.selectedIndex] || "off",
+            build: page.buildValues[buildSelector.selectedIndex] || "auto",
             advanced: advancedArea.text
         }
     }
@@ -155,6 +163,7 @@ Page {
         switches.fexStats = !!settings.fexStats
         switches.touch = !!settings.touch
         thunkSelector.selectedIndex = Math.max(0, page.thunkValues.indexOf(settings.thunks || "off"))
+        buildSelector.selectedIndex = Math.max(0, page.buildValues.indexOf(settings.build || "auto"))
         argsField.text = settings.args || ""
         advancedArea.text = settings.advanced || ""
         // The switch rows made again: a tapped switch no longer follows its binding.
@@ -256,6 +265,27 @@ Page {
                 width: parent.width
                 placeholderText: i18n.tr("for example -force-vulkan")
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+            }
+
+            // --- The build (stage 7.4): Windows or Linux, for a game that has both ---
+            OptionSelector {
+                id: buildSelector
+
+                width: parent.width
+                visible: page.buildChoice
+                text: i18n.tr("Build")
+                model: [i18n.tr("Automatic (UTDeck's order: a Linux build before a Windows one on the same processor)"),
+                        i18n.tr("Windows"),
+                        i18n.tr("Linux (x86, through FEX)")]
+            }
+
+            Label {
+                width: parent.width
+                visible: page.buildChoice
+                wrapMode: Text.Wrap
+                color: theme.palette.normal.backgroundSecondaryText
+                text: (page.linuxGame ? i18n.tr("It runs its Linux build now.") : i18n.tr("It runs its Windows build now."))
+                      + " " + i18n.tr("A change restarts Steam for a moment when saved; Steam then downloads the other build's files (often only a small part: games share most of them), and the game runs it from its next start. A Linux build needs the x86 system (Settings, under Wine).")
             }
 
             // A Linux game without the x86 system on the phone (stage 7.5, L6): it cannot start; the system is

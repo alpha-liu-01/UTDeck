@@ -96,6 +96,12 @@ SteamGames::SteamGames(SteamLaunch* launch, QObject* parent) : QObject(parent), 
       game[QStringLiteral("installed")] = Installed(f[0]);
       game[QStringLiteral("windows")] = f[2].isEmpty() || f[2].contains(QLatin1String("windows"));
       game[QStringLiteral("cloud")] = f.size() > 5 ? f[5].trimmed() : QString();
+      // Stage 7.4: its builds, best first in the maintainer's order ("linux-64 windows-64"), and whether UTDeck
+      // can run one of them (a Windows build, or a Linux x86-64 or x86 one under FEX)
+      const QStringList builds = f.size() > 6 ? f[6].trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts) : QStringList();
+      game[QStringLiteral("builds")] = builds;
+      game[QStringLiteral("playable")] = game[QStringLiteral("windows")].toBool() ||
+                                         builds.contains(QLatin1String("linux-64")) || builds.contains(QLatin1String("linux-32"));
       games << game;
     }
     std::sort(games.begin(), games.end(), [](const QVariant& a, const QVariant& b) {

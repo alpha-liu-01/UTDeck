@@ -1,0 +1,7 @@
+# UTDeck stage 7.4: games whose best build Steam's data does not show, one a line: APPID windows|linux, a # starts a
+# comment. steam-game.sh reads it when it installs a game or the game's build is set back to automatic (after the
+# user's own choice, wine/builds.conf, which wins). Installed next to game-run.sh and replaced with each update.
+# BeamNG.drive: its Windows files hold a Windows ARM64 build (BinArm64) that its launcher picks by itself, native
+# on the phone (stage 7.1: 49.6 fps); Steam's data shows only Windows and Linux x86-64, so the order would pick the
+# Linux x86-64 build under FEX.
+284160 windows

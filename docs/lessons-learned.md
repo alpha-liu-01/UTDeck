@@ -2882,3 +2882,10 @@ Problems met while building UTDeck on the Redmi Note 12 5G (stone). Details in `
   one desktop file existed. Lomiri kept the app it had launched from the old entry beside the replaced one; its
   restart rebuilt the drawer from the files. Lesson: Lomiri's drawer is not a plain view of the desktop files;
   before looking for a second file, compare with what Lomiri itself has launched, and check after a restart of it.
+- **Steam's data does not list every build a game has (2026-12-03; worked around with `builds.list`).** The build
+  order (stage 7.4) reads a game's builds from its launch entries in Steam's app data (`appinfo.py`): system and
+  CPU per entry. BeamNG.drive has a Windows ARM64 build, but its data names only `windows` (no CPU) and
+  `linux`: its own launcher picks the ARM64 executable inside the Windows files. Most games leave the CPU out
+  altogether, so "not given" has to count as x86-64. Lesson: Steam's launch entries say what Steam starts, not
+  what is inside the download; a short list shipped with UTDeck, checked by hand per game, overrides them, and the
+  user's own choice overrides both.
