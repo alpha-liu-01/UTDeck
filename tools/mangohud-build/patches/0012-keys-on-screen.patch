@@ -1,0 +1,167 @@
+UTDeck (stage 8.6): keys on screen, the on-screen keyboard and the edit mode's Add key.
+
+UTDeck's input helper types keyboard keys through a virtual keyboard: from key buttons in the touch layout
+("key:NAME" controls, drawn as any pill) and from an on-screen keyboard (laptop-like, over the bottom half of the
+picture). The helper owns the keyboard's layout: while it shows, the state file has "kb=1", "kbtitle=TEXT",
+"kblit=NAME ..." (the keys down, and Shift, Ctrl or Alt held for the next key) and one
+"kbkey=NAME X0 Y0 X1 Y1 LABEL" a key, its box in picture fractions; this patch draws them over a dark band (the
+pressed and held keys in blue, a long label made smaller to fit its key), above the controls and the edit mode,
+and leaves the controls out while the keyboard takes every finger. The helper looks taps up in the same boxes.
+The edit mode gains a third button, "Add key" (Reset, Add key and Done at 0.38, 0.50 and 0.62 of the width):
+the helper then shows the keyboard, and the key tapped becomes a button.
+
+--- a/src/utdeck_touch.cpp	2026-12-06 15:33:58.201118763 -0500
++++ b/src/utdeck_touch.cpp	2026-12-06 15:33:58.213832721 -0500
+@@ -10,9 +10,13 @@
+ //   the controls off: a tap showed the menu button, which alone is drawn then, for 3 s), and in 8.4's edit mode
+ //   "edit=1", "hidden=NAME ..." and "drag=NAME CX CY" (a control being dragged, drawn where the finger has it);
+ // - the layout's "@opacity X" line scales how visible the controls are (the game's choice in the menu).
+-// The edit mode draws every control (the hidden ones faint and crossed out) over a light dimming, with Reset and
+-// Done at the centre (pills at 0.44 and 0.56 of the width, half the height, 0.09 high: the helper looks taps up
+-// at the same places), and reads the layout again every picture so that a moved control lands at once.
++// The edit mode draws every control (the hidden ones faint and crossed out) over a light dimming, with Reset, Add
++// key and Done at the centre (pills at 0.38, 0.50 and 0.62 of the width, half the height, 0.09 high: the helper
++// looks taps up at the same places), and reads the layout again every picture so that a moved control lands at once.
++// Stage 8.6: while the state has "kb=1", the on-screen keyboard over the bottom half, from the helper's lines:
++// "kbtitle=TEXT", "kblit=NAME ..." (keys down or Shift, Ctrl, Alt held) and one "kbkey=NAME X0 Y0 X1 Y1 LABEL" a
++// key (its box in picture fractions); the helper looks taps up in the same boxes. A key button ("key:NAME") is
++// drawn as any pill.
+ // Translucent, brighter where pressed; drawn on ImGui's foreground list before the in-game menu, so the menu
+ // covers them.
+ #include "utdeck_touch.h"
+@@ -40,6 +44,11 @@
+    float cx, cy, size;
+ };
+ 
++struct Key {
++   std::string name, label;
++   float x0, y0, x1, y1;
++};
++
+ struct Knob {
+    float nx = 0, ny = 0, cx = 0, cy = 0;
+ };
+@@ -63,6 +72,10 @@
+    int hx = 0, hy = 0;
+    bool cursor = false;          // stage 8.5: the cursor in trackpad mode, at (cur_x, cur_y) in picture fractions
+    float cur_x = 0, cur_y = 0;
++   bool kb = false;              // stage 8.6: the on-screen keyboard
++   std::string kb_title;
++   std::vector<Key> keys;
++   std::set<std::string> kb_lit;
+ };
+ 
+ TouchState& state()
+@@ -116,6 +129,10 @@
+    s.edit = false;
+    s.hidden.clear();
+    s.drag_name.clear();
++   s.kb = false;
++   s.kb_title.clear();
++   s.keys.clear();
++   s.kb_lit.clear();
+    while (std::getline(f, line)) {
+       size_t eq = line.find('=');
+       if (eq == std::string::npos)
+@@ -135,6 +152,21 @@
+       } else if (key == "drag") {
+          if (!(in >> s.drag_name >> s.drag_cx >> s.drag_cy))
+             s.drag_name.clear();
++      } else if (key == "kb") {
++         s.kb = line.substr(eq + 1) == "1";
++      } else if (key == "kbtitle") {
++         s.kb_title = line.substr(eq + 1);
++      } else if (key == "kblit") {
++         std::string name;
++         while (in >> name)
++            s.kb_lit.insert(name);
++      } else if (key == "kbkey") {
++         Key k;
++         if (in >> k.name >> k.x0 >> k.y0 >> k.x1 >> k.y1) {
++            in >> std::ws;
++            std::getline(in, k.label);
++            s.keys.push_back(k);
++         }
+       } else if (key == "cursor") {
+          s.cursor = static_cast<bool>(in >> s.cur_x >> s.cur_y);
+       } else if (key == "button") {
+@@ -194,14 +226,14 @@
+          s.state_ino = st.st_ino;
+       }
+    }
+-   return s.on || s.button || s.edit || s.cursor;
++   return s.on || s.button || s.edit || s.cursor || s.kb;
+ }
+ 
+ void utdeck_touch_draw()
+ {
+    TouchState& s = state();
+    std::lock_guard<std::mutex> lk(s.mtx);
+-   if ((!s.on && !s.button && !s.edit && !s.cursor) || (s.controls.empty() && !s.cursor))
++   if ((!s.on && !s.button && !s.edit && !s.cursor && !s.kb) || (s.controls.empty() && !s.cursor && !s.kb))
+       return;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    ImFont* font = utdeck_menu_font();
+@@ -232,6 +264,8 @@
+    for (const Control& c : s.controls) {
+       if (!s.on && !s.edit && (c.name != "menu" || !s.button))   // the controls off: only the menu button a tap
+          continue;                                                  // showed, if any
++      if (s.kb && !s.edit)                                          // 8.6: the keyboard takes every finger
++         continue;
+       bool hidden = s.edit && s.hidden.count(c.name) > 0;
+       bool dragged = s.edit && c.name == s.drag_name;
+       set_alpha(s.edit ? (hidden ? 0.35f : std::max(0.6f, s.opacity)) : s.opacity);
+@@ -290,9 +324,10 @@
+       }
+    }
+ 
+-   if (s.edit) {   // Reset and Done, and what the mode does
+-      struct { const char* label; float cx; ImU32 col; } buttons[2] = {
+-         {"Reset", 0.44f, IM_COL32(80, 84, 96, 235)}, {"Done", 0.56f, IM_COL32(52, 98, 190, 245)}};
++   if (s.edit) {   // Reset, Add key and Done, and what the mode does
++      struct { const char* label; float cx; ImU32 col; } buttons[3] = {
++         {"Reset", 0.38f, IM_COL32(80, 84, 96, 235)}, {"Add key", 0.50f, IM_COL32(80, 84, 96, 235)},
++         {"Done", 0.62f, IM_COL32(52, 98, 190, 245)}};
+       float d = 0.09f * H;
+       for (auto& b : buttons) {
+          ImVec2 c(b.cx * W, 0.5f * H);
+@@ -300,12 +335,38 @@
+          ImVec2 sz = font->CalcTextSizeA(d * 0.45f, FLT_MAX, 0.0f, b.label);
+          dl->AddText(font, d * 0.45f, ImVec2(c.x - sz.x / 2, c.y - sz.y / 2), IM_COL32(255, 255, 255, 255), b.label);
+       }
+-      const char* hint = "Drag a control to move it, tap it to hide or show it";
++      const char* hint = "Drag a control to move it, tap it to hide or show it (a key button: to remove it)";
+       float px = 0.04f * H;
+       ImVec2 sz = font->CalcTextSizeA(px, FLT_MAX, 0.0f, hint);
+       dl->AddText(font, px, ImVec2(W / 2 - sz.x / 2, 0.5f * H + d), IM_COL32(255, 255, 255, 220), hint);
+    }
+ 
++   if (s.kb && !s.keys.empty()) {   // stage 8.6: the on-screen keyboard, over the controls and the edit mode
++      float top = 1.0f, left = 1.0f;
++      for (const Key& k : s.keys) {
++         top = std::min(top, k.y0);
++         left = std::min(left, k.x0);
++      }
++      dl->AddRectFilled(ImVec2(0, (top - 0.06f) * H), ImVec2(W, H), IM_COL32(12, 14, 20, 230));
++      if (!s.kb_title.empty())
++         dl->AddText(font, 0.035f * H, ImVec2(left * W, (top - 0.05f) * H), IM_COL32(236, 238, 242, 255),
++                     s.kb_title.c_str());
++      const float gap = 0.004f * H;
++      for (const Key& k : s.keys) {
++         ImVec2 a(k.x0 * W + gap, k.y0 * H + gap), b(k.x1 * W - gap, k.y1 * H - gap);
++         bool lit = s.kb_lit.count(k.name) > 0;
++         dl->AddRectFilled(a, b, lit ? IM_COL32(52, 98, 190, 255) : IM_COL32(58, 62, 74, 255), 0.012f * H);
++         float px = std::min(0.034f * H, (b.y - a.y) * 0.5f);
++         ImVec2 sz = font->CalcTextSizeA(px, FLT_MAX, 0.0f, k.label.c_str());
++         if (sz.x > (b.x - a.x) * 0.9f && sz.x > 0) {   // a long label on a narrow key: smaller
++            px *= (b.x - a.x) * 0.9f / sz.x;
++            sz = font->CalcTextSizeA(px, FLT_MAX, 0.0f, k.label.c_str());
++         }
++         dl->AddText(font, px, ImVec2((a.x + b.x - sz.x) / 2, (a.y + b.y - sz.y) / 2), IM_COL32(240, 242, 246, 255),
++                     k.label.c_str());
++      }
++   }
++
+    if (s.cursor) {   // stage 8.5: an arrow, its tip at the cursor, white with a dark edge, over everything else
+       // The Windows arrow's outline in its 32-pixel cell, as the compositor draws a real mouse's cursor; the cell is
+       // 2.5 % of the picture's height (32 pixels on a 1264-pixel-high screen), so both cursors look the same, at

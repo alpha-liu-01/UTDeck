@@ -2312,3 +2312,27 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   now have their own page ("Touch settings >"), which keeps the main page at 6 lines, and MangoHud patch 0011 makes
   the text smaller when the lines would not fit, as a safety net. Lesson: a list that grows with each stage needs
   a rule for when it is too long before it gets there; check the menu on the phone after adding a line.
+- **A virtual keyboard hides Lomiri's own on-screen keyboard (stage 8.6, 2026-12-06; designed around).** The plan
+  types screen keys through a uinput keyboard. A probe showed that Lomiri gives its keys to the game window, but
+  also that while any keyboard device exists, Lomiri takes it as a hardware keyboard: a text field in another app
+  brought up no on-screen keyboard, and a keyboard icon showed in the top bar, until the device was removed. A
+  keyboard kept for the whole game would have left the phone without its keyboard in every other app while the
+  game ran. The helper therefore makes the keyboard only while the game is in front and a key can be typed. Lesson:
+  a virtual device is a real device to the desktop around the game; check what the desktop changes when one
+  appears, and keep it only as long as it is needed.
+- **UTDeck lost its app-switcher card again after a game (2026-12-06; self-recovery added, cause likely).** After
+  kbmtest ended, UTDeck's process lived on, but Lomiri showed no card for it, and when the phone locked it was paused
+  (state `T`) with nothing to bring it back. The same as stage 6.1's open entry above. qtmir 0.7.2's code
+  (`Application::updateState`, `setStopTimer`) asks for an app to be stopped 1 s after its own process has no
+  window left, and the library hides while a game is in front; the library came back 1.8 s after kbmtest's windows
+  closed (15:42:29.1 to 15:42:30.9, right after the phone was unlocked from Messages), past that second. The step
+  Lomiri took is not confirmed: qtmir's app-manager log needs a Lomiri restart. It was cleared by stopping UTDeck's
+  app unit over adb (`systemctl --user stop lomiri-app-launch--application-click--utdeck...service`; Steam kept
+  running). The app now recovers by itself: after a game that was in front ends, it shows the library and, if Lomiri
+  has not made it active within 6 s of its own running time, quits, so the next tap on its icon starts it afresh.
+  Tried with app 0.3.89 (the recovery did not need to act): a normal quit brought the library back 1.7 s after
+  the game's windows closed, in the same process and with its card, so qtmir's 1 s rule is not the whole story;
+  and a game swiped away in the app switcher (Wine's "closed from outside") closed UTDeck as designed (stage 4.3:
+  the game's card is UTDeck's). The recovery stays for the rare case; its line in the journal starts "UTDeck: the
+  library was not made active". Lesson: an app that hides its only window lives on a timer in the shell; when the
+  shell can drop it, the app must notice and get out of the way, not wait for a hand on adb.

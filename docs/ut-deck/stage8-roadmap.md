@@ -743,3 +743,59 @@ same slide, which is easier to aim with.
   left. **8.5 done** for Windows games on the default base. Left: Proton's base has patch 0033 built but not yet
   on the phone (it comes with the next runtime release); GDI-only games get no drawn parts (above); the trackpad's
   speed is set only in the in-game menu, not on the game's page in the app.
+
+## 8.6: keys on screen (planned 2026-12-06)
+
+**What it is:** keyboard keys for games played by touch. **Single keys** as buttons of the touch layout, for what a
+controller does not cover (a map key, a quick save), and a **full on-screen keyboard** opened from the in-game menu,
+for the rare text field (a save's name, a chat line). The keys are typed through a **uinput keyboard** (a virtual
+keyboard the helper makes in the kernel, as it makes the virtual pad), so Lomiri sends them to the game's window as
+from a real keyboard and every kind of program gets them.
+
+**The maintainer's answers (2026-12-06):**
+1. **Key buttons are added in the edit mode:** an "Add a key" button there opens the on-screen keyboard; the key
+   tapped becomes a new button in the middle of the picture, then moved, resized or hidden like the other controls.
+2. **The keyboard is laptop-like:** letters, digits, Esc, Tab, Enter, Backspace, Shift, Ctrl, Alt, Space, the
+   arrows, and a row of F1-F12.
+3. **It shows over the bottom half of the picture**, the game visible above it (the text field being typed into).
+
+**First, on the phone (the open checks from "To check before building"):**
+- whether Lomiri gives a uinput keyboard's keys to the focused game window (kbmtest shows every key it gets);
+- whether Lomiri hides its own on-screen keyboard in other apps while a uinput keyboard exists (if it does, the
+  helper makes the keyboard only while the game is in front, or only while a key is down).
+
+**The parts (to be detailed after the checks):**
+- **The layout:** a key button is a control named `key:KEY` (a Linux key name, e.g. `key:F5`), round or pill, with
+  its label; Wine routes a finger on it as on any control, MangoHud draws it, the helper presses the key while the
+  finger is down. Kept with the game's layout edits.
+- **The helper:** the uinput keyboard; the keyboard's state (shown, Shift and Ctrl and Alt held) for MangoHud; while
+  it is shown every finger goes to it (as with the menu); the edit mode's "Add a key".
+- **MangoHud:** the keyboard drawn over the bottom half, the pressed key marked, and the keys' places written for
+  the helper's taps (as the menu's `.geom`).
+- **The menu:** a "Keyboard" line (on the main page) that opens it.
+
+**The exit test:** a game's extra key played from a screen button, and a name typed into a game.
+
+**8.6 status:**
+- 2026-12-06: planned (this section).
+- 2026-12-06: **the two checks on the Ace 5**, with a probe that made a uinput keyboard ("UTDeck virtual keyboard",
+  bus virtual) and typed `utdeck`, F5 and Enter 8 s later, kbmtest in front:
+  1. **Lomiri gives its keys to the game window:** kbmtest got every key as WM_KEYDOWN and WM_KEYUP with the right
+     virtual key and scan codes, WM_CHAR for the letters and Enter, and raw input. No Wine change is needed.
+  2. **While a keyboard exists, Lomiri hides its own on-screen keyboard everywhere** (a text field in another app
+     brought none up; a keyboard icon showed in the top bar) and shows it again once the keyboard is gone. So the
+     helper makes the uinput keyboard **only while the game is in front** (Wine's focus file, patch 0015) **and a key
+     can be typed** (the layout has a key button, the on-screen keyboard is shown, or the edit mode is choosing a
+     key), and removes it otherwise.
+- 2026-12-06: **built** (not yet on the phone), no Wine change:
+  - **The helper:** "UTDeck virtual keyboard" (uinput, the 78 keys below), made and removed by that rule; key buttons
+    (`key:NAME` pills, kept in the game's `utdeck-touch.conf` as `key=NAME`, at most 16); the on-screen keyboard
+    (6 rows of 15 units: Esc F1-F12 Del; the digits row with Backspace; Tab to backslash; Ctrl to Enter; Shift to
+    Shift and Up; Alt, Space, Hide and the arrows) between 4 % and 96 % of the width and 50 % and 95.5 % of the
+    height. A key is down while its finger is; Shift, Ctrl and Alt are tapped first and held with the next key; Hide
+    closes it. The menu's main page has a "Keyboard" line; the edit mode has "Add key" (the next key tapped becomes
+    a button, above the middle) and a tap on a key button removes it; Reset removes them all. Tried on the PC with
+    a stand-in device: the keyboard types (h, i, Shift+1), the device is there only while the keyboard shows and
+    goes when the game leaves the front, and an added F5 button types F5.
+  - **MangoHud patch 0012:** the keyboard drawn from the helper's lines, the edit mode's three buttons.
+  - **The app 0.3.88** (it carries the helper).

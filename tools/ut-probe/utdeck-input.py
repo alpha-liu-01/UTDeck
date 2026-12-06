@@ -55,7 +55,14 @@ another line or closing the menu drops it, so stepping through the values (a fra
 panel's mode) changes nothing. The lines: Resume; Frame limit, Overlay and Performance level; Quit the game
 (a second A confirms; if the game is still there 10 s later the line becomes Force quit). With touch controls
 or touch as mouse, a "Touch settings >" line opens a page of their lines (8.5), ending with Back; on that page
-B (or Back) returns to the main page, and Home closes the whole menu.
+B (or Back) returns to the main page, and Home closes the whole menu. With touch, a "Keyboard" line shows the
+on-screen keyboard (8.6).
+
+Keys on screen (8.6, docs/ut-deck/stage8-roadmap.md): key buttons in the touch layout ("key:NAME" controls, added
+in the edit mode with Add key and kept in the game's utdeck-touch.conf as "key=NAME") and the on-screen keyboard
+type through "UTDeck virtual keyboard", a uinput keyboard Lomiri sends to the window in front. While any keyboard
+exists Lomiri hides its own on-screen keyboard in every app, so this one exists only while the game is in front
+(UTDECK_FOCUS_FILE) and something can type.
 Values and choices come from the environment game-run.sh sets: UTDECK_MENU_TITLE, UTDECK_FPS_LIMIT and
 UTDECK_MENU_FPS_CHOICES ("30 45 60 ..."), UTDECK_OVERLAY, UTDECK_THERMAL_LEVEL and UTDECK_MENU_LEVELS
 ("1:name,2:name,..."; no list, no line). A change runs UTDECK_MENU_HOOK with two words (fps 30, overlay
@@ -459,6 +466,8 @@ class Menu:
                           "now": trackpad_speed()})
         self.pages = {"main": main}
         self.titles = {"main": self.title}
+        if os.environ.get("UTDECK_TOUCH_LAYOUT", ""):   # stage 8.6: the on-screen keyboard, over the bottom half
+            main.append({"key": "kbd", "label": "Keyboard"})
         if touch:
             main.append({"key": "page", "label": "Touch settings >", "page": "touch"})
             self.pages["touch"] = touch + [{"key": "back", "label": "Back"}]
@@ -785,6 +794,110 @@ def menu_step(menu, ctl, action):
 
 TRACKPAD_SPEEDS = (50, 75, 100, 125, 150, 200, 250, 300)
 
+# --- stage 8.6: keys on screen ---
+
+# The keys UTDeck types, by their Linux names (linux/input-event-codes.h without "KEY_") and codes.
+KEYCODES = {"ESC": 1, "MINUS": 12, "EQUAL": 13, "BACKSPACE": 14, "TAB": 15, "LEFTBRACE": 26, "RIGHTBRACE": 27,
+            "ENTER": 28, "LEFTCTRL": 29, "SEMICOLON": 39, "APOSTROPHE": 40, "GRAVE": 41, "LEFTSHIFT": 42,
+            "BACKSLASH": 43, "COMMA": 51, "DOT": 52, "SLASH": 53, "RIGHTSHIFT": 54, "LEFTALT": 56, "SPACE": 57,
+            "F11": 87, "F12": 88, "HOME": 102, "UP": 103, "PAGEUP": 104, "LEFT": 105, "RIGHT": 106, "END": 107,
+            "DOWN": 108, "PAGEDOWN": 109, "INSERT": 110, "DELETE": 111}
+KEYCODES.update({str((i + 1) % 10): 2 + i for i in range(10)})                     # 1-9, 0
+KEYCODES.update({c: 16 + i for i, c in enumerate("QWERTYUIOP")})
+KEYCODES.update({c: 30 + i for i, c in enumerate("ASDFGHJKL")})
+KEYCODES.update({c: 44 + i for i, c in enumerate("ZXCVBNM")})
+KEYCODES.update({"F%d" % (i + 1): 59 + i for i in range(10)})                      # F1-F10
+MODIFIERS = ("LEFTSHIFT", "LEFTCTRL", "LEFTALT")
+
+# The on-screen keyboard (the maintainer's choice, 2026-12-06: laptop-like, over the bottom half): rows of
+# (NAME, label, label with Shift, width in key units); every row is 15 units. "HIDE" closes it.
+_SHIFTED = dict(zip("1234567890-=`[]\\;',./", "!@#$%^&*()_+~{}|:\"<>?"))
+
+
+def _keys(names, labels):
+    return [(n, l, _SHIFTED.get(l, l.upper()), 1) for n, l in zip(names, labels)]
+
+
+KEYBOARD_ROWS = [
+    [("ESC", "Esc", "Esc", 1.5)] + [("F%d" % i, "F%d" % i, "F%d" % i, 1) for i in range(1, 13)] +
+    [("DELETE", "Del", "Del", 1.5)],
+    _keys(["GRAVE"] + [str((i + 1) % 10) for i in range(10)] + ["MINUS", "EQUAL"], "`1234567890-=") +
+    [("BACKSPACE", "Bksp", "Bksp", 2)],
+    [("TAB", "Tab", "Tab", 1.5)] + _keys(list("QWERTYUIOP") + ["LEFTBRACE", "RIGHTBRACE"], "qwertyuiop[]") +
+    [("BACKSLASH", "\\", "|", 1.5)],
+    [("LEFTCTRL", "Ctrl", "Ctrl", 1.75)] + _keys(list("ASDFGHJKL") + ["SEMICOLON", "APOSTROPHE"], "asdfghjkl;'") +
+    [("ENTER", "Enter", "Enter", 2.25)],
+    [("LEFTSHIFT", "Shift", "Shift", 2.25)] + _keys(list("ZXCVBNM") + ["COMMA", "DOT", "SLASH"], "zxcvbnm,./") +
+    [("RIGHTSHIFT", "Shift", "Shift", 1.75), ("UP", "^", "^", 1)],
+    [("LEFTALT", "Alt", "Alt", 1.5), ("SPACE", "Space", "Space", 8.5), ("HIDE", "Hide", "Hide", 2),
+     ("LEFT", "<", "<", 1), ("DOWN", "v", "v", 1), ("RIGHT", ">", ">", 1)],
+]
+# where it is drawn, in picture fractions: 4 % from the sides (Lomiri's edge swipes), the bottom half above the
+# bottom edge's swipe
+KEYBOARD_BOX = (0.04, 0.50, 0.96, 0.955)
+# a key button's label in the layout (the keyboard's own label otherwise, a letter in capitals)
+BUTTON_LABELS = {"UP": "Up", "DOWN": "Down", "LEFT": "Left", "RIGHT": "Right", "SPACE": "Space",
+                 "LEFTSHIFT": "Shift", "RIGHTSHIFT": "Shift", "LEFTCTRL": "Ctrl", "LEFTALT": "Alt"}
+MAX_KEY_BUTTONS = 16                # Wine's layout holds 48 controls; the default layout has 14
+
+
+def keyboard_keys():
+    """The on-screen keyboard's keys: [(NAME, label, shifted label, x0, y0, x1, y1)] in picture fractions."""
+    x0, y0, x1, y1 = KEYBOARD_BOX
+    rh = (y1 - y0) / len(KEYBOARD_ROWS)
+    out = []
+    for r, row in enumerate(KEYBOARD_ROWS):
+        unit = (x1 - x0) / sum(k[3] for k in row)
+        x = x0
+        for name, label, shifted, width in row:
+            out.append((name, label, shifted, x, y0 + r * rh, x + width * unit, y0 + (r + 1) * rh))
+            x += width * unit
+    return out
+
+
+def button_label(name):
+    if name in BUTTON_LABELS:
+        return BUTTON_LABELS[name]
+    for row in KEYBOARD_ROWS:
+        for n, label, _, _ in row:
+            if n == name:
+                return label.upper() if len(label) == 1 else label
+    return name
+
+
+class Keyboard:
+    """UTDeck's virtual keyboard (stage 8.6): a uinput keyboard whose keys Lomiri sends to the window in front,
+    as from a real keyboard. While any keyboard exists Lomiri hides its own on-screen keyboard in every app, so
+    the helper makes this one only while the game is in front and a key can be typed (Touch.sync_keyboard)."""
+    NAME = b"UTDeck virtual keyboard"
+
+    def __init__(self):
+        self.fd = os.open("/dev/uinput", os.O_RDWR | os.O_NONBLOCK)
+        fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_KEY)
+        for code in sorted(set(KEYCODES.values())):
+            fcntl.ioctl(self.fd, UI_SET_KEYBIT, code)
+        # bus virtual; 1209 is pid.codes, the open-source vendor ID, as the probe used
+        fcntl.ioctl(self.fd, UI_DEV_SETUP, UINPUT_SETUP.pack(0x06, 0x1209, 0x5544, 1, self.NAME, 0))
+        fcntl.ioctl(self.fd, UI_DEV_CREATE)
+        self.down = set()
+
+    def key(self, name, value):
+        code = KEYCODES.get(name)
+        if code is None or (value and name in self.down) or (not value and name not in self.down):
+            return
+        os.write(self.fd, EVENT.pack(0, 0, EV_KEY, code, value))
+        os.write(self.fd, EVENT.pack(0, 0, EV_SYN, 0, 0))
+        (self.down.add if value else self.down.discard)(name)
+
+    def close(self):
+        for name in list(self.down):
+            self.key(name, 0)
+        try:
+            fcntl.ioctl(self.fd, UI_DEV_DESTROY)
+        except OSError:
+            pass
+        os.close(self.fd)
+
 
 def trackpad_speed():
     """UTDECK_TRACKPAD_SPEED: the trackpad's speed in percent (stage 8.5), 100 when unset or not understood."""
@@ -842,8 +955,8 @@ class Touch:
     TRIGGERS = {"lt": "z", "rt": "rz"}
     STICKS = {"ls": ("x", "y"), "rs": ("rx", "ry")}
 
-    # 8.4's edit mode: Reset and Done, drawn by MangoHud at the same places (pills, centre, picture fractions)
-    EDIT_BUTTONS = {"reset": (0.44, 0.5, 0.09), "done": (0.56, 0.5, 0.09)}
+    # 8.4's edit mode: Reset, Add key (8.6) and Done, drawn by MangoHud at the same places (pills, picture fractions)
+    EDIT_BUTTONS = {"reset": (0.38, 0.5, 0.09), "addkey": (0.5, 0.5, 0.09), "done": (0.62, 0.5, 0.09)}
 
     def __init__(self, pad, path, on_menu, controls=True, conf=None):
         self.pad, self.on_menu = pad, on_menu
@@ -875,6 +988,21 @@ class Touch:
         self.speed = trackpad_speed()
         self.cursor = None
         self.cursor_shown = True
+        # stage 8.6: keys on screen. Key buttons are controls named "key:NAME" (the game's edits add them); the
+        # on-screen keyboard is drawn from the state file ("kbkey=" lines) and its taps come as the menu's do
+        # (every finger, while the input is held); the virtual keyboard exists only while it can type (above)
+        self.kb_keys = keyboard_keys()
+        self.kb_shown = False
+        self.kb_pick = False        # the edit mode's "Add key": the key tapped becomes a button
+        self.kb_latched = set()     # Shift, Ctrl and Alt tapped: held with the next key
+        self.kb_fingers = {}        # finger id -> the keyboard key it is on (None: off the keys)
+        self.keyboard = None        # the Keyboard while it exists
+        self.kb_failed = False
+        self.held_keys = set()      # the keys the key buttons hold down
+        self.focus_path = os.environ.get("UTDECK_FOCUS_FILE", "")   # Wine's "in front" (patch 0015)
+        self.in_front = not self.focus_path
+        self.next_focus_look = 0.0
+        self.on_keyboard_done = None    # () -> None: the keyboard was hidden (the helper lets the input go)
         # the game's working layout (the default with the game's edits), under a fixed name: Wine and MangoHud read
         # it (game-run.sh's UTDECK_TOUCH_LAYOUT), and so would the port's Xwayland, which serves every X11 game of
         # the session (port item P16, asked 2026-12-03)
@@ -898,16 +1026,19 @@ class Touch:
         else:
             log("touch: controls %s, %d from %s%s" % (
                 "aside (a controller is connected)" if self.aside else "on", len(self.controls), path,
-                "" if not self.conf["pos"] and not self.conf["hide"] and self.conf["scale"] == 1.0 else
-                ", with this game's edits (%d moved, %d hidden, size %d %%)" % (
-                    len(self.conf["pos"]), len(self.conf["hide"]), round(self.conf["scale"] * 100))))
+                "" if not self.conf["pos"] and not self.conf["hide"] and not self.conf["keys"] and
+                self.conf["scale"] == 1.0 else
+                ", with this game's edits (%d moved, %d hidden, %d keys, size %d %%)" % (
+                    len(self.conf["pos"]), len(self.conf["hide"]), len(self.conf["keys"]),
+                    round(self.conf["scale"] * 100))))
         log("touch: as mouse: %s" % ("trackpad (speed %s %%)" % self.speed if self.trackpad else "direct"))
 
     # --- stage 8.4: the game's edits and the working layout ---
 
     def read_conf(self):
-        """The game's edits: "scale=1.0", "opacity=1.0", "pos=NAME CX CY" and "hide=NAME" lines."""
-        conf = {"scale": 1.0, "opacity": 1.0, "pos": {}, "hide": set()}
+        """The game's edits: "scale=1.0", "opacity=1.0", "pos=NAME CX CY", "hide=NAME" and "key=NAME" (8.6: a key
+        button, the Linux key's name) lines."""
+        conf = {"scale": 1.0, "opacity": 1.0, "pos": {}, "hide": set(), "keys": []}
         if not self.conf_path:
             return conf
         try:
@@ -924,6 +1055,9 @@ class Touch:
                     conf["pos"][name] = (float(cx), float(cy))
                 elif key == "hide":
                     conf["hide"].add(value.strip())
+                elif key == "key" and value.strip() in KEYCODES and value.strip() not in conf["keys"] and \
+                        len(conf["keys"]) < MAX_KEY_BUTTONS:
+                    conf["keys"].append(value.strip())
             except ValueError:
                 continue
         return conf
@@ -936,6 +1070,7 @@ class Touch:
                  "scale=%.2f" % c["scale"], "opacity=%.2f" % c["opacity"]]
         lines += ["pos=%s %.4f %.4f" % (n, x, y) for n, (x, y) in sorted(c["pos"].items())]
         lines += ["hide=%s" % n for n in sorted(c["hide"])]
+        lines += ["key=%s" % n for n in c["keys"]]
         try:
             with open(self.conf_path + ".new", "w") as f:
                 f.write("\n".join(lines) + "\n")
@@ -957,6 +1092,11 @@ class Touch:
                 e["cx"], e["cy"] = c["pos"][name]
             e["size"] = d["size"] * c["scale"]
             controls[name] = e
+        for key in c["keys"]:                        # 8.6: the game's key buttons
+            name = "key:" + key
+            cx, cy = c["pos"].get(name, (0.5, 0.3))
+            controls[name] = {"shape": "pill", "cx": cx, "cy": cy, "size": 0.075 * c["scale"],
+                              "label": button_label(key)}
         self.controls = controls
         out = ["# UTDeck: this game's touch layout (the default and its edits), written by utdeck-input.py",
                "@opacity %.2f" % c["opacity"]]
@@ -989,14 +1129,16 @@ class Touch:
         self.fingers.clear()
         self.rebuild()
         self.update()
-        log("touch: edit mode (drag to move, tap to hide or show, Reset, Done)")
+        log("touch: edit mode (drag to move, tap to hide or show, a key button: tap to remove; Reset, Add key, Done)")
 
     def end_edit(self):
         self.editing = False
         self.drag = self.edit_finger = None
         self.rebuild()
         self.update()
-        log("touch: edit mode done (%d moved, %d hidden)" % (len(self.conf["pos"]), len(self.conf["hide"])))
+        log("touch: edit mode done (%d moved, %d hidden, %d key buttons)" % (
+            len([n for n in self.conf["pos"] if not n.startswith("key:")]), len(self.conf["hide"]),
+            len(self.conf["keys"])))
         if self.on_edit_done:
             self.on_edit_done()
 
@@ -1043,6 +1185,10 @@ class Touch:
             if moved and self.drag:
                 self.conf["pos"][target] = self.drag[1:]
                 log("touch: %s moved to %.3f %.3f" % (target, self.drag[1], self.drag[2]))
+            elif not moved and target.startswith("key:"):   # 8.6: a key button goes (Add key brings it back)
+                self.conf["keys"] = [k for k in self.conf["keys"] if k != target[4:]]
+                self.conf["pos"].pop(target, None)
+                log("touch: key button %s removed" % target[4:])
             elif not moved and target != "menu":
                 if target in self.conf["hide"]:
                     self.conf["hide"].discard(target)
@@ -1056,12 +1202,122 @@ class Touch:
         elif target == "reset" and not moved:
             self.conf["pos"].clear()
             self.conf["hide"].clear()
+            self.conf["keys"] = []
             self.write_conf()
             self.rebuild()
             self.update()
-            log("touch: layout reset (default positions, every control shown)")
+            log("touch: layout reset (default positions, every control shown, no key buttons)")
+        elif target == "addkey" and not moved:
+            self.show_keyboard(pick=True)
         elif target == "done" and not moved:
             self.end_edit()
+
+    # --- stage 8.6: keys on screen ---
+
+    def show_keyboard(self, pick=False):
+        self.kb_shown, self.kb_pick = True, pick
+        self.kb_latched.clear()
+        self.kb_fingers.clear()
+        self.sync_keyboard()
+        self.update()
+        log("keyboard: shown%s" % (" (Add key: the key tapped becomes a button)" if pick else ""))
+
+    def hide_keyboard(self):
+        if self.keyboard:                            # what the keyboard holds goes up (not the key buttons' keys)
+            for name in [n for n in self.kb_fingers.values() if n] + list(self.kb_latched):
+                if name not in self.held_keys:
+                    self.keyboard.key(name, 0)
+        self.kb_shown = self.kb_pick = False
+        self.kb_fingers.clear()
+        self.kb_latched.clear()
+        self.sync_keyboard()
+        self.update()
+        log("keyboard: hidden")
+        if not self.editing and self.on_keyboard_done:
+            self.on_keyboard_done()
+
+    def sync_keyboard(self):
+        """Makes or removes the virtual keyboard (Lomiri hides its own on-screen keyboard in every app while one
+        exists): it is there only while the game is in front (Wine's focus file, looked at 4 times a second) and
+        a key can be typed: the keyboard is shown to type, or a key button is on screen (not in edit mode)."""
+        now = time.monotonic()
+        if self.focus_path and now >= self.next_focus_look:
+            self.next_focus_look = now + 0.25
+            try:
+                with open(self.focus_path) as f:
+                    self.in_front = f.read().strip() == "1"
+            except OSError:
+                self.in_front = False
+        typing = (self.kb_shown and not self.kb_pick) or \
+            (not self.aside and not self.editing and any(n.startswith("key:") for n in self.controls))
+        want = self.in_front and typing
+        if want and not self.keyboard and not self.kb_failed:
+            try:
+                self.keyboard = Keyboard()
+                log("keyboard: virtual keyboard up")
+            except OSError as e:
+                self.kb_failed = True
+                log("keyboard: no virtual keyboard (%s)" % e)
+            self.held_keys = set()
+            self.update()
+        elif not want and self.keyboard:
+            self.keyboard.close()
+            self.keyboard = None
+            self.held_keys = set()
+            log("keyboard: virtual keyboard down (%s)" % ("the game left the front" if not self.in_front else
+                                                         "nothing to type"))
+
+    def kb_event(self, kind, fid, x, y, w, h):
+        """A finger while the keyboard shows: a key goes down when the finger lands on it and up when it lifts;
+        Shift, Ctrl and Alt are tapped first and held with the next key; Hide closes the keyboard. With Add key
+        the key tapped becomes a button instead."""
+        fx, fy = x / w, y / h
+        if kind == "d":
+            key = next((k for k in self.kb_keys if k[3] <= fx < k[5] and k[4] <= fy < k[6]), None)
+            name = key[0] if key else None
+            self.kb_fingers[fid] = name
+            if name in KEYCODES and name not in MODIFIERS + ("RIGHTSHIFT",) and not self.kb_pick and self.keyboard:
+                for m in sorted(self.kb_latched):
+                    self.keyboard.key(m, 1)
+                self.keyboard.key(name, 1)
+            self.update()
+            return
+        if kind != "u" or fid not in self.kb_fingers:
+            return
+        name = self.kb_fingers.pop(fid)
+        if name == "HIDE":
+            self.hide_keyboard()
+        elif name and self.kb_pick:
+            self.add_key(name)
+        elif name:
+            mod = "LEFTSHIFT" if name == "RIGHTSHIFT" else name
+            if mod in MODIFIERS:
+                self.kb_latched ^= {mod}
+            else:
+                if self.keyboard:
+                    self.keyboard.key(name, 0)
+                    for m in sorted(self.kb_latched):
+                        self.keyboard.key(m, 0)
+                self.kb_latched.clear()
+        self.update()
+
+    def add_key(self, name):
+        """Add key's pick: the key becomes a button of the game's layout, placed in a free row above the middle."""
+        self.kb_shown = self.kb_pick = False
+        self.kb_fingers.clear()
+        keys = self.conf["keys"]
+        if name in keys:
+            log("touch: key button %s is already there" % name)
+        elif len(keys) >= MAX_KEY_BUTTONS:
+            log("touch: key button %s not added (at most %d)" % (name, MAX_KEY_BUTTONS))
+        else:
+            n = len(keys)
+            keys.append(name)
+            self.conf["pos"]["key:" + name] = (0.30 + 0.10 * (n % 5), 0.33 + 0.09 * (n // 5 % 3))
+            self.write_conf()
+            self.rebuild()
+            log("touch: key button %s added" % name)
+        self.update()
 
     # --- stage 8.5: the trackpad ---
 
@@ -1138,24 +1394,35 @@ class Touch:
                 x, y, width, height = float(w[3]), float(w[4]), float(w[5]), float(w[6])
                 if width > 0 and height > 0:
                     self.menu_fingers[int(w[1])] = [x, y, x, y, width, height]
-                    if self.editing and not self.menu_shown():
+                    if self.kb_shown and not self.menu_shown():
+                        self.kb_event("d", int(w[1]), x, y, width, height)
+                    elif self.editing and not self.menu_shown():
                         self.edit_event("d", int(w[1]), x, y, width, height)
                 return
             if w[:1] in (["m"], ["u"]) and len(w) >= 2 and int(w[1]) in self.menu_fingers:
                 f = self.menu_fingers[int(w[1])]
                 if w[0] == "m" and len(w) == 4:
                     f[2], f[3] = float(w[2]), float(w[3])
-                    if self.editing and not self.menu_shown():
+                    if self.kb_shown and not self.menu_shown():
+                        pass                         # a key stays down until its finger lifts
+                    elif self.editing and not self.menu_shown():
                         self.edit_event("m", int(w[1]), f[2], f[3], f[4], f[5])
                 elif w[0] == "u":
                     del self.menu_fingers[int(w[1])]
-                    if self.editing and not self.menu_shown():
+                    if self.kb_shown and not self.menu_shown():
+                        self.kb_event("u", int(w[1]), f[2], f[3], f[4], f[5])
+                    elif self.editing and not self.menu_shown():
                         self.edit_event("u", int(w[1]), f[2], f[3], f[4], f[5])
                     elif math.hypot(f[2] - f[0], f[3] - f[1]) / f[5] <= 0.04 and self.on_menu_tap:
                         self.on_menu_tap(f[0] / f[4], f[1] / f[5])
                 return
             if w == ["c"]:
                 self.menu_fingers.clear()
+                if self.kb_fingers:                  # Lomiri took the touch: the keys go up, nothing is tapped
+                    for name in self.kb_fingers.values():
+                        if self.keyboard and name and name not in self.held_keys:
+                            self.keyboard.key(name, 0)
+                    self.kb_fingers.clear()
             if w[:1] == ["d"] and len(w) == 7 and w[2] in self.controls:
                 fid, x, y, width, height = int(w[1]), float(w[3]), float(w[4]), float(w[5]), float(w[6])
                 if width <= 0 or height <= 0:
@@ -1188,7 +1455,7 @@ class Touch:
             want[(EV_ABS, AXES[axis][0])] = 0
         for h in HATS.values():
             want[(EV_ABS, h)] = 0
-        pressed, knobs = [], {}
+        pressed, knobs, keys_want = [], {}, set()
         for f in sorted(self.fingers.values(), key=lambda f: f["t"]):
             name = f["ctl"]
             c = self.controls[name]
@@ -1219,6 +1486,15 @@ class Touch:
                 knobs[name] = "dpad=%d %d" % (hx, hy)
             elif name == "menu":
                 pressed.append(name)
+            elif name.startswith("key:"):            # 8.6: a key button holds its key
+                pressed.append(name)
+                keys_want.add(name[4:])
+        if self.keyboard:
+            for k in sorted(self.held_keys - keys_want):
+                self.keyboard.key(k, 0)
+            for k in sorted(keys_want - self.held_keys):
+                self.keyboard.key(k, 1)
+            self.held_keys = keys_want
         changed = False
         for key, value in want.items():
             if self.pad and self.sent.get(key) != value:
@@ -1235,7 +1511,17 @@ class Touch:
                 edit.append("drag=%s %.4f %.4f" % self.drag)
         if self.trackpad and self.cursor_shown and self.cursor:   # 8.5: the cursor, in trackpad mode
             edit.append("cursor=%.4f %.4f" % self.cursor)
-        state = "\n".join(["on=%d" % (not self.aside), "pressed=" + " ".join(pressed)] + button + edit +
+        kb = []
+        if self.kb_shown:                            # 8.6: the keyboard, each key's place and label for MangoHud
+            shift = "LEFTSHIFT" in self.kb_latched
+            lit = {n for n in self.kb_fingers.values() if n} | self.kb_latched
+            if shift:
+                lit.add("RIGHTSHIFT")
+            kb = ["kb=1", "kbtitle=" + ("Add key: tap the key for the new button" if self.kb_pick else "Keyboard"),
+                  "kblit=" + " ".join(sorted(lit))]
+            kb += ["kbkey=%s %.4f %.4f %.4f %.4f %s" % (n, x0, y0, x1, y1, sl if shift else l)
+                   for n, l, sl, x0, y0, x1, y1 in self.kb_keys]
+        state = "\n".join(["on=%d" % (not self.aside), "pressed=" + " ".join(pressed)] + button + edit + kb +
                           [knobs[k] for k in sorted(knobs)]) + "\n"
         if state != self.state:
             self.state, self.dirty = state, True
@@ -1269,6 +1555,10 @@ class Touch:
         self.fingers.clear()
         self.editing = False
         self.update()
+        if self.keyboard:
+            self.keyboard.close()
+            self.keyboard = None
+            log("keyboard: virtual keyboard down (the game ended)")
         self.sock.close()
         for f in (self.sock_path, self.state_path, self.on_path, self.layout_copy, self.trackpad_path):
             try:
@@ -1366,8 +1656,16 @@ def run(parent=None, want_pad=True, want_menu=False):
                     menu.close()
                     touch.start_edit()
                 menu.actions["tedit"] = edit
-                menu.keep_hold = lambda: touch.editing
+
+                def keyboard():                      # stage 8.6
+                    menu.close()
+                    touch.show_keyboard()
+                menu.actions["kbd"] = keyboard
+                # the edit mode and the keyboard keep the input held after the menu closed: every finger comes
+                # to the helper (Wine's "*"), and the controllers stay with it
+                menu.keep_hold = lambda: touch.editing or touch.kb_shown
                 touch.on_edit_done = lambda: setattr(menu, "release_by", time.monotonic() + 5.0)
+                touch.on_keyboard_done = lambda: setattr(menu, "release_by", time.monotonic() + 5.0)
         except OSError as e:
             log("touch: controls not started (%s)" % e)
     stop = []
@@ -1380,6 +1678,8 @@ def run(parent=None, want_pad=True, want_menu=False):
                 break
             if ctl:
                 ctl.scan()
+            if touch:
+                touch.sync_keyboard()               # 8.6: the virtual keyboard only while it can type
             if touch and want_pad:
                 if ctl.devs and pad and not user_off[0] and aside_delay > 0:
                     if aside_at is None:

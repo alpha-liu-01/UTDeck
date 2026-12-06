@@ -18,6 +18,10 @@ Window {
     // window instead, at most three times each time it comes back.
     property int normalRequests: 0
 
+    // For the recovery below: whether the game was in front at the last look, and the last time it was (ms).
+    property bool gameFrontSeen: false
+    property double gameFrontAt: 0
+
     // A game is in front and the app has nothing to show over it: the library window hides, and the
     // controllers must not drive it (stage 7.5, L9: during a Linux game the hidden app stayed active
     // and started other games from its library).
@@ -70,6 +74,9 @@ Window {
     })
 
     function follow() {
+        if (gameFrontSeen || library.gameInFront)
+            gameFrontAt = Date.now()
+        gameFrontSeen = library.runningGame !== "" && library.gameInFront
         // Steam waits for the user (a dialog before a game starts, stage 4.3), or the running game's
         // log shows it cannot go on: the app shows itself, even over the game's window.
         if ((steamLaunch.waitingForUser || library.runningGameProblem !== "") && !visible) {
@@ -91,6 +98,40 @@ Window {
             show()
             raise()
             requestActivate()
+            // The game was in front when it ended (or until 3 s before: its window loses the focus just
+            // before its process ends), so Lomiri should give this window the front now.
+            if (Date.now() - gameFrontAt < 3000)
+                lostCheck.begin()
+        }
+    }
+
+    // Self-recovery (2026-12-06): qtmir asks for an app to be stopped 1 s after its own process has no
+    // window left, and the library is hidden while a game is in front. When the library came back later
+    // than that after a game (1.8 s after kbmtest, with the phone just unlocked), Lomiri dropped UTDeck
+    // from its app list: the process lived on with its window, but had no card in the app switcher and
+    // was never made active again. If Lomiri has not made this window active within 6 s of the app's own
+    // running time (a phone locked meanwhile does not count: the app is paused then), it quits, so that
+    // the next tap on its icon starts it afresh. Steam and the games are not part of this process.
+    Timer {
+        id: lostCheck
+        property int waited: 0
+        interval: 1000
+        repeat: true
+        function begin() {
+            waited = 0
+            start()
+        }
+        onTriggered: {
+            if ((window.active && Qt.application.state === Qt.ApplicationActive) || library.runningGame !== "") {
+                stop()
+                return
+            }
+            if (++waited >= 6) {
+                stop()
+                console.log("UTDeck: the library was not made active within 6 s after the game ended: Lomiri "
+                            + "lost this app (no card in the app switcher); quitting, the next start is clean")
+                Qt.quit()
+            }
         }
     }
 
