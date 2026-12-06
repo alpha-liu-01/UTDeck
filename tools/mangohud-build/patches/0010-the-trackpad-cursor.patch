@@ -1,0 +1,91 @@
+UTDeck (stage 8.5): the cursor in trackpad mode, drawn from the input helper's state.
+
+In UTDeck's trackpad mode a finger moves the Windows cursor as on a laptop's touchpad (UTDeck's Wine patch "the
+touch screen as a trackpad"). A touch screen gives the compositor no pointer, so nothing would show where the
+cursor is. Wine reports the cursor's place and whether the game shows a cursor to UTDeck's input helper, which
+writes "cursor=FX FY" (fractions of the picture) into its state file ("$UTDECK_TOUCH_SOCKET-state") while trackpad
+mode is on and the game shows a cursor; this patch draws an arrow there, its tip at the cursor: the Windows arrow,
+white with a dark edge, at the size the compositor draws a real mouse's cursor, over the touch controls. Without the
+line nothing is drawn, so a game hiding its cursor for mouse-look has none, nor does one where a real pointer moved
+last (the compositor draws that cursor). The drawing pass runs while the cursor shows, as it does for the touch
+controls; with the controls off only the cursor is drawn (and the menu button, while a tap shows it).
+
+--- a/src/utdeck_touch.cpp
++++ b/src/utdeck_touch.cpp
+@@ -61,6 +61,8 @@
+    std::set<std::string> pressed;
+    std::map<std::string, Knob> knobs;
+    int hx = 0, hy = 0;
++   bool cursor = false;          // stage 8.5: the cursor in trackpad mode, at (cur_x, cur_y) in picture fractions
++   float cur_x = 0, cur_y = 0;
+ };
+ 
+ TouchState& state()
+@@ -110,6 +112,7 @@
+    s.knobs.clear();
+    s.hx = s.hy = 0;
+    s.button = false;
++   s.cursor = false;
+    s.edit = false;
+    s.hidden.clear();
+    s.drag_name.clear();
+@@ -132,6 +135,8 @@
+       } else if (key == "drag") {
+          if (!(in >> s.drag_name >> s.drag_cx >> s.drag_cy))
+             s.drag_name.clear();
++      } else if (key == "cursor") {
++         s.cursor = static_cast<bool>(in >> s.cur_x >> s.cur_y);
+       } else if (key == "button") {
+          s.button = line.substr(eq + 1) == "1";
+       } else if (key == "dpad") {
+@@ -189,14 +194,14 @@
+          s.state_ino = st.st_ino;
+       }
+    }
+-   return s.on || s.button || s.edit;
++   return s.on || s.button || s.edit || s.cursor;
+ }
+ 
+ void utdeck_touch_draw()
+ {
+    TouchState& s = state();
+    std::lock_guard<std::mutex> lk(s.mtx);
+-   if ((!s.on && !s.button && !s.edit) || s.controls.empty())
++   if ((!s.on && !s.button && !s.edit && !s.cursor) || (s.controls.empty() && !s.cursor))
+       return;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    ImFont* font = utdeck_menu_font();
+@@ -225,8 +230,8 @@
+    };
+ 
+    for (const Control& c : s.controls) {
+-      if (!s.on && !s.edit && c.name != "menu")   // the controls off: only the menu button a tap showed
+-         continue;
++      if (!s.on && !s.edit && (c.name != "menu" || !s.button))   // the controls off: only the menu button a tap
++         continue;                                                  // showed, if any
+       bool hidden = s.edit && s.hidden.count(c.name) > 0;
+       bool dragged = s.edit && c.name == s.drag_name;
+       set_alpha(s.edit ? (hidden ? 0.35f : std::max(0.6f, s.opacity)) : s.opacity);
+@@ -300,4 +305,22 @@
+       ImVec2 sz = font->CalcTextSizeA(px, FLT_MAX, 0.0f, hint);
+       dl->AddText(font, px, ImVec2(W / 2 - sz.x / 2, 0.5f * H + d), IM_COL32(255, 255, 255, 220), hint);
+    }
++
++   if (s.cursor) {   // stage 8.5: an arrow, its tip at the cursor, white with a dark edge, over everything else
++      // The Windows arrow's outline in its 32-pixel cell, as the compositor draws a real mouse's cursor; the cell is
++      // 2.5 % of the picture's height (32 pixels on a 1264-pixel-high screen), so both cursors look the same, at
++      // any game resolution.
++      static const float shape[7][2] = {{0, 0}, {0, 16}, {4, 12}, {7, 18.5f}, {9.5f, 17.5f}, {6.5f, 11.5f},
++                                        {11.5f, 11.5f}};
++      const float u = 0.025f * H / 32;
++      ImVec2 pts[7];
++      for (int i = 0; i < 7; i++)
++         pts[i] = ImVec2(s.cur_x * W + shape[i][0] * u, s.cur_y * H + shape[i][1] * u);
++      // filled as five triangles listed here (ImGui's concave fill also filled the notches beside the tail),
++      // opaque so that their shared edges do not show
++      static const int tris[5][3] = {{0, 1, 2}, {0, 2, 5}, {2, 3, 4}, {2, 4, 5}, {0, 5, 6}};
++      for (const auto& t : tris)
++         dl->AddTriangleFilled(pts[t[0]], pts[t[1]], pts[t[2]], IM_COL32(255, 255, 255, 255));
++      dl->AddPolyline(pts, 7, IM_COL32(20, 20, 20, 255), ImDrawFlags_Closed, std::max(1.0f, 32 * u / 24));
++   }
+ }

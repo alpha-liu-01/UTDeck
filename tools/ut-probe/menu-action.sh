@@ -6,6 +6,8 @@
 #   menu-action.sh overlay off|fps|frametime|full
 #   menu-action.sh level 0-9             the port's thermal balance level (0: the port's default)
 #   menu-action.sh touch on|off          the touch controls (stage 8.3; the helper switches them itself)
+#   menu-action.sh mouse direct|trackpad touch as the mouse (stage 8.5; the helper switches it itself)
+#   menu-action.sh tpspeed 50-300        the trackpad's speed in percent (the helper applies it itself)
 #   menu-action.sh quit ask|force        ask the game to close; end it
 #
 # UTDECK_MENU_RUN is the run's base name ($B in game-run.sh): its log ($B.log), MangoHud's settings
@@ -132,6 +134,14 @@ case "$KEY $VALUE" in
     # the touch controls (stage 8.3): the helper turns them on or off itself; kept for the game here
     keep UTDECK_TOUCH_CONTROLS "$([ "$VALUE" = on ] && echo 1 || echo 0)"
     log "touch controls $VALUE" ;;
+"mouse direct"|"mouse trackpad")
+    # touch as the mouse (stage 8.5): the helper switches Wine's trackpad marker itself; kept for the game here
+    keep UTDECK_TOUCH_MOUSE "$VALUE"
+    log "touch as mouse: $VALUE" ;;
+"tpspeed "[1-9]*)
+    case "$VALUE" in *[!0-9]*) log "trackpad speed \"$VALUE\" refused"; exit 1 ;; esac
+    keep UTDECK_TRACKPAD_SPEED "$VALUE"
+    log "trackpad speed $VALUE %" ;;
 "quit ask")
     if [ "$(get native)" = 1 ]; then
         prog=$(get prog)

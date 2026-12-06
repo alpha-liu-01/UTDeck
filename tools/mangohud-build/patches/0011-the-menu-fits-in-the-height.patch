@@ -1,0 +1,21 @@
+UTDeck (stage 8.5): the in-game menu's lines always fit in the picture's height.
+
+The menu's text was a 26th of the picture's height, smaller only when a line was too wide. With 11 lines (the touch
+controls' and the trackpad's lines added), the last ones went past the hints and off the bottom of the picture.
+The text is now also made smaller when the lines would not fit between the title and the hints. UTDeck's input
+helper keeps the menu short (the touch lines are in their own page); this is the safety net for a longer one.
+
+--- a/src/utdeck_menu.cpp	2026-12-06 15:05:11.722464549 -0500
++++ b/src/utdeck_menu.cpp	2026-12-06 15:05:11.734894557 -0500
+@@ -189,6 +189,11 @@
+    float fs = H / 26.0f;
+    if (need > 0)
+       fs = std::min(fs, inner * probe / need);
++   // UTDeck: smaller still when the lines would not fit in the height. Below, the title begins at 0.07 H, the
++   // lines begin 2.5 fs lower and take 1.9 fs each, and the hints (0.8 fs high) end at 0.94 H; 0.4 fs of space
++   // is kept between the last line and the hints.
++   if (!s.items.empty())
++      fs = std::min(fs, H * 0.87f / (3.7f + 1.9f * s.items.size()));
+    fs = std::max(fs, 12.0f);
+ 
+    const ImU32 dim = IM_COL32(0, 0, 0, 120);

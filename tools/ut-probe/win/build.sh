@@ -51,9 +51,10 @@ for t in aarch64:arm64 x86_64:x86_64; do
     "$TC/bin/${t%%:*}-w64-mingw32-clang" -O2 -Wall -o "$OUT/syncbench-${t##*:}.exe" "$REPO_DIR/tools/ut-probe/win/syncbench.c"
 done
 # the input tests (stage 4.10): keyboard and mouse, touch; GUI programs, their events on standard output
-for t in kbmtest touchtest; do
-    "$TC/bin/x86_64-w64-mingw32-clang" -O2 -Wall -mwindows -o "$OUT/$t.exe" "$REPO_DIR/tools/ut-probe/win/$t.c"
-done
+# (kbmtest shows its picture through Direct3D 11, so that MangoHud's overlay shows on it)
+"$TC/bin/x86_64-w64-mingw32-clang" -O2 -Wall -mwindows -o "$OUT/kbmtest.exe" "$REPO_DIR/tools/ut-probe/win/kbmtest.c" \
+    -ld3d11 -ldxgi -luuid
+"$TC/bin/x86_64-w64-mingw32-clang" -O2 -Wall -mwindows -o "$OUT/touchtest.exe" "$REPO_DIR/tools/ut-probe/win/touchtest.c"
 # setmode.exe: native ARM64; installed with UTDeck's Steam compatibility tool (steam-push.sh)
 "$TC/bin/aarch64-w64-mingw32-clang" -O2 -Wall -o "$OUT/setmode.exe" "$REPO_DIR/tools/ut-probe/win/setmode.c"
 ls -la "$OUT"

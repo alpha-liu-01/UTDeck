@@ -1,0 +1,386 @@
+From: UTDeck
+Subject: [PATCH] winewayland: the touch screen as a trackpad, for UTDeck
+
+UTDeck's trackpad mode (stage 8.5), a per-game choice: the fingers that are the mouse (UTDeck's patch "let the
+first finger act as the mouse"; not on a touch control, patch 0035) work like a laptop's touchpad instead of
+moving the cursor to where they are. Without it a game that turns its camera with the mouse cannot be turned by
+touch: each touch jumps the cursor, and raw motion from absolute positions (patch 0026) stops at the screen's edge.
+
+While "$UTDECK_TOUCH_SOCKET.trackpad" exists (UTDeck's input helper keeps it while the game's "Touch as mouse" is
+Trackpad; its text is the speed in percent), read when a gesture's first finger lands:
+- a slide moves the cursor by its motion: relative moves (MOUSEEVENTF_MOVE without ABSOLUTE, as the relative
+  pointer code sends them) with the same motion as raw input, gathered and sent at each touch frame; at 100 % a
+  slide across the whole surface moves across the whole window (through UTDeck's fill rectangle when it is on);
+- a tap (at most 0.25 s, at most 3 % of the surface's height of motion) is a left click; a touch within 0.3 s of
+  a tap holds the left button until it lifts (a drag; a double click when it does not move);
+- a two-finger tap is a right click; a two-finger slide is the wheel (a step for each 4 % of the height, the
+  page following the fingers).
+After each move the cursor's place in the window's client area (fractions, as the game's picture) and whether
+the program shows a cursor go to the helper ("p FX FY V"), and a change of the cursor alone ("v V", from
+WAYLAND_SetCursor): a touch screen gives the compositor no pointer, so nothing shows the cursor, and UTDeck's
+MangoHud draws it from what the helper writes. When a real pointer moves (a mouse, a controller's touchpad), the
+compositor draws its own cursor, and "r" tells the helper to stop drawing one until the trackpad moves the
+cursor again. Without the marker nothing changes.
+(Proton's base: the same as the default base's patch 0037, with two differences. This base's wineserver makes
+raw input's motion from a relative move itself (there is no raw_mouse to pass), and its win32u does not keep
+motion back, so a move is sent plain. It has no patch flushing a finger's motion at each touch frame, so its
+frame handler gets the trackpad's flush alone.)
+---
+--- a/dlls/winewayland.drv/wayland_pointer.c
++++ b/dlls/winewayland.drv/wayland_pointer.c
+@@ -27,6 +27,7 @@
+ #include <linux/input.h>
+ #undef SW_MAX /* Also defined in winuser.rh */
+ #include <math.h>
++#include <fcntl.h>
+ #include <stdio.h>
+ #include <string.h>
+ #include <time.h>
+@@ -190,6 +191,8 @@
+     NtUserSendHardwareInput(hwnd, 0, &input, 0);
+ }
+ 
++static void utdeck_trackpad_pointer_moved(void);
++
+ static void pointer_handle_motion(void *data, struct wl_pointer *wl_pointer,
+                                   uint32_t time, wl_fixed_t sx, wl_fixed_t sy)
+ {
+@@ -198,6 +201,9 @@
+     /* Ignore absolute motion events if in relative mode. */
+     if (pointer->zwp_relative_pointer_v1) return;
+ 
++    /* UTDeck: a real pointer moved, the compositor draws its own cursor (UTDeck's trackpad) */
++    utdeck_trackpad_pointer_moved();
++
+     pointer_handle_motion_internal(sx, sy);
+ }
+ 
+@@ -653,6 +659,269 @@
+     NtUserSendHardwareInput(hwnd, 0, &input, 0);
+ }
+ 
++/* UTDeck (stage 8.5): the trackpad. While "<socket>.trackpad" exists (UTDeck's input helper keeps it while the game's
++ * "Touch as mouse" is Trackpad; its text is the speed in percent), the fingers that are the mouse work like a laptop's
++ * touchpad instead of moving the cursor to where they are: a slide moves the cursor by its motion (relative moves,
++ * with the same raw motion, so a game that turns its camera with WM_INPUT turns, and a finger can lift and land again
++ * to go on turning); a tap is a left click; a tap and then a touch is the left button held until that touch lifts (a
++ * drag, or a double click when it does not move); a two-finger tap is a right click; a two-finger slide is the wheel.
++ * At 100 % a slide across the whole surface moves the cursor across the whole window. After each move the cursor's
++ * place in the window's client area (fractions, as the game's picture) and whether the program shows a cursor go to
++ * the helper ("p FX FY V"; a change of the cursor alone as "v V"), which has UTDeck's MangoHud draw it: a touch
++ * screen gives the compositor no pointer, so no cursor is shown otherwise. Runs on the thread that dispatches
++ * Wayland's events, as the rest of the touch code. */
++#define UTDECK_TAP_TIME 0.25        /* s: a tap's longest touch */
++#define UTDECK_TAP_SLOP 0.03        /* a tap's largest motion, in surface heights */
++#define UTDECK_TAP_AGAIN 0.30       /* s: a touch this soon after a tap holds the left button */
++#define UTDECK_WHEEL_STEP 0.04      /* a wheel step (WHEEL_DELTA) for each slide of this much, in surface heights */
++
++static struct
++{
++    int state;                      /* 0 not looked at since the last finger, 1 on, -1 off */
++    double speed;
++    struct timespec mtime;
++    struct { int32_t id; double x, y, x0, y0; } f[2];
++    int count, most;                /* fingers down now, and the most at once in this gesture */
++    double t0, t2;                  /* when the gesture's first and second fingers landed */
++    BOOL moved, held;               /* moved more than a tap; the left button held (a tap, then a touch) */
++    double last_tap;                /* when the last tap's click was sent */
++    double h;                       /* the surface's height, for the tap and wheel distances */
++    double scale;                   /* surface pixels to window pixels */
++    double ax, ay, wheel;           /* motion not sent yet */
++    HWND hwnd;
++    double cx, cy;                  /* the cursor's place last sent */
++} utdeck_tp = { .cx = -1 };
++
++static volatile LONG utdeck_cursor_shown = 1; /* whether the program shows a cursor (WAYLAND_SetCursor) */
++
++static double utdeck_now(void)
++{
++    struct timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return ts.tv_sec + ts.tv_nsec / 1e9;
++}
++
++/* at a mouse finger's down with no other mouse finger: trackpad mode on or off, and its speed */
++static BOOL utdeck_trackpad_on(void)
++{
++    char path[1100], text[16] = {0};
++    struct stat st;
++    int fd;
++
++    if (!utdeck_touch_ready()) return FALSE;
++    snprintf(path, sizeof(path), "%s.trackpad", utdeck_touch.addr.sun_path);
++    if (stat(path, &st))
++    {
++        utdeck_tp.state = -1;
++        return FALSE;
++    }
++    if (utdeck_tp.state <= 0 || st.st_mtim.tv_sec != utdeck_tp.mtime.tv_sec ||
++        st.st_mtim.tv_nsec != utdeck_tp.mtime.tv_nsec)
++    {
++        double speed = 100;
++        if ((fd = open(path, O_RDONLY | O_CLOEXEC)) >= 0)
++        {
++            if (read(fd, text, sizeof(text) - 1) > 0) speed = atof(text);
++            close(fd);
++        }
++        utdeck_tp.speed = (speed >= 10 && speed <= 1000 ? speed : 100) / 100;
++        utdeck_tp.mtime = st.st_mtim;
++        TRACE("trackpad on, speed %.2f\n", utdeck_tp.speed);
++    }
++    utdeck_tp.state = 1;
++    return TRUE;
++}
++
++/* the cursor's place in the window's client area, to the helper (when it changed, or with force) */
++static void utdeck_trackpad_report(BOOL force)
++{
++    struct wayland_win_data *data;
++    POINT pt;
++    double fx = -1, fy = -1;
++    char msg[64];
++
++    if (!utdeck_tp.hwnd || !NtUserGetCursorPos(&pt)) return;
++    if ((data = wayland_win_data_get(utdeck_tp.hwnd)))
++    {
++        const RECT *client = &data->rects.client;
++        if (client->right > client->left && client->bottom > client->top)
++        {
++            fx = (pt.x - client->left + 0.5) / (client->right - client->left);
++            fy = (pt.y - client->top + 0.5) / (client->bottom - client->top);
++        }
++        wayland_win_data_release(data);
++    }
++    if (fx < 0 || fy < 0 || fx > 1 || fy > 1) return;
++    if (!force && fabs(fx - utdeck_tp.cx) < 1e-4 && fabs(fy - utdeck_tp.cy) < 1e-4) return;
++    utdeck_tp.cx = fx;
++    utdeck_tp.cy = fy;
++    snprintf(msg, sizeof(msg), "p %.4f %.4f %d", fx, fy, (int)utdeck_cursor_shown);
++    utdeck_touch_send(msg);
++}
++
++/* a real pointer (a mouse, a controller's touchpad) moved: the compositor draws the cursor there, so UTDeck's
++ * drawn cursor goes ("r") until the trackpad moves the cursor again */
++static void utdeck_trackpad_pointer_moved(void)
++{
++    if (utdeck_tp.cx < 0 || utdeck_touch.state <= 0) return;
++    utdeck_tp.cx = utdeck_tp.cy = -1;
++    utdeck_touch_send("r");
++}
++
++/* the motion gathered since the last touch frame: relative moves (wineserver makes raw input's motion from them on
++ * this base), and wheel steps */
++static void utdeck_trackpad_flush(void)
++{
++    INPUT input = { .type = INPUT_MOUSE };
++    int steps;
++
++    input.mi.dx = round(utdeck_tp.ax);
++    input.mi.dy = round(utdeck_tp.ay);
++    if (input.mi.dx || input.mi.dy)
++    {
++        utdeck_tp.ax -= input.mi.dx;
++        utdeck_tp.ay -= input.mi.dy;
++        input.mi.dwFlags = MOUSEEVENTF_MOVE;
++        NtUserSendHardwareInput(utdeck_tp.hwnd, 0, &input, 0);
++        utdeck_trackpad_report(FALSE);
++    }
++    if ((steps = (int)utdeck_tp.wheel))
++    {
++        utdeck_tp.wheel -= steps;
++        memset(&input, 0, sizeof(input));
++        input.type = INPUT_MOUSE;
++        input.mi.dwFlags = MOUSEEVENTF_WHEEL;
++        input.mi.mouseData = steps * WHEEL_DELTA;
++        NtUserSendHardwareInput(utdeck_tp.hwnd, 0, &input, 0);
++    }
++}
++
++static void utdeck_trackpad_click(DWORD down, DWORD up)
++{
++    touch_send_button(utdeck_tp.hwnd, down);
++    touch_send_button(utdeck_tp.hwnd, up);
++}
++
++static void utdeck_trackpad_down(HWND hwnd, int32_t id, wl_fixed_t sx, wl_fixed_t sy)
++{
++    struct wayland_pointer *pointer = &process_wayland.pointer;
++    struct wayland_win_data *data;
++    double x = wl_fixed_to_double(sx), y = wl_fixed_to_double(sy), now = utdeck_now();
++
++    if (utdeck_tp.count == 0)
++    {
++        utdeck_tp.hwnd = hwnd;
++        utdeck_tp.h = 0;
++        utdeck_tp.scale = 1;
++        if ((data = wayland_win_data_get(hwnd)))
++        {
++            struct wayland_surface *surface = data->wayland_surface;
++            if (surface)
++            {
++                utdeck_tp.h = surface->content_height;
++                utdeck_tp.scale = surface->window.scale;
++                if (data->fill_on && data->fill_dst.right > data->fill_dst.left)   /* UTDeck fill: through fill_dst */
++                    utdeck_tp.scale = (double)(data->rects.client.right - data->rects.client.left) /
++                                      (data->fill_dst.right - data->fill_dst.left);
++            }
++            wayland_win_data_release(data);
++        }
++        if (utdeck_tp.h <= 0) utdeck_tp.h = 720;
++        utdeck_tp.f[0].id = id;
++        utdeck_tp.f[0].x = utdeck_tp.f[0].x0 = x;
++        utdeck_tp.f[0].y = utdeck_tp.f[0].y0 = y;
++        utdeck_tp.count = utdeck_tp.most = 1;
++        utdeck_tp.t0 = now;
++        utdeck_tp.moved = FALSE;
++        utdeck_tp.ax = utdeck_tp.ay = utdeck_tp.wheel = 0;
++
++        pthread_mutex_lock(&pointer->mutex);
++        pointer->focused_hwnd = hwnd;
++        pthread_mutex_unlock(&pointer->mutex);
++
++        if (now - utdeck_tp.last_tap < UTDECK_TAP_AGAIN)
++        {
++            utdeck_tp.held = TRUE;
++            touch_send_button(hwnd, MOUSEEVENTF_LEFTDOWN);
++        }
++        utdeck_trackpad_report(TRUE);
++    }
++    else if (utdeck_tp.count == 1 && !utdeck_tp.held)
++    {
++        utdeck_tp.f[1].id = id;
++        utdeck_tp.f[1].x = utdeck_tp.f[1].x0 = x;
++        utdeck_tp.f[1].y = utdeck_tp.f[1].y0 = y;
++        utdeck_tp.count = utdeck_tp.most = 2;
++        utdeck_tp.t2 = now;
++    }
++    TRACE("trackpad: finger %d down, %d down\n", id, utdeck_tp.count);
++}
++
++static int utdeck_trackpad_finger(int32_t id)
++{
++    int i;
++    for (i = 0; i < utdeck_tp.count; i++) if (utdeck_tp.f[i].id == id) return i;
++    return -1;
++}
++
++static BOOL utdeck_trackpad_motion(int32_t id, wl_fixed_t sx, wl_fixed_t sy)
++{
++    double x = wl_fixed_to_double(sx), y = wl_fixed_to_double(sy), dx, dy;
++    int i;
++
++    if (utdeck_tp.count == 0 || (i = utdeck_trackpad_finger(id)) < 0) return FALSE;
++    dx = x - utdeck_tp.f[i].x;
++    dy = y - utdeck_tp.f[i].y;
++    utdeck_tp.f[i].x = x;
++    utdeck_tp.f[i].y = y;
++    if (hypot(x - utdeck_tp.f[i].x0, y - utdeck_tp.f[i].y0) > UTDECK_TAP_SLOP * utdeck_tp.h) utdeck_tp.moved = TRUE;
++    if (utdeck_tp.count == 1 && utdeck_tp.most == 1)
++    {
++        utdeck_tp.ax += dx * utdeck_tp.scale * utdeck_tp.speed;
++        utdeck_tp.ay += dy * utdeck_tp.scale * utdeck_tp.speed;
++    }
++    else if (utdeck_tp.count == 2)   /* each finger's half of the two fingers' mean motion; fingers up, the page up */
++        utdeck_tp.wheel += dy / 2 / (UTDECK_WHEEL_STEP * utdeck_tp.h);
++    return TRUE;
++}
++
++static BOOL utdeck_trackpad_up(int32_t id)
++{
++    double now = utdeck_now();
++    int i;
++
++    if (utdeck_tp.count == 0 || (i = utdeck_trackpad_finger(id)) < 0) return FALSE;
++    utdeck_trackpad_flush();
++    if (i == 0 && utdeck_tp.count == 2) utdeck_tp.f[0] = utdeck_tp.f[1];
++    if (--utdeck_tp.count) return TRUE;
++
++    if (utdeck_tp.held)
++    {
++        utdeck_tp.held = FALSE;
++        touch_send_button(utdeck_tp.hwnd, MOUSEEVENTF_LEFTUP);
++        utdeck_tp.last_tap = 0;
++    }
++    else if (!utdeck_tp.moved && utdeck_tp.most == 1 && now - utdeck_tp.t0 <= UTDECK_TAP_TIME)
++    {
++        utdeck_trackpad_click(MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP);
++        utdeck_tp.last_tap = now;
++    }
++    else if (!utdeck_tp.moved && utdeck_tp.most == 2 && now - utdeck_tp.t2 <= UTDECK_TAP_TIME)
++        utdeck_trackpad_click(MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP);
++    utdeck_tp.state = 0;   /* the marker is looked at again at the next finger */
++    TRACE("trackpad: all up\n");
++    return TRUE;
++}
++
++static void utdeck_trackpad_cancel(void)
++{
++    if (!utdeck_tp.count) return;
++    if (utdeck_tp.held) touch_send_button(utdeck_tp.hwnd, MOUSEEVENTF_LEFTUP);
++    utdeck_tp.held = FALSE;
++    utdeck_tp.count = 0;
++    utdeck_tp.state = 0;
++}
++
+ static void touch_handle_down(void *data, struct wl_touch *wl_touch, uint32_t serial,
+                               uint32_t time, struct wl_surface *wl_surface, int32_t id,
+                               wl_fixed_t x, wl_fixed_t y)
+@@ -663,6 +932,11 @@
+     InterlockedExchange(&process_wayland.input_serial, serial);
+     if (!wl_surface || !(hwnd = wl_surface_get_user_data(wl_surface))) return;
+     if (utdeck_touch_down(hwnd, id, x, y)) return; /* UTDeck: on a touch control, or the menu's */
++    if (utdeck_tp.count || utdeck_trackpad_on()) /* UTDeck: the trackpad (stage 8.5) */
++    {
++        utdeck_trackpad_down(hwnd, id, x, y);
++        return;
++    }
+ 
+     pthread_mutex_lock(&pointer->mutex);
+     if (pointer->touch_active)
+@@ -690,6 +964,7 @@
+ 
+     InterlockedExchange(&process_wayland.input_serial, serial);
+     if (utdeck_touch_up(id)) return; /* UTDeck: a touch control's finger */
++    if (utdeck_trackpad_up(id)) return; /* UTDeck: a trackpad finger */
+ 
+     pthread_mutex_lock(&pointer->mutex);
+     if (!pointer->touch_active || pointer->touch_id != id)
+@@ -714,6 +989,7 @@
+     BOOL ours;
+ 
+     if (utdeck_touch_motion(id, x, y)) return; /* UTDeck: a touch control's finger */
++    if (utdeck_trackpad_motion(id, x, y)) return; /* UTDeck: a trackpad finger */
+ 
+     pthread_mutex_lock(&pointer->mutex);
+     ours = pointer->touch_active && pointer->touch_id == id;
+@@ -724,6 +1000,7 @@
+ 
+ static void touch_handle_frame(void *data, struct wl_touch *wl_touch)
+ {
++    if (utdeck_tp.count) utdeck_trackpad_flush(); /* UTDeck: the trackpad's motion, at each touch frame */
+ }
+ 
+ static void touch_handle_cancel(void *data, struct wl_touch *wl_touch)
+@@ -732,6 +1009,7 @@
+     HWND hwnd = NULL;
+ 
+     utdeck_touch_cancel(); /* UTDeck: the touch controls' fingers too */
++    utdeck_trackpad_cancel(); /* and the trackpad's */
+ 
+     pthread_mutex_lock(&pointer->mutex);
+     if (pointer->touch_active) hwnd = pointer->focused_hwnd;
+@@ -1392,8 +1670,14 @@
+  */
+ void WAYLAND_SetCursor(HWND hwnd, HCURSOR hcursor)
+ {
++    LONG shown = hcursor != NULL;
++
+     TRACE("hwnd=%p hcursor=%p\n", hwnd, hcursor);
+ 
++    /* UTDeck (stage 8.5): whether the program shows a cursor, for the cursor UTDeck draws in trackpad mode */
++    if (InterlockedExchange(&utdeck_cursor_shown, shown) != shown && utdeck_touch.state > 0)
++        utdeck_touch_send(shown ? "v 1" : "v 0");
++
+     wayland_set_cursor(hwnd, hcursor, TRUE);
+ }
+ 

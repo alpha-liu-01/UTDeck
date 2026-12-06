@@ -43,3 +43,6 @@ __pycache__/
 tools/.sources-state.json
 
 /third_party/
+
+# The maintainer's private notes (demo plans, ideas not yet public)
+/docs/private/

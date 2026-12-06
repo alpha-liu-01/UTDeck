@@ -102,15 +102,16 @@ Page {
         {id: "x87", title: i18n.tr("Fast x87 maths"), subtitle: i18n.tr("64-bit precision for old x86 maths: much faster; turn it off if the game draws wrongly.")},
         {id: "fill", title: i18n.tr("Fill the screen"), subtitle: i18n.tr("A game window smaller than the screen is stretched to fill it.")},
         {id: "fexStats", title: i18n.tr("FEX statistics on the overlay"), subtitle: i18n.tr("How hard FEX, which translates the game's x86 code, is working: for a game that runs slowly. Shown only with the performance overlay on.")},
-        {id: "touch", title: i18n.tr("Touch controls"), subtitle: i18n.tr("An on-screen gamepad over the game. It steps aside while a controller is connected; the in-game menu (the = button) turns it on or off during the game.")}
+        {id: "touch", title: i18n.tr("Touch controls"), subtitle: i18n.tr("An on-screen gamepad over the game. It steps aside while a controller is connected; the in-game menu (the = button) turns it on or off during the game.")},
+        {id: "trackpad", title: i18n.tr("Touch as a trackpad"), subtitle: i18n.tr("A finger moves the mouse like a laptop's touchpad instead of jumping to where it touches: for games that turn the camera with the mouse. Tap to click, two fingers to right-click or scroll. Its speed is in the in-game menu.")}
     ]
     // The rows shown: the CPU boost's is left out while a clock profile is set (it is off then), and
-    // filling the screen and the touch controls for a Linux game (Wine settings: Wine sorts the fingers).
+    // filling the screen, the touch controls and the trackpad for a Linux game (Wine settings: Wine sorts the fingers).
     // Their states stay in switches, so nothing is lost when a row comes back.
     function shownRows() {
         return page.switchRows.filter(function(r) {
             return (r.id !== "boost" || !page.profileActive) &&
-                   ((r.id !== "fill" && r.id !== "touch") || !page.linuxGame)
+                   ((r.id !== "fill" && r.id !== "touch" && r.id !== "trackpad") || !page.linuxGame)
         })
     }
 
@@ -133,6 +134,7 @@ Page {
             fill: switches.fill,
             fexStats: switches.fexStats,
             touch: switches.touch,
+            trackpad: switches.trackpad,
             thunks: page.thunkValues[thunkSelector.selectedIndex] || "off",
             build: page.buildValues[buildSelector.selectedIndex] || "auto",
             advanced: advancedArea.text
@@ -162,6 +164,7 @@ Page {
         switches.fill = !!settings.fill
         switches.fexStats = !!settings.fexStats
         switches.touch = !!settings.touch
+        switches.trackpad = !!settings.trackpad
         thunkSelector.selectedIndex = Math.max(0, page.thunkValues.indexOf(settings.thunks || "off"))
         buildSelector.selectedIndex = Math.max(0, page.buildValues.indexOf(settings.build || "auto"))
         argsField.text = settings.args || ""
@@ -746,5 +749,6 @@ Page {
         property bool fill
         property bool fexStats
         property bool touch
+        property bool trackpad
     }
 }

@@ -8,9 +8,15 @@
  *   - mouse-look (F2 or its button): the cursor hidden, held in the window (ClipCursor) and put back
  *     in the middle after each move (SetCursorPos), as shooters do; the motion turns a view marker.
  * A full-screen borderless window. Quit with its Quit button or Alt+F4.
+ * The picture is drawn with GDI and shown through a Direct3D 11 swap chain, as a game shows its frames:
+ * through DXVK that is Vulkan, so MangoHud loads and draws UTDeck's overlay (the touch controls, the menu
+ * button, the trackpad's cursor) on top, as in a game. With "gdi" on the command line, or if Direct3D 11
+ * does not start, the picture goes straight to the window with GDI and no overlay shows.
  * Built by build.sh (x86-64, as games are). */
 #define _WIN32_WINNT 0x0601
+#define COBJMACROS
 #include <windows.h>
+#include <d3d11.h>
 #include <windowsx.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -34,6 +40,10 @@ static HFONT font;
 static BOOL dirty;
 static long moves_since, raw_since;
 static DWORD last_report;
+static IDXGISwapChain *swap;
+static ID3D11Device *d3d_dev;
+static ID3D11DeviceContext *d3d_ctx;
+static int swap_w, swap_h;
 
 static void out( const char *fmt, ... )
 {
@@ -110,6 +120,46 @@ static void fill( HDC dc, const RECT *rc, COLORREF color )
     DeleteObject( brush );
 }
 
+/* Direct3D 11: a swap chain on the window; each frame is the GDI picture copied into its back buffer */
+static void d3d_start( HWND hwnd )
+{
+    DXGI_SWAP_CHAIN_DESC desc = { 0 };
+    RECT rc;
+    HRESULT hr;
+
+    GetClientRect( hwnd, &rc );
+    desc.BufferDesc.Width = swap_w = rc.right;
+    desc.BufferDesc.Height = swap_h = rc.bottom;
+    desc.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.BufferCount = 2;
+    desc.OutputWindow = hwnd;
+    desc.Windowed = TRUE;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    hr = D3D11CreateDeviceAndSwapChain( NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &desc,
+                                        &swap, &d3d_dev, NULL, &d3d_ctx );
+    if (FAILED(hr)) swap = NULL;
+    out( "drawing: %s", swap ? "Direct3D 11 (the overlay shows)" : "GDI, Direct3D 11 did not start (no overlay)" );
+}
+
+static BOOL d3d_present( const void *bits, int w, int h )
+{
+    ID3D11Texture2D *back;
+
+    if (!swap) return FALSE;
+    if (w != swap_w || h != swap_h)
+    {
+        if (FAILED(IDXGISwapChain_ResizeBuffers( swap, 0, w, h, DXGI_FORMAT_UNKNOWN, 0 ))) return FALSE;
+        swap_w = w;
+        swap_h = h;
+    }
+    if (FAILED(IDXGISwapChain_GetBuffer( swap, 0, &IID_ID3D11Texture2D, (void **)&back ))) return FALSE;
+    ID3D11DeviceContext_UpdateSubresource( d3d_ctx, (ID3D11Resource *)back, 0, NULL, bits, w * 4, 0 );
+    ID3D11Texture2D_Release( back );
+    return SUCCEEDED(IDXGISwapChain_Present( swap, 0, 0 ));
+}
+
 static void paint( HWND hwnd, HDC target )
 {
     static const char *button_names[5] = { "Left", "Right", "Middle", "X1", "X2" };
@@ -117,6 +167,7 @@ static void paint( HWND hwnd, HDC target )
     RECT rc, box;
     HDC dc;
     HBITMAP bmp;
+    void *bits = NULL;
     int w, h, x, y, i, n, col2;
     char names[600], name[64];
 
@@ -124,7 +175,10 @@ static void paint( HWND hwnd, HDC target )
     w = rc.right;
     h = rc.bottom;
     dc = CreateCompatibleDC( target );
-    bmp = CreateCompatibleBitmap( target, w, h );
+    {
+        BITMAPINFO bi = { { sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB } };   /* top-down, B8G8R8A8 */
+        bmp = CreateDIBSection( dc, &bi, DIB_RGB_COLORS, &bits, NULL, 0 );
+    }
     SelectObject( dc, bmp );
     SelectObject( dc, font );
     SetBkMode( dc, TRANSPARENT );
@@ -209,7 +263,8 @@ static void paint( HWND hwnd, HDC target )
         DeleteObject( pen );
     }
 
-    BitBlt( target, 0, 0, w, h, dc, 0, 0, SRCCOPY );
+    GdiFlush();
+    if (!bits || !d3d_present( bits, w, h )) BitBlt( target, 0, 0, w, h, dc, 0, 0, SRCCOPY );
     DeleteDC( dc );
     DeleteObject( bmp );
     dirty = FALSE;
@@ -287,6 +342,8 @@ static LRESULT CALLBACK wndproc( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
                             FIXED_PITCH | FF_MODERN, "Consolas" );
         raw_ok = RegisterRawInputDevices( rid, 2, sizeof(rid[0]) );
         out( "window %ldx%ld, raw input %s", rc.right, rc.bottom, raw_ok ? "registered" : "not registered" );
+        if (!strstr( GetCommandLineA(), " gdi" )) d3d_start( hwnd );
+        else out( "drawing: GDI (asked for, no overlay)" );
         SetTimer( hwnd, 1, 33, NULL );
         return 0;
     }
@@ -301,7 +358,8 @@ static LRESULT CALLBACK wndproc( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
             moves_since = raw_since = 0;
             last_report = now;
         }
-        if (dirty) InvalidateRect( hwnd, NULL, FALSE );
+        /* through Direct3D every tick: the overlay only moves when a frame is shown */
+        if (dirty || swap) InvalidateRect( hwnd, NULL, FALSE );
         return 0;
     }
     case WM_KEYDOWN: case WM_KEYUP: case WM_SYSKEYDOWN: case WM_SYSKEYUP:
@@ -395,6 +453,7 @@ static LRESULT CALLBACK wndproc( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
     case WM_DESTROY:
         if (look) set_look( hwnd, FALSE );
         out( "quit" );
+        if (swap) { IDXGISwapChain_Release( swap ); ID3D11DeviceContext_Release( d3d_ctx ); ID3D11Device_Release( d3d_dev ); swap = NULL; }
         PostQuitMessage( 0 );
         return 0;
     }

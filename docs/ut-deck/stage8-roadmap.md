@@ -668,3 +668,78 @@ in edit mode.
 - 2026-12-03: **the Quit fix works** (Need for Speed: Most Wanted again, Proton's base): at 21:02:49 the quit sent the
   close to EA's launcher and app; then "quit: the game's drawing processes ended (60312), the rest of its prefix ended
   too (wineserver -k)", and the run ended ("exit 0"), UTDeck back at its library (the maintainer: "quit cleanly").
+
+## 8.5: the trackpad (planned 2026-12-06)
+
+**What it is:** a per-game choice for how a finger that is the mouse (not on a touch control, not on the menu) moves
+the Windows cursor. **Direct** is what UTDeck does today (patches 0002 and 0025): the cursor jumps to the finger and
+the left button is held while it is down. **Trackpad** works like a laptop's touchpad: the cursor moves by the
+finger's motion and stays where it is when the finger lifts, so a finger can be lifted and put down again to keep
+turning a camera. Windows games only (the fingers are sorted in Wine). The maintainer's tests: a mouse already works
+in games, at least through the DualSense's touchpad (Lomiri moves a real pointer with it); this step is the touch
+screen as a trackpad.
+
+**The maintainer's answers (2026-12-06):**
+1. **The laptop gestures:** a slide moves the cursor; a tap is a left click; a tap and then a touch that slides is a
+   drag with the left button held (two taps are a double click); a two-finger tap is a right click; a two-finger
+   slide is the mouse wheel.
+2. **UTDeck draws a cursor** in trackpad mode (a touch screen gives Lomiri no pointer, so it shows none), only while
+   the game shows its own cursor: hidden during mouse-look.
+3. **The exit test: Stray** (mouse-look), after UTDeck's `kbmtest.exe` (it counts raw mouse moves).
+
+**The parts:**
+- **Wine (a new winewayland patch, Proton's base too):** in trackpad mode a mouse finger's motion becomes relative
+  mouse moves (`MOUSEEVENTF_MOVE` without `ABSOLUTE`, as Wine's own relative pointer code sends) with the same
+  motion as raw input, so games that turn their camera with `WM_INPUT` turn, with no stop at the screen's edge
+  (patch 0026's raw motion from absolute positions stops there). The moves are gathered and sent at each touch
+  frame. The gestures above are decided here. After each move the driver sends the cursor's place (fractions of
+  the game window's client area, which is the game's picture) and whether the game shows a cursor to the helper
+  (`p FX FY V`), and a change of the cursor's visibility (`WAYLAND_SetCursor` with no cursor: hidden) as `v V`.
+  The mode and speed come from a marker the helper keeps, `utdeck-input/touch.trackpad` (its text: the speed), read
+  at each finger's down, so the menu changes them during a game.
+- **The helper:** the marker; two menu lines for every Windows game with the menu, "Touch as mouse" (Direct,
+  Trackpad) and "Trackpad speed" (50-300 %), kept for the game (`UTDECK_TOUCH_MOUSE`, `UTDECK_TRACKPAD_SPEED`);
+  the cursor's place into the drawing's state file (`cursor=FX FY`) while trackpad mode is on and the game shows
+  a cursor.
+- **MangoHud (a new patch):** draws the cursor, an arrow, from the state file.
+- **The app:** "Touch as mouse" on a Windows game's page.
+
+**Speed:** at 100 % a slide across the whole screen moves the cursor across the whole game screen (the finger's
+motion in the game window's pixels). No acceleration at first: a camera then turns by the same amount for the
+same slide, which is easier to aim with.
+
+**8.5 status:**
+- 2026-12-06: **built** (not yet on the phone):
+  - **Wine patch 0037** (Proton's base: 0033), "winewayland: the touch screen as a trackpad, for UTDeck": the
+    gestures, relative moves with their raw motion sent at each touch frame (marked `MOUSEEVENTF_MOVE_NOCOALESCE`:
+    win32u otherwise keeps relative moves back until a flush, which only direct mode sends), the cursor's place
+    and visibility to the helper. Proton's copy differs where its older Wine does: no raw motion to pass (its
+    wineserver makes it from the move) and no motion held back. Both built with no new warnings.
+  - **The helper:** the marker `touch.trackpad`, the menu's "Touch as mouse" and "Trackpad speed" (50-300 %) lines,
+    the cursor in the state file; `menu-action.sh` keeps both choices in the game's `utdeck-env`. Tried on the PC with
+    the messages Wine sends: the marker holds the speed and goes in direct mode, the cursor line is there only in
+    trackpad mode with the game's cursor shown, nothing is left after closing.
+  - **MangoHud patch 0010**, the cursor: an arrow from the state file, over the touch controls; built with no new
+    warnings.
+  - **The app (0.3.85):** "Touch as a trackpad" on a Windows game's page.
+- 2026-12-06: **tried on the Ace 5 with kbmtest:**
+  - The trackpad works: slides move the cursor from where it was, taps click, a quick second tap double-clicks,
+    two fingers scroll, and the game gets raw motion (about 127 raw moves a second, as cursor moves).
+  - The first run showed no cursor, no menu button and no touch controls: kbmtest drew with GDI, so MangoHud (a
+    Vulkan layer) never loaded. kbmtest now shows its picture through Direct3D 11 (`gdi` on its command line for
+    the old way). A game that draws only with GDI has none of UTDeck's drawn parts: an open limit.
+  - The drawn cursor was three times the Windows arrow's size and stayed behind when the DualSense's touchpad (a
+    real mouse, whose cursor the compositor draws) moved the cursor. Now: the Windows arrow's shape at the
+    compositor's size, filled as five listed triangles (ImGui's concave fill filled the notches), and Wine's "r"
+    message removes it when a real pointer moves. Checked on the phone: the two cursors look the same, and only one
+    shows (app 0.3.86).
+  - With 11 lines the menu ran off the bottom of the picture. The touch lines now have their own page ("Touch
+    settings >": the on-screen controls, editing, size, opacity, touch as mouse, trackpad speed, Back; B returns to
+    the main page, Home closes the menu), and MangoHud patch 0011 makes the text smaller when lines would not fit
+    (app 0.3.87). Checked on the phone: both pages fit, Back and B return, Home closes.
+- 2026-12-06: **the exit test, Stray** (Windows build, Steam): with "Touch as mouse" on Trackpad, sliding a finger
+  turns the camera (the maintainer). The menu's "Touch as mouse" switched between Direct and Trackpad during the
+  game and was kept for it; the touch controls stepped aside while the DualSense was connected and came back when it
+  left. **8.5 done** for Windows games on the default base. Left: Proton's base has patch 0033 built but not yet
+  on the phone (it comes with the next runtime release); GDI-only games get no drawn parts (above); the trackpad's
+  speed is set only in the in-game menu, not on the game's page in the app.

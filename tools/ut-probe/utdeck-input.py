@@ -53,7 +53,9 @@ Moves: up and down (D-pad or left stick) choose a line, left and right pick a va
 the line), B or Home closes. A picked value is only shown (marked as pending) until A applies it; moving to
 another line or closing the menu drops it, so stepping through the values (a frame limit switches the
 panel's mode) changes nothing. The lines: Resume; Frame limit, Overlay and Performance level; Quit the game
-(a second A confirms; if the game is still there 10 s later the line becomes Force quit).
+(a second A confirms; if the game is still there 10 s later the line becomes Force quit). With touch controls
+or touch as mouse, a "Touch settings >" line opens a page of their lines (8.5), ending with Back; on that page
+B (or Back) returns to the main page, and Home closes the whole menu.
 Values and choices come from the environment game-run.sh sets: UTDECK_MENU_TITLE, UTDECK_FPS_LIMIT and
 UTDECK_MENU_FPS_CHOICES ("30 45 60 ..."), UTDECK_OVERLAY, UTDECK_THERMAL_LEVEL and UTDECK_MENU_LEVELS
 ("1:name,2:name,..."; no list, no line). A change runs UTDECK_MENU_HOOK with two words (fps 30, overlay
@@ -426,30 +428,48 @@ class Menu:
         fps = os.environ.get("UTDECK_MENU_FPS_CHOICES", "") or "28 30 40 45 48 60"
         fps_choices = [("off", "Off")] + [(v, v + " fps") for v in fps.split() if v.isdigit()]
         levels = [w.split(":", 1) for w in os.environ.get("UTDECK_MENU_LEVELS", "").split(",") if ":" in w]
-        self.lines = [{"key": "resume", "label": "Resume"},
-                      {"key": "fps", "label": "Frame limit", "choices": fps_choices,
-                       "now": os.environ.get("UTDECK_FPS_LIMIT", "") or "off"},
-                      {"key": "overlay", "label": "Overlay", "choices": self.OVERLAYS,
-                       "now": os.environ.get("UTDECK_OVERLAY", "") or "off"}]
+        main = [{"key": "resume", "label": "Resume"},
+                {"key": "fps", "label": "Frame limit", "choices": fps_choices,
+                 "now": os.environ.get("UTDECK_FPS_LIMIT", "") or "off"},
+                {"key": "overlay", "label": "Overlay", "choices": self.OVERLAYS,
+                 "now": os.environ.get("UTDECK_OVERLAY", "") or "off"}]
         if levels:
-            self.lines.append({"key": "level", "label": "Performance level",
-                               "choices": [("0", "Default")] + [(k, v) for k, v in levels],
-                               "now": os.environ.get("UTDECK_THERMAL_LEVEL", "") or "0"})
+            main.append({"key": "level", "label": "Performance level",
+                         "choices": [("0", "Default")] + [(k, v) for k, v in levels],
+                         "now": os.environ.get("UTDECK_THERMAL_LEVEL", "") or "0"})
+        # stage 8.5: the touch lines have their own page ("Touch settings >"; B or Back returns), so that the
+        # menu fits on the screen
+        touch = []
         if os.environ.get("UTDECK_MENU_TOUCH", "") == "1":   # stage 8.3: the touch controls, on or off
-            self.lines.append({"key": "touch", "label": "Touch controls",
-                               "choices": [("on", "On"), ("off", "Off")], "now": "on"})
+            touch.append({"key": "touch", "label": "On-screen controls",
+                          "choices": [("on", "On"), ("off", "Off")], "now": "on"})
             # stage 8.4: the edit mode, and the size and opacity of every control (kept for the game by the helper)
-            self.lines.append({"key": "tedit", "label": "Edit the controls"})
-            self.lines.append({"key": "tsize", "label": "Controls size",
-                               "choices": [(str(p), "%d %%" % p) for p in range(50, 151, 10)], "now": "100"})
-            self.lines.append({"key": "topacity", "label": "Controls opacity",
-                               "choices": [(str(p), "%d %%" % p) for p in (25, 50, 75, 100)], "now": "100"})
-        self.lines.append({"key": "quit", "label": "Quit the game"})
+            touch.append({"key": "tedit", "label": "Edit the controls"})
+            touch.append({"key": "tsize", "label": "Controls size",
+                          "choices": [(str(p), "%d %%" % p) for p in range(50, 151, 10)], "now": "100"})
+            touch.append({"key": "topacity", "label": "Controls opacity",
+                          "choices": [(str(p), "%d %%" % p) for p in (25, 50, 75, 100)], "now": "100"})
+        if os.environ.get("UTDECK_TOUCH_LAYOUT", ""):   # stage 8.5: a mouse finger moves to it, or as a trackpad
+            mouse = os.environ.get("UTDECK_TOUCH_MOUSE", "")
+            touch.append({"key": "mouse", "label": "Touch as mouse",
+                          "choices": [("direct", "Direct"), ("trackpad", "Trackpad")],
+                          "now": mouse if mouse in ("direct", "trackpad") else "direct"})
+            touch.append({"key": "tpspeed", "label": "Trackpad speed",
+                          "choices": [(str(p), "%d %%" % p) for p in TRACKPAD_SPEEDS],
+                          "now": trackpad_speed()})
+        self.pages = {"main": main}
+        self.titles = {"main": self.title}
+        if touch:
+            main.append({"key": "page", "label": "Touch settings >", "page": "touch"})
+            self.pages["touch"] = touch + [{"key": "back", "label": "Back"}]
+            self.titles["touch"] = "Touch settings"
+        main.append({"key": "quit", "label": "Quit the game"})
+        self.page = "main"
         self.local = {}                              # key -> what the helper itself does for a change (True:
                                                      # all of it, no hook)
         self.actions = {}                            # key -> what a line without values does (A, a tap)
         self.keep_hold = lambda: False               # the input stays held after closing (the edit mode)
-        for line in self.lines:                      # a value outside the list is shown as it is
+        for line in self.all_lines():                # a value outside the list is shown as it is
             if "choices" in line and line["now"] not in [c for c, _ in line["choices"]]:
                 line["choices"].append((line["now"], line["now"]))
         self.sel = 0
@@ -464,8 +484,16 @@ class Menu:
             except FileNotFoundError:
                 pass
 
+    @property
+    def lines(self):
+        """The shown page's lines."""
+        return self.pages[self.page]
+
+    def all_lines(self):
+        return [line for page in self.pages.values() for line in page]
+
     def write(self):
-        out = ["title=" + self.title, "sel=%d" % self.sel]
+        out = ["title=" + self.titles[self.page], "sel=%d" % self.sel]
         pending = False
         for line in self.lines:
             value = ""
@@ -499,6 +527,7 @@ class Menu:
         self.holding = True
         ctl.grab(True)
         self.shown = True
+        self.page = "main"
         self.sel = 0
         if self.quit_state == "confirm":
             self.quit_state = None
@@ -535,7 +564,7 @@ class Menu:
                 log("menu: controllers let go after 5 s with something still held")
 
     def set_now(self, key, value):
-        for line in self.lines:
+        for line in self.all_lines():
             if line["key"] == key and "choices" in line:
                 if value not in [c for c, _ in line["choices"]]:
                     line["choices"].append((value, value))
@@ -557,7 +586,7 @@ class Menu:
 
     def drop_picks(self):
         """Values picked but not applied are dropped (moving away, closing)."""
-        for line in self.lines:
+        for line in self.all_lines():
             line.pop("pick", None)
 
     def move(self, dy):
@@ -589,6 +618,10 @@ class Menu:
             line["now"] = line.pop("pick")
             self.apply(key, line["now"])
             self.write()
+        elif "page" in line:
+            self.turn(line["page"], 0)
+        elif key == "back":
+            self.back()
         elif key in self.actions:
             self.actions[key]()
         elif key == "resume":
@@ -602,6 +635,23 @@ class Menu:
             elif self.quit_state == "force":
                 self.apply("quit", "force")
             self.write()
+
+    def turn(self, page, sel):
+        """Show another page of the menu, with this line selected."""
+        self.drop_picks()
+        if self.quit_state == "confirm":
+            self.quit_state = None
+        self.page = page
+        self.sel = sel
+        self.write()
+
+    def back(self):
+        """From a page to the main one, its line selected; on the main page, B closes the menu."""
+        if self.page == "main":
+            self.close()
+            return
+        main = self.pages["main"]
+        self.turn("main", next((i for i, l in enumerate(main) if l.get("page") == self.page), 0))
 
     def tap(self, fx, fy):
         """A tap on the menu (stage 8.3; where it landed, in fractions of the picture), looked up in the places
@@ -713,14 +763,16 @@ class MenuInput:
 
 def menu_step(menu, ctl, action):
     """One move in the menu (from a controller or the "menu" command)."""
-    if action == "home":
-        action = "close" if menu.shown else "open"
+    if action == "home":                     # Home opens and closes the whole menu, on any page
+        action = "shut" if menu.shown else "open"
     if action == "open":
         menu.open(ctl)
     elif not menu.shown:
         return
-    elif action == "close":
+    elif action == "shut":
         menu.close()
+    elif action == "close":                  # B: back to the main page, or closed from there
+        menu.back()
     elif action == "a":
         menu.activate()
     elif isinstance(action, tuple):
@@ -729,6 +781,15 @@ def menu_step(menu, ctl, action):
             menu.move(dy)
         elif dx:
             menu.change(dx)
+
+
+TRACKPAD_SPEEDS = (50, 75, 100, 125, 150, 200, 250, 300)
+
+
+def trackpad_speed():
+    """UTDECK_TRACKPAD_SPEED: the trackpad's speed in percent (stage 8.5), 100 when unset or not understood."""
+    v = os.environ.get("UTDECK_TRACKPAD_SPEED", "")
+    return v if v.isdigit() and 10 <= int(v) <= 1000 else "100"
 
 
 def load_layout(path):
@@ -806,6 +867,14 @@ class Touch:
         self.sock_path = os.path.join(DIR, "touch")
         self.state_path = os.path.join(DIR, "touch-state")
         self.on_path = os.path.join(DIR, "touch.on")
+        # stage 8.5: the trackpad's marker (its text the speed; Wine reads it when a gesture begins) and the cursor
+        # Wine reports in trackpad mode ("p FX FY V", "v V"), drawn by MangoHud while the game shows a cursor; "r"
+        # (a real pointer moved, the compositor draws the cursor) clears it until the next "p"
+        self.trackpad_path = os.path.join(DIR, "touch.trackpad")
+        self.trackpad = os.environ.get("UTDECK_TOUCH_MOUSE", "") == "trackpad"
+        self.speed = trackpad_speed()
+        self.cursor = None
+        self.cursor_shown = True
         # the game's working layout (the default with the game's edits), under a fixed name: Wine and MangoHud read
         # it (game-run.sh's UTDECK_TOUCH_LAYOUT), and so would the port's Xwayland, which serves every X11 game of
         # the session (port item P16, asked 2026-12-03)
@@ -822,6 +891,7 @@ class Touch:
         self.aside = pad is None
         if not self.aside:
             open(self.on_path, "w").close()
+        self.write_trackpad()
         self.update()
         if not controls:
             log("touch: no touch controls for this game; a tap shows the menu button (%s)" % path)
@@ -831,6 +901,7 @@ class Touch:
                 "" if not self.conf["pos"] and not self.conf["hide"] and self.conf["scale"] == 1.0 else
                 ", with this game's edits (%d moved, %d hidden, size %d %%)" % (
                     len(self.conf["pos"]), len(self.conf["hide"]), round(self.conf["scale"] * 100))))
+        log("touch: as mouse: %s" % ("trackpad (speed %s %%)" % self.speed if self.trackpad else "direct"))
 
     # --- stage 8.4: the game's edits and the working layout ---
 
@@ -992,6 +1063,32 @@ class Touch:
         elif target == "done" and not moved:
             self.end_edit()
 
+    # --- stage 8.5: the trackpad ---
+
+    def write_trackpad(self):
+        """The marker Wine looks for: there with the speed in percent in trackpad mode, gone in direct mode."""
+        if self.trackpad:
+            tmp = self.trackpad_path + ".new"
+            with open(tmp, "w") as f:
+                f.write(self.speed + "\n")
+            os.replace(tmp, self.trackpad_path)
+        else:
+            try:
+                os.unlink(self.trackpad_path)
+            except FileNotFoundError:
+                pass
+
+    def set_trackpad(self, on):
+        self.trackpad = on
+        self.write_trackpad()
+        self.update()
+        log("touch: as mouse: %s" % ("trackpad (speed %s %%)" % self.speed if on else "direct"))
+
+    def set_speed(self, percent):
+        if percent.isdigit() and 10 <= int(percent) <= 1000:
+            self.speed = percent
+            self.write_trackpad()
+
     def set_aside(self, aside, pad=None):
         """Off while a real controller is connected (pad None), on again with the new pad."""
         self.aside, self.pad = aside, pad
@@ -1022,6 +1119,19 @@ class Touch:
     def handle(self, msg):
         w = msg.split()
         try:
+            if w[:1] == ["p"] and len(w) == 4:       # 8.5: the cursor's place in the picture, and whether it shows
+                self.cursor = (float(w[1]), float(w[2]))
+                self.cursor_shown = w[3] == "1"
+                self.update()
+                return
+            if w[:1] == ["v"] and len(w) == 2:       # 8.5: the game showed or hid its cursor
+                self.cursor_shown = w[1] == "1"
+                self.update()
+                return
+            if w == ["r"]:                           # 8.5: a real pointer moved, the compositor draws the cursor
+                self.cursor = None
+                self.update()
+                return
             # the menu holds the input: every finger is a touch on it; a tap (down and up without moving more
             # than 4 % of the picture's height) goes to the menu
             if w[:1] == ["d"] and len(w) == 7 and w[2] == "*":
@@ -1123,6 +1233,8 @@ class Touch:
             edit = ["edit=1", "hidden=" + " ".join(sorted(self.conf["hide"]))]
             if self.drag:
                 edit.append("drag=%s %.4f %.4f" % self.drag)
+        if self.trackpad and self.cursor_shown and self.cursor:   # 8.5: the cursor, in trackpad mode
+            edit.append("cursor=%.4f %.4f" % self.cursor)
         state = "\n".join(["on=%d" % (not self.aside), "pressed=" + " ".join(pressed)] + button + edit +
                           [knobs[k] for k in sorted(knobs)]) + "\n"
         if state != self.state:
@@ -1158,7 +1270,7 @@ class Touch:
         self.editing = False
         self.update()
         self.sock.close()
-        for f in (self.sock_path, self.state_path, self.on_path, self.layout_copy):
+        for f in (self.sock_path, self.state_path, self.on_path, self.layout_copy, self.trackpad_path):
             try:
                 os.unlink(f)
             except OSError:
@@ -1184,7 +1296,7 @@ def command(pad, words):
 
 MENU_FILE = os.path.join(DIR, "menu")
 MENU_DEBUG = os.environ.get("UTDECK_MENU_DEBUG", "") == "1"    # log each move event while the menu is open
-MENU_WORDS = {"open": "open", "close": "close", "a": "a", "b": "close",
+MENU_WORDS = {"open": "open", "close": "shut", "a": "a", "b": "close",
               "up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
 
 
@@ -1221,7 +1333,7 @@ def run(parent=None, want_pad=True, want_menu=False):
     if want_menu:
         menu, mi = Menu(MENU_FILE), MenuInput()
         log("menu: ready (%s); the controllers %s while it is open" % (
-            ", ".join(l["label"] for l in menu.lines),
+            ", ".join(l["label"] for l in menu.all_lines()),
             "taken" if ctl.take else "held by Wine, not taken"))
     back_at = None                      # when the touch controls come back after the last controller went
     aside_at = None                     # when they step aside for a controller just seen (a test delay)
@@ -1229,7 +1341,7 @@ def run(parent=None, want_pad=True, want_menu=False):
         aside_delay = float(os.environ.get("UTDECK_TOUCH_ASIDE_DELAY", "0"))   # aside, so that Wine sees the
     except ValueError:                  # real pad while the virtual one still has player 1
         aside_delay = 0.0
-    user_off = [False]                  # the menu's "Touch controls: Off"
+    user_off = [False]                  # the menu's "On-screen controls: Off" (Touch settings page)
     if layout:
         def open_menu():
             if menu and not menu.shown:
@@ -1245,6 +1357,9 @@ def run(parent=None, want_pad=True, want_menu=False):
                 menu.set_now("tsize", str(round(touch.conf["scale"] * 100)))
                 menu.set_now("topacity", str(round(touch.conf["opacity"] * 100)))
                 menu.local["tsize"] = lambda v: touch.set_scale(v) or True
+                # stage 8.5: the helper switches the trackpad itself; the hook keeps the choice for the game
+                menu.local["mouse"] = lambda v: touch.set_trackpad(v == "trackpad")
+                menu.local["tpspeed"] = lambda v: touch.set_speed(v)
                 menu.local["topacity"] = lambda v: touch.set_opacity(v) or True
 
                 def edit():

@@ -2268,3 +2268,47 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   release and stopped. Lesson: after changing networks, restart a long upload; to check that a release is done,
   ask for its asset's digest (`/releases/tags/TAG` does not return drafts) rather than whether the release
   exists, and delete stray drafts before retrying.
+- **`mirscreencast` (Mir's screen capture tool) failed at start on the Ace 5 (2026-12-04; solved).** Even
+  `mirscreencast --query` stopped with "Failed to load hybris linker ... cannot allocate memory in static TLS
+  block": libhybris loads the Android libraries, which need more of the space glibc reserves for thread-local
+  data than a plain program leaves. Running it with
+  `GLIBC_TUNABLES=glibc.rtld.optional_static_tls=4096000` (a larger reserve) fixed it: it reports RGBA,
+  1264x2780 at 120 Hz on `/run/user/32011/mir_socket_trusted`. Lesson: a libhybris "static TLS" error is a glibc
+  reserve that is too small, not a broken tool; Ubuntu Touch's apps get the same help through
+  `libtls-padding.so`, command-line tools started from a shell do not.
+- **A Wine patch for both bases failed to build on Proton's (2026-12-06; solved).** The trackpad patch (stage 8.5)
+  sends relative mouse moves with their raw motion as `struct raw_mouse` and `SEND_HWMSG_RAWINPUT`, as the default
+  base's Wine 11 does. Proton 11's Wine is older: it has neither (its wineserver makes raw input's motion from a
+  relative move itself), so the copy for it stopped with "storage size of 'raw' isn't known". The same reading showed a
+  trap on the default base: its win32u keeps relative moves back until something flushes them
+  (`accum_mouse_motion`), so the trackpad's moves carry `MOUSEEVENTF_MOVE_NOCOALESCE` to go out at once. Lesson: a
+  patch for both bases is checked against each base's own input code (`win32u/input.c`, the driver's relative
+  pointer handler) and built on both, not only applied.
+- **No overlay in kbmtest: no cursor, no menu button, no touch controls (2026-12-06; solved).** The first trackpad
+  test moved the cursor, clicked and scrolled, but none of UTDeck's drawn parts showed. kbmtest drew its window with
+  GDI (Windows' 2D drawing calls), so no Vulkan device ever started in it, and MangoHud, which draws the touch
+  controls, the menu button and the trackpad's cursor, is a Vulkan layer: it only loads in a program that uses Vulkan
+  (in a Windows game, through DXVK or VKD3D-Proton). The run's log had no MangoHud line for kbmtest at all. Fixed by
+  showing kbmtest's picture through a Direct3D 11 swap chain (the GDI picture copied into the back buffer each
+  frame, `gdi` on its command line for the old way). Lesson: a test program for something the overlay draws must
+  show its frames through Direct3D or Vulkan; and a game that draws only with GDI (some old 2D games) gets none of
+  UTDeck's drawn parts (touch controls, menu button, cursor, the menu itself). That is an open limit.
+- **Two different cursors with the trackpad (2026-12-06; solved).** With a DualSense's touchpad the cursor was
+  small and looked right; with UTDeck's touch trackpad it was large and oddly shaped, and after the DualSense moved
+  the cursor both showed at once. They are two paths: the DualSense's touchpad is a real mouse to the phone, so the
+  compositor (Mir) draws the cursor image Wine gives it, Windows' own arrow; a touch screen gives the compositor no
+  pointer, so for the touch trackpad MangoHud draws an arrow from the place Wine reports. That arrow was about three
+  times the Windows arrow's size, with a long tail, and it stayed at the last place the trackpad left it. Fixed by
+  drawing the Windows arrow's outline at the size the compositor draws it (a 32-pixel cell, 2.5 % of the picture's
+  height), and by Wine telling the helper ("r") when a real pointer moves, which removes the drawn arrow until the
+  trackpad moves the cursor again. Then the arrow still had white areas beside its tail: ImGui's concave fill
+  (`AddConcavePolyFilled`) had split the 7-point outline into wrong triangles and filled the two notches too. The
+  arrow is now filled as five triangles listed in the code. Lesson: when UTDeck draws something the system also
+  draws, copy the system's look, and make sure the two never show at once; for a small fixed shape, list its
+  triangles rather than trust a general fill.
+- **The in-game menu ran off the screen (2026-12-06; solved).** Stage 8.5 added two lines ("Touch as mouse",
+  "Trackpad speed"), and with 11 lines the last ones went past the hints and off the bottom of the picture: MangoHud
+  made the menu's text smaller only when a line was too wide, never when there were too many lines. The touch lines
+  now have their own page ("Touch settings >"), which keeps the main page at 6 lines, and MangoHud patch 0011 makes
+  the text smaller when the lines would not fit, as a safety net. Lesson: a list that grows with each stage needs
+  a rule for when it is too long before it gets there; check the menu on the phone after adding a line.

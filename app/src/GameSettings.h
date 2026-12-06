@@ -26,6 +26,8 @@
 // UTDECK_FEX_THUNKS; off writes no line).
 // Stage 8.3: touch (the touch controls, an on-screen gamepad over a Windows game, UTDECK_TOUCH_CONTROLS; off
 // writes no line; the in-game menu can change it too).
+// Stage 8.5: trackpad (touch as the mouse moves it like a laptop's touchpad, UTDECK_TOUCH_MOUSE=trackpad; off, direct,
+// writes no line; the in-game menu can change it too, with the trackpad's speed, UTDECK_TRACKPAD_SPEED).
 // Stage 7.4: builds (a Steam game's builds, best first in the maintainer's order: "linux-64", "windows-64", ...)
 // and build ("auto", "windows" or "linux": the user's choice, wine/builds.conf); a new choice is applied by
 // steam-game.sh build (the game mapped to the build's tool, Steam restarted for a moment).
