@@ -166,6 +166,13 @@ if [ -n "${UTDECK_DISPLAY_TIMING:-}" ] && [ -d "${UTDECK_DISPLAY_TIMING%/*}" ]; 
     export PRESSURE_VESSEL_FILESYSTEMS_RO="${PRESSURE_VESSEL_FILESYSTEMS_RO:+$PRESSURE_VESSEL_FILESYSTEMS_RO:}${UTDECK_DISPLAY_TIMING%/*}"
     log "  limit: the display's timing ($UTDECK_DISPLAY_TIMING) shown to the container"
 fi
+# The in-game menu (stage 8, L16): MangoHud reads the menu's file (UTDECK_MENU_FILE, from game-run.sh) and
+# writes where its lines are next to it ("<menu file>.geom", for taps), so the helper's folder is shown to the
+# container writable, at the same path.
+if [ -n "${UTDECK_MENU_FILE:-}" ] && [ -d "${UTDECK_MENU_FILE%/*}" ]; then
+    export PRESSURE_VESSEL_FILESYSTEMS_RW="${PRESSURE_VESSEL_FILESYSTEMS_RW:+$PRESSURE_VESSEL_FILESYSTEMS_RW:}${UTDECK_MENU_FILE%/*}"
+    log "  menu: the helper's folder (${UTDECK_MENU_FILE%/*}) shown to the container"
+fi
 for v in ${UTDECK_LINUX_ENV:-}; do
     case "$v" in
     [A-Za-z_]*=*) n=${v%%=*}; case "$n" in *[!A-Za-z0-9_]*) continue ;; esac; export "$v"; log "  UTDECK_LINUX_ENV: $v" ;;
@@ -197,6 +204,15 @@ FOCUS=0
 [ "${UTDECK_STEAM_FOCUS:-1}" = 0 ] && log "  Steam focus: off for this game (UTDECK_STEAM_FOCUS=0)"
 if [ "$FOCUS" = 1 ]; then
     [ -n "${SDL_GAMECONTROLLER_IGNORE_DEVICES:-}" ] && log "  Steam Input: Steam's choice kept (it serves the game; Steam focus by game-run.sh)"
+    # Steam's list hides the real pads from SDL's game controllers only: the game's SDL still opened a pad's raw
+    # node where the phablet user may read it (the DualSense's hidraw, by udev's access rule) and the game took its
+    # presses past UTDeck's in-game menu, whose hold covers the event nodes (Desk Job, 2026-12-06). With SDL's HIDAPI
+    # off it reads pads through their event nodes, which the helper holds while the menu is open; Steam Input still
+    # serves the game. A game's own SDL_JOYSTICK_HIDAPI (UTDECK_LINUX_ENV) wins.
+    if [ -z "${SDL_JOYSTICK_HIDAPI+x}" ]; then
+        export SDL_JOYSTICK_HIDAPI=0
+        log "  Steam Input: SDL's HIDAPI off in the game (pads through their event nodes, which UTDeck's menu can hold)"
+    fi
 elif [ -n "${SDL_GAMECONTROLLER_IGNORE_DEVICES:-}" ] || [ -n "${SteamVirtualGamepadInfo:-}" ]; then
     unset SteamVirtualGamepadInfo
     export SDL_GAMECONTROLLER_IGNORE_DEVICES=0x28de/0x11ff SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=0
@@ -335,7 +351,7 @@ if [ "$THUNKS" != off ]; then
     log "  FEX thunks: $THUNKS (FEX_APP_CONFIG $cfg: $(cat "$cfg")), the runtime's ARM64 Mesa $G"
 fi
 
-env | grep -E '^(STEAM_COMPAT_[A-Z_]+|SteamAppId|SteamGameId|STEAM_RUNTIME[A-Z_]*|PRESSURE_VESSEL_[A-Z_]+|FEX_[A-Z_]+|LD_LIBRARY_PATH|LD_PRELOAD|VK_[A-Z_]+|__EGL_VENDOR_LIBRARY_FILENAMES|MESA_[A-Z_]+|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|SDL_VIDEODRIVER|SDL_DYNAMIC_API|SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS|UTDECK_X11_ANY_EXTENT|MANGOHUD|MANGOHUD_CONFIGFILE|vblank_mode|DESKTOP_FILE_HINT|UTDECK_IN_SCOPE|PWD)=' \
+env | grep -E '^(STEAM_COMPAT_[A-Z_]+|SteamAppId|SteamGameId|STEAM_RUNTIME[A-Z_]*|PRESSURE_VESSEL_[A-Z_]+|FEX_[A-Z_]+|LD_LIBRARY_PATH|LD_PRELOAD|VK_[A-Z_]+|__EGL_VENDOR_LIBRARY_FILENAMES|MESA_[A-Z_]+|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|SDL_VIDEODRIVER|SDL_DYNAMIC_API|SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS|UTDECK_X11_ANY_EXTENT|MANGOHUD|MANGOHUD_CONFIGFILE|UTDECK_MENU_FILE|UTDECK_TOUCH_[A-Z_]+|SDL_JOYSTICK_HIDAPI[A-Z0-9_]*|vblank_mode|DESKTOP_FILE_HINT|UTDECK_IN_SCOPE|PWD)=' \
     | sed 's/^/  env: /' | sort >> "$LOG"
 # The thunks' script goes last, after scout's entry point (which sets scout's library path), right
 # before the game's command.

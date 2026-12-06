@@ -21,6 +21,15 @@ game ("app: 740130"), pid 1 did not, and closing the window brought the desktop 
 Every 2 s the focus is taken back if one of Steam's own windows took it. game-run.sh stops this
 helper with SIGTERM once the game's processes are gone; its X connection closes, the window goes
 and Steam returns to its desktop layout. Logged to LOG.
+
+UTDeck's in-game menu (stage 8; L16 for Linux games, 2026-12-06): while it holds the input ("$UTDECK_MENU_FILE.hold"
+exists: the menu, the touch edit mode or the on-screen keyboard), the game's window is destroyed and the focus goes
+to a second 1x1 window, which names no game and pid 1, so Steam stops sending the controller to the game: a game
+that reads it only through Steam Input (Desk Job) otherwise got the presses made in the menu, which UTDeck's hold
+does not reach (Steam reads the pad's raw hidraw node). Moving the focus alone was not enough: Steam went to its
+desktop layout only 5 s later (its controller log, 2026-12-06), while a window that goes is acted on at once (as
+measured above). A new game window takes the focus when the hold goes. The hold is looked at every 0.1 s, the
+focus checked every 2 s (and every 0.1 s for 2 s after a change, while a new window becomes viewable).
 """
 import ctypes
 import os
@@ -31,6 +40,8 @@ import time
 APPID, OWNER, DISPLAY = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
 LOG = sys.argv[4] if len(sys.argv) > 4 else None
 STEP = 2.0
+LOOK = 0.1
+HOLD = os.environ.get("UTDECK_MENU_FILE", "") + ".hold" if os.environ.get("UTDECK_MENU_FILE") else None
 
 
 def log(msg):
@@ -66,6 +77,7 @@ x.XChangeProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, c
                               ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
 x.XStoreName.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_char_p]
 x.XMapRaised.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+x.XDestroyWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
 x.XSetInputFocus.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
 x.XGetInputFocus.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_int)]
 x.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
@@ -94,15 +106,26 @@ def focus(win):
     x.XSync(d, 0)
 
 
-win = x.XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, 0, 0)
-x.XStoreName(d, win, b"UTDeck game in front")
-prop(win, b"STEAM_GAME", APPID)
-prop(win, b"_NET_WM_PID", OWNER)
-x.XMapRaised(d, win)
-x.XSync(d, 0)
+def game_window():
+    w = x.XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, 0, 0)
+    x.XStoreName(d, w, b"UTDeck game in front")
+    prop(w, b"STEAM_GAME", APPID)
+    prop(w, b"_NET_WM_PID", OWNER)
+    x.XMapRaised(d, w)
+    x.XSync(d, 0)
+    return w
+
+
+win = game_window()
 time.sleep(0.2)                          # mapped (no window manager on Xvfb), so it can take the focus
 focus(win)
 log(f"Steam told that app {APPID} is in front (window on {DISPLAY} for pid {OWNER})")
+# the window that has the focus while UTDeck's menu holds the input: no game's (Steam measured pid 1 as no game's)
+menu_win = x.XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, 0, 0)
+x.XStoreName(d, menu_win, b"UTDeck menu")
+prop(menu_win, b"_NET_WM_PID", 1)
+x.XMapRaised(d, menu_win)
+x.XSync(d, 0)
 
 running = True
 
@@ -113,12 +136,30 @@ def stop(signum, frame):
 
 
 signal.signal(signal.SIGTERM, stop)
-retaken = 0
+retaken = held = 0
+target = win
+next_check = time.monotonic() + STEP
+settle_until = 0.0
 while running and alive(OWNER):
-    time.sleep(STEP)
-    current, revert = ctypes.c_ulong(0), ctypes.c_int(0)
-    x.XGetInputFocus(d, ctypes.byref(current), ctypes.byref(revert))
-    if current.value != win:
-        focus(win)
-        retaken += 1
-log(f"the game ended, Steam back to its desktop layout (focus taken back {retaken} times)")
+    time.sleep(LOOK)
+    holding = bool(HOLD and os.path.exists(HOLD))
+    if holding and target != menu_win:
+        target = menu_win
+        x.XDestroyWindow(d, win)         # Steam acts on a game window that goes at once
+        win = None
+        focus(target)
+        held += 1
+        log("UTDeck's menu holds the input: the game's window on Steam's display gone (no controller input for it)")
+    elif not holding and target == menu_win:
+        win = game_window()
+        target = win
+        settle_until = time.monotonic() + 2.0
+        log("the menu let the input go: a new game window, the game in front for Steam again")
+    if time.monotonic() >= next_check or time.monotonic() < settle_until:
+        next_check = time.monotonic() + STEP
+        current, revert = ctypes.c_ulong(0), ctypes.c_int(0)
+        x.XGetInputFocus(d, ctypes.byref(current), ctypes.byref(revert))
+        if current.value != target:
+            focus(target)
+            retaken += 1
+log(f"the game ended, Steam back to its desktop layout (focus taken back {retaken} times, off for the menu {held} times)")

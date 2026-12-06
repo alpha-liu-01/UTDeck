@@ -232,14 +232,22 @@ case "$overlay" in fps|frametime|full|off) ;; *) echo "overlay: unknown setting 
 # The in-game menu (stage 8.2, docs/ut-deck/stage8-roadmap.md): a controller's Home button opens it over
 # the game. UTDeck's input helper (utdeck-input.py, started below) owns it and writes what it shows into
 # UTDECK_MENU_FILE, which UTDeck's MangoHud draws (its patch 0007) and UTDeck's Wine reads to hold the
-# controllers while it is open; its changes go through menu-action.sh. On for every game where the ARM64
-# MangoHud is there to draw it; not for an install script, nor (yet) a Steam Linux game, whose x86-64
-# MangoHud runs in Steam's container. UTDECK_MENU=0 (a game's utdeck-env) turns it off for a game.
+# controllers while it is open; its changes go through menu-action.sh. On for every game where a MangoHud
+# with the menu is there to draw it; not for an install script. UTDECK_MENU=0 (a game's utdeck-env) turns it
+# off for a game. A Steam Linux game (stage 8, L16): the x86 system's x86-64 MangoHud draws it inside Steam's
+# container, if it has the menu (UTDeck's build from 2026-12-03 on); utdeck-linux shows the menu's folder to
+# the container. Its controllers are taken by the helper while the menu is open (a native program).
+MH_LIB=$W/runtime/lib/gpu/layers/libMangoHud.so
+[ "$MACH" = chain ] && MH_LIB=$HOME/utdeck-probe/fex-rootfs/Ubuntu_24_04/usr/lib/x86_64-linux-gnu/libMangoHud.so
 menu=0
-if [ "${UTDECK_MENU:-1}" != 0 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] && [ "$MACH" != chain ] \
+if [ "${UTDECK_MENU:-1}" != 0 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] \
     && [ -f "$MH_LAYER" ] && [ -f "$W/utdeck-input.py" ] && [ -f "$W/menu-action.sh" ]; then
-    menu=1
-    export UTDECK_MENU_FILE=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/utdeck-input/menu
+    if [ "$MACH" = chain ] && ! grep -q UTDECK_MENU_FILE "$MH_LIB" 2> /dev/null; then
+        echo "menu: off: the x86 system's MangoHud has no in-game menu (update the x86 system)" >> $B.log
+    else
+        menu=1
+        export UTDECK_MENU_FILE=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/utdeck-input/menu
+    fi
 fi
 # Touch controls (stage 8.3): UTDECK_TOUCH_CONTROLS=1 (the game's page) puts an on-screen gamepad over a Windows
 # game. UTDeck's Wine sends the fingers on its controls (the layout file, touch-default.layout) to the input

@@ -2336,3 +2336,27 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   the game's card is UTDeck's). The recovery stays for the rare case; its line in the journal starts "UTDeck: the
   library was not made active". Lesson: an app that hides its only window lives on a timer in the shell; when the
   shell can drop it, the app must notice and get out of the way, not wait for a hand on adb.
+- **The in-game menu's presses reached Desk Job through Steam Input (L16, 2026-12-06; fix built).** With the menu on
+  for Steam Linux games, Desk Job closed itself twice ("exit 0", no "menu: quit") right around the menu: the D-pad,
+  A and B pressed in UTDeck's menu also moved through the game's own menu, hidden under UTDeck's. The helper takes
+  the pad's event nodes while the menu is open, and Wine holds them for Windows games, but a game that reads the pad
+  only through Steam Input gets it from Steam, which reads the pad's raw hidraw node: neither hold reaches it. The
+  fix uses what already tells Steam which game is in front (`utdeck-steamfocus.py`): while the menu holds the input,
+  Steam's focus goes to a window of no game, so Steam sends the pad to no game. Tried: Steam acted on the focus
+  moving away only 5 s later (its controller log), so the presses of the menu's first seconds still went to the
+  game; the game's window is now destroyed for the hold instead (a window that goes is acted on at once) and made
+  again afterwards. Lesson: a hold on input has to sit on every path the game reads from; list the paths (evdev,
+  Wine's bus, Steam Input) before calling input held; and read the other side's log for when it acts, not only
+  whether it does. Then the real path: Desk Job's own SDL read the DualSense's raw node (`/dev/hidraw1`, readable
+  through udev's access rule) although Steam's ignore list names the pad: that list hides a pad from SDL's game
+  controllers, not from its HIDAPI reading. `ls -l /proc/<pid>/fd` of the game and of Steam showed who read what;
+  SDL's HIDAPI is now off for games Steam Input serves (`SDL_JOYSTICK_HIDAPI=0`), and the menu holds every press.
+- **The BETOP T6's Xbox button did not open the menu (2026-12-06; fix built).** Over Bluetooth the T6 shows an Xbox
+  One pad's identity (045e:02e0) and the kernel maps it with its generic HID driver: ten buttons (BTN_SOUTH to
+  BTN_TR2) and the guide button as KEY_MENU (code 139; Steam's SDL mapping in its controller log says
+  "guide:b10"), no BTN_MODE. The helper took only BTN_MODE as Home. It now takes, per pad, BTN_MODE where the pad
+  has it, else KEY_HOMEPAGE or KEY_MENU, and logs which. Tried: the T6 still did not open the menu. Its raw
+  events (`evtest.py`): Back sends BTN_TL, Menu BTN_TR, Fn+Back nothing, Fn+Menu BTN_TR again; KEY_MENU is declared
+  but never sent, so in this mode the pad has no guide button at all. Left as it is (the maintainer, 2026-12-06):
+  such a pad opens the menu by touch, once Linux games have it. Lesson: read a pad's key list (`/proc/bus/input/devices`,
+  its `B: KEY=` bits) and then its events before trusting a button's code; a declared key need not exist.

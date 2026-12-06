@@ -808,3 +808,56 @@ from a real keyboard and every kind of program gets them.
   touch controls while a controller is connected (keeping them on screen then needs a Wine change: its routing
   only looks at the layout while the controls are on); Linux games have no touch layout, so no key buttons, but
   the keyboard device would serve them once they have the menu.
+
+## Linux games: the menu and the touch controls (L16, before 8.7; planned 2026-12-06)
+
+**What it is:** Steam's Linux games (x86-64 under FEX in Steam's container, through `utdeck-linux`) had no in-game
+menu and no touch controls (stage 7.5's L16); the maintainer put this before 8.7. Own ARM64 Linux programs already
+have the menu (the runtime's ARM64 MangoHud loads in them).
+
+**The maintainer's answers (2026-12-06):** the touches through **the port's Xwayland (P16)**, the clean way (fingers
+on a control never reach the game), not a UTDeck-only stopgap; the menu for **all Linux games**.
+
+**The steps:**
+1. **The menu** (UTDeck only): `game-run.sh` turns it on for a Steam Linux game when the x86 system's MangoHud has
+   it; `utdeck-linux` shows the helper's folder (`$XDG_RUNTIME_DIR/utdeck-input`) to the container, writable
+   (MangoHud writes the menu's `.geom` there); the x86-64 MangoHud built with patches 0001-0012. Opened with the
+   controller's Home button (no touch routing yet).
+2. **P16 in the port** (giuliac-ut): Xwayland sends fingers on a control to the helper, as UTDeck's Wine does.
+3. **Touch controls for Linux games** (UTDeck): the layout and socket for them, the app's switch shown, the menu
+   by touch.
+
+**Status:**
+- 2026-12-06: step 1 built (not yet on the phone): `game-run.sh` (the menu for `MACH=chain` when the x86 MangoHud has
+  `UTDECK_MENU_FILE`, else a log line), `utdeck-linux` (the folder shown read-write), the x86-64 MangoHud with
+  0001-0012 (no new warnings), the app 0.3.91. To watch: a game that reads the controller only through Steam
+  Input (Desk Job, L4) may still get the presses made in the menu, since Steam reads the pad's hidraw node, which
+  the helper's grab does not hold.
+- 2026-12-06: **step 1 on the Ace 5, Desk Job** (the DualSense): the menu opens with Home and shows the game's name;
+  the overlay changed from it (fps, full) inside the container. Desk Job ended twice with "exit 0" right around the
+  menu (once while it was open, once a second after B closed it), with no "menu: quit": not crashes, most likely
+  the presses made in the menu reaching Desk Job's own menu through Steam Input. Fix (app 0.3.92, not yet on the
+  phone): `utdeck-steamfocus.py` moves Steam's focus to a window of no game while the menu's hold file exists, so
+  Steam sends the controller to no game, and gives it back when the hold goes (after the pad is at rest). This
+  serves Windows games that read the pad only through Steam Input as well (Tales of Arise).
+- 2026-12-06: **0.3.92 on the Ace 5: Desk Job still reacted.** The focus moved at once (16:45:08), but Steam's
+  controller log shows its desktop layout (app 413080) only at 16:45:13, 5 s later (at 16:45:08 it had even gone back
+  to Desk Job's layout after its own Guide-button chord, app 443510); the fps change made at 16:45:12 fell in those
+  5 s. Moving the focus back was acted on at once. So now (app 0.3.93, not yet on the phone) the game's window on
+  Steam's display is destroyed while the menu holds the input (a window that goes is acted on at once, stage 6.1's
+  measurement) and a new one made when the hold goes.
+- 2026-12-06: **0.3.93: Steam switched at once, Desk Job still followed the presses.** The open device files during a
+  run showed why: Steam and the game itself (its SDL, under FEX) both had the DualSense's raw node `/dev/hidraw1`
+  open (readable by the phablet user through udev's access rule; the BETOP T6's is root's only). Steam's
+  `SDL_GAMECONTROLLER_IGNORE_DEVICES` (which lists the DualSense) hides it from SDL's game controllers, not from SDL's
+  HIDAPI reading. With `SDL_JOYSTICK_HIDAPI_PS5=0` and `_PS4=0` in Desk Job's `UTDECK_LINUX_ENV` (a test): the game
+  read the pad through `/dev/input/event11` instead, did not follow the menu's presses any more, and still took
+  the pad through Steam Input (the maintainer). Made the default (app 0.3.95): `utdeck-linux` sets
+  `SDL_JOYSTICK_HIDAPI=0` for a game Steam Input serves, unless the game sets it. The D-pad still moved 2-3 lines,
+  so L4 is not the game's own SDL. Also in 0.3.94: a pad's Home may be KEY_MENU or KEY_HOMEPAGE (no BTN_MODE).
+- 2026-12-06: **step 1 done** (0.3.95 on the Ace 5, Desk Job, the DualSense): the menu opens with Home, its changes
+  apply, and the game takes none of its presses (`utdeck-linux.log`: "SDL's HIDAPI off in the game"). The BETOP T6
+  in its Bluetooth mode sends no guide button at all (Back BTN_TL, Menu BTN_TR, Fn+Back nothing): left as it is (the
+  maintainer); such a pad gets the menu by touch with step 3. **For step 2 (P16):** the running Desk Job had the touch
+  panel's event node (`/dev/input/event6`) open as well as the pad's: its SDL opens event nodes itself, so sorting
+  the fingers in Xwayland may not be all; what the game does with that node is to check while building P16.

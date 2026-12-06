@@ -290,6 +290,9 @@ RUMBLE_CAP_S = float(os.environ.get("UTDECK_RUMBLE_CAP_S", "5"))
 PIECE_MS = 120
 
 BTN_SOUTH, BTN_EAST, BTN_MODE = 0x130, 0x131, 0x13c
+# A pad the kernel maps with its generic HID driver has no BTN_MODE: its guide button comes as one of these
+# (the BETOP T6, an Xbox One pad's identity over Bluetooth, sends KEY_MENU; Steam's SDL mapping calls it "guide")
+KEY_MENU, KEY_HOMEPAGE = 139, 172
 BTN_DPAD = {0x220: (0, -1), 0x221: (0, 1), 0x222: (-1, 0), 0x223: (1, 0)}     # up, down, left, right
 ABS_X, ABS_Y, ABS_HAT0X, ABS_HAT0Y = 0x00, 0x01, 0x10, 0x11
 STICK_AXES = (0x00, 0x01, 0x03, 0x04)              # left and right sticks
@@ -362,8 +365,11 @@ class Controllers:
                     continue
                 _, lo, hi, _, flat, _ = ABSINFO.unpack(buf)
                 absinfo[code] = (lo, hi, flat)
-            self.devs[fd] = {"path": path, "name": name, "abs": absinfo, "grabbed": False}
-            log("menu: controller %s (%s)" % (name, path))
+            home = next((k for k in (BTN_MODE, KEY_HOMEPAGE, KEY_MENU) if k in keys), None)
+            self.devs[fd] = {"path": path, "name": name, "abs": absinfo, "grabbed": False, "home": home}
+            log("menu: controller %s (%s)%s" % (name, path, "" if home == BTN_MODE else
+                                                 ", no Home button" if home is None else
+                                                 ", Home as %s" % ("KEY_MENU" if home == KEY_MENU else "KEY_HOMEPAGE")))
 
     def drop(self, fd):
         d = self.devs.pop(fd, None)
@@ -406,6 +412,9 @@ class Controllers:
             except OSError:
                 continue
             if any(buf[0x100 // 8:]):                # BTN_MISC and up: every button a pad has
+                return False
+            h = d.get("home")
+            if h is not None and h < 0x100 and buf[h // 8] >> (h % 8) & 1:   # a Home sent as a key (KEY_MENU)
                 return False
             for code, (lo, hi, flat) in d["abs"].items():
                 v = bytearray(ABSINFO.size)
@@ -746,7 +755,7 @@ class MenuInput:
     def event(self, d, etype, code, value):
         """One event from controller d: returns "home", "close", "a", (dx, dy) or None."""
         if etype == EV_KEY and value == 1:
-            if code == BTN_MODE:
+            if code == d.get("home", BTN_MODE):
                 return "home"
             if code == BTN_SOUTH:
                 return "a"
