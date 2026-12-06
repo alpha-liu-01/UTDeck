@@ -6,12 +6,13 @@ picture). The helper owns the keyboard's layout: while it shows, the state file 
 "kblit=NAME ..." (the keys down, and Shift, Ctrl or Alt held for the next key) and one
 "kbkey=NAME X0 Y0 X1 Y1 LABEL" a key, its box in picture fractions; this patch draws them over a dark band (the
 pressed and held keys in blue, a long label made smaller to fit its key), above the controls and the edit mode,
-and leaves the controls out while the keyboard takes every finger. The helper looks taps up in the same boxes.
+and leaves the controls out while the keyboard takes every finger; it is as visible as the controls (the layout's
+"@opacity", the menu's "Controls opacity", scales every colour of it). The helper looks taps up in the same boxes.
 The edit mode gains a third button, "Add key" (Reset, Add key and Done at 0.38, 0.50 and 0.62 of the width):
 the helper then shows the keyboard, and the key tapped becomes a button.
 
 --- a/src/utdeck_touch.cpp	2026-12-06 15:33:58.201118763 -0500
-+++ b/src/utdeck_touch.cpp	2026-12-06 15:33:58.213832721 -0500
++++ b/src/utdeck_touch.cpp	2026-12-06 16:14:19.199237127 -0500
 @@ -10,9 +10,13 @@
  //   the controls off: a tap showed the menu button, which alone is drawn then, for 3 s), and in 8.4's edit mode
  //   "edit=1", "hidden=NAME ..." and "drag=NAME CX CY" (a control being dragged, drawn where the finger has it);
@@ -125,7 +126,7 @@ the helper then shows the keyboard, and the key tapped becomes a button.
        float d = 0.09f * H;
        for (auto& b : buttons) {
           ImVec2 c(b.cx * W, 0.5f * H);
-@@ -300,12 +335,38 @@
+@@ -300,12 +335,41 @@
           ImVec2 sz = font->CalcTextSizeA(d * 0.45f, FLT_MAX, 0.0f, b.label);
           dl->AddText(font, d * 0.45f, ImVec2(c.x - sz.x / 2, c.y - sz.y / 2), IM_COL32(255, 255, 255, 255), b.label);
        }
@@ -137,27 +138,30 @@ the helper then shows the keyboard, and the key tapped becomes a button.
     }
  
 +   if (s.kb && !s.keys.empty()) {   // stage 8.6: the on-screen keyboard, over the controls and the edit mode
++      // as visible as the controls: the game's opacity (the menu's "Controls opacity") scales every colour
++      const float ka = std::min(1.0f, s.opacity);
++      auto col = [&](int r, int g, int b, int a) { return IM_COL32(r, g, b, (int)(a * ka)); };
 +      float top = 1.0f, left = 1.0f;
 +      for (const Key& k : s.keys) {
 +         top = std::min(top, k.y0);
 +         left = std::min(left, k.x0);
 +      }
-+      dl->AddRectFilled(ImVec2(0, (top - 0.06f) * H), ImVec2(W, H), IM_COL32(12, 14, 20, 230));
++      dl->AddRectFilled(ImVec2(0, (top - 0.06f) * H), ImVec2(W, H), col(12, 14, 20, 230));
 +      if (!s.kb_title.empty())
-+         dl->AddText(font, 0.035f * H, ImVec2(left * W, (top - 0.05f) * H), IM_COL32(236, 238, 242, 255),
++         dl->AddText(font, 0.035f * H, ImVec2(left * W, (top - 0.05f) * H), col(236, 238, 242, 255),
 +                     s.kb_title.c_str());
 +      const float gap = 0.004f * H;
 +      for (const Key& k : s.keys) {
 +         ImVec2 a(k.x0 * W + gap, k.y0 * H + gap), b(k.x1 * W - gap, k.y1 * H - gap);
 +         bool lit = s.kb_lit.count(k.name) > 0;
-+         dl->AddRectFilled(a, b, lit ? IM_COL32(52, 98, 190, 255) : IM_COL32(58, 62, 74, 255), 0.012f * H);
++         dl->AddRectFilled(a, b, lit ? col(52, 98, 190, 255) : col(58, 62, 74, 255), 0.012f * H);
 +         float px = std::min(0.034f * H, (b.y - a.y) * 0.5f);
 +         ImVec2 sz = font->CalcTextSizeA(px, FLT_MAX, 0.0f, k.label.c_str());
 +         if (sz.x > (b.x - a.x) * 0.9f && sz.x > 0) {   // a long label on a narrow key: smaller
 +            px *= (b.x - a.x) * 0.9f / sz.x;
 +            sz = font->CalcTextSizeA(px, FLT_MAX, 0.0f, k.label.c_str());
 +         }
-+         dl->AddText(font, px, ImVec2((a.x + b.x - sz.x) / 2, (a.y + b.y - sz.y) / 2), IM_COL32(240, 242, 246, 255),
++         dl->AddText(font, px, ImVec2((a.x + b.x - sz.x) / 2, (a.y + b.y - sz.y) / 2), col(240, 242, 246, 255),
 +                     k.label.c_str());
 +      }
 +   }

@@ -798,4 +798,13 @@ from a real keyboard and every kind of program gets them.
     a stand-in device: the keyboard types (h, i, Shift+1), the device is there only while the keyboard shows and
     goes when the game leaves the front, and an added F5 button types F5.
   - **MangoHud patch 0012:** the keyboard drawn from the helper's lines, the edit mode's three buttons.
-  - **The app 0.3.88** (it carries the helper).
+  - **The app 0.3.88** (it carries the helper; on the phone as 0.3.90, with the app's self-recovery).
+- 2026-12-06: **tried on the Ace 5 with kbmtest** (the maintainer): the keyboard types, an F5 button added with Add
+  key types F5, and Lomiri's own keyboard comes up in Messages while the game runs (the log: the virtual keyboard up
+  when the keyboard shows, down when it hides). One change asked: the keyboard was always opaque; it now follows the
+  controls' opacity ("Controls opacity", the layout's `@opacity`; patch 0012).
+- 2026-12-06: the opacity checked on the phone, and **the exit test, Stray** (the maintainer): the game responds to
+  the on-screen keyboard's keys correctly. **8.6 done** for Windows games. Left: key buttons step aside with the
+  touch controls while a controller is connected (keeping them on screen then needs a Wine change: its routing
+  only looks at the layout while the controls are on); Linux games have no touch layout, so no key buttons, but
+  the keyboard device would serve them once they have the menu.
