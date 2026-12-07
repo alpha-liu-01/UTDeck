@@ -1,0 +1,147 @@
+From: UTDeck
+Subject: [PATCH] glx/drisw: read drawables through MIT-SHM on zink too
+
+UTDeck: docs/ut-deck/stage8-roadmap.md, 8.8. GLX on zink read a bound pixmap through the X socket: 70-170 ms
+for a 2780x1192 one, against 2-3 ms through MIT-SHM. Steam's Big Picture compositor binds a window-sized pixmap
+every frame and never got to drawing (a black screen). Through a shared memory block kept per drawable, a bind
+takes 4-10 ms; the socket read stays as the fallback.
+
+Generated-by: LLM
+diff --git a/src/glx/drisw_glx.c b/src/glx/drisw_glx.c
+index b7baa942f2b..e7acdccd1af 100644
+--- a/src/glx/drisw_glx.c
++++ b/src/glx/drisw_glx.c
+@@ -26,6 +26,8 @@
+ #include <xcb/xcb.h>
+ #include <xcb/xproto.h>
+ #include <xcb/shm.h>
++#include <sys/ipc.h>
++#include <sys/shm.h>
+ #include <X11/Xlib.h>
+ #include <X11/Xlib-xcb.h>
+ #include "glxclient.h"
+@@ -129,9 +131,96 @@ XCreateDrawable(struct drisw_drawable * pdp, int shmid, Display * dpy)
+    return True;
+ }
+ 
++/* UTDeck: read a drawable through MIT-SHM (shared memory between the X server
++ * and the program) instead of through the X socket. GLX on zink uses the
++ * loader functions without MIT-SHM, and zink's textures cannot be System V
++ * shared memory, so every glXBindTexImageEXT copied the whole pixmap through
++ * the socket: 70-170 ms for a 2780x1192 one on a rootful Xwayland, against
++ * 2-3 ms through MIT-SHM. Steam's Big Picture binds a window-sized pixmap for
++ * every frame, and drew nothing while each bind took that long. The block is kept per
++ * drawable and grown when needed; without MIT-SHM, or when a read fails, the
++ * socket read below is used as before.
++ */
++static void
++utdeck_shm_free(struct drisw_drawable *prp, Display *dpy)
++{
++   if (!prp->utdeck_shm_addr)
++      return;
++   xcb_shm_detach(XGetXCBConnection(dpy), prp->utdeck_shm_seg);
++   shmdt(prp->utdeck_shm_addr);
++   prp->utdeck_shm_addr = NULL;
++   prp->utdeck_shm_size = 0;
++}
++
++static bool
++utdeck_get_image_shm(struct drisw_drawable *prp, Display *dpy, Drawable readable,
++                     int x, int y, int w, int h, int stride, char *data)
++{
++   /* ZPixmap with 4 bytes a pixel: depth 24 and 32 only */
++   if (prp->utdeck_shm_failed || w <= 0 || h <= 0 || prp->xDepth < 24)
++      return false;
++
++   xcb_connection_t *conn = XGetXCBConnection(dpy);
++   const size_t row = (size_t)w * 4;
++   const size_t size = row * h;
++
++   if (size > prp->utdeck_shm_size) {
++      utdeck_shm_free(prp, dpy);
++      const xcb_query_extension_reply_t *ext = xcb_get_extension_data(conn, &xcb_shm_id);
++      if (!ext || !ext->present)
++         goto failed;
++      int id = shmget(IPC_PRIVATE, size, IPC_CREAT | 0600);
++      if (id < 0)
++         goto failed;
++      void *addr = shmat(id, NULL, 0);
++      if (addr == (void *)-1) {
++         shmctl(id, IPC_RMID, NULL);
++         goto failed;
++      }
++      uint32_t seg = xcb_generate_id(conn);
++      xcb_generic_error_t *err =
++         xcb_request_check(conn, xcb_shm_attach_checked(conn, seg, id, false));
++      shmctl(id, IPC_RMID, NULL);   /* freed once both sides have detached */
++      if (err) {
++         free(err);
++         shmdt(addr);
++         goto failed;
++      }
++      prp->utdeck_shm_addr = addr;
++      prp->utdeck_shm_seg = seg;
++      prp->utdeck_shm_size = size;
++   }
++
++   xcb_generic_error_t *err = NULL;
++   xcb_shm_get_image_reply_t *reply =
++      xcb_shm_get_image_reply(conn, xcb_shm_get_image(conn, readable, x, y, w, h, ~0u,
++                                                      XCB_IMAGE_FORMAT_Z_PIXMAP,
++                                                      prp->utdeck_shm_seg, 0), &err);
++   if (!reply) {
++      free(err);   /* this read only (a drawable gone, an area outside it) */
++      return false;
++   }
++   free(reply);
++
++   const size_t dst_stride = stride ? (size_t)stride : row;
++   if (dst_stride == row) {
++      memcpy(data, prp->utdeck_shm_addr, size);
++   } else {
++      for (int i = 0; i < h; i++)
++         memcpy(data + i * dst_stride, (char *)prp->utdeck_shm_addr + i * row, row);
++   }
++   return true;
++
++failed:
++   prp->utdeck_shm_failed = true;
++   return false;
++}
++
+ static void
+ XDestroyDrawable(struct drisw_drawable * pdp, Display * dpy, XID drawable)
+ {
++   utdeck_shm_free(pdp, dpy);
++
+    if (pdp->ximage)
+       XDestroyImage(pdp->ximage);
+ 
+@@ -306,6 +395,9 @@ swrastGetImage2(struct dri_drawable * read,
+ 
+    readable = pread->xDrawable;
+ 
++   if (utdeck_get_image_shm(prp, dpy, readable, x, y, w, h, stride, data))
++      return;
++
+    ximage = prp->ximage;
+    ximage->data = data;
+    ximage->width = w;
+diff --git a/src/glx/drisw_priv.h b/src/glx/drisw_priv.h
+index e853c32bc66..2d4d6d586a2 100644
+--- a/src/glx/drisw_priv.h
++++ b/src/glx/drisw_priv.h
+@@ -50,6 +50,13 @@ struct drisw_drawable
+    XShmSegmentInfo shminfo;
+    int xDepth;
+    int swapInterval;
++
++   /* UTDeck: a shared memory block for reading the drawable through MIT-SHM
++    * (utdeck_get_image_shm in drisw_glx.c). */
++   void *utdeck_shm_addr;
++   size_t utdeck_shm_size;
++   uint32_t utdeck_shm_seg;
++   bool utdeck_shm_failed;
+ };
+ 
+ #endif

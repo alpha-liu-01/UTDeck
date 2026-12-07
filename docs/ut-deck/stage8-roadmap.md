@@ -1124,6 +1124,96 @@ Steam's own interface, and the GPU memory over a longer session.
   Mesa 26.3 (zink or kopper) allocates them internally; the system's Mesa 24.0.9 does not. **Next:** a diagnostic
   build of UTDeck's zink printing the call chain of an image allocation of that size, one Big Picture run under the
   watchdog.
+- **The leak's call chain (2026-12-07, a diagnostic build of UTDeck's zink printing the call chain of each 12-14 MB
+  allocation, resolved with the unstripped build):** 34 of 40 from Steam's web helper through
+  `dri_set_tex_buffer2` (Mesa's `glXBindTexImageEXT`: an X pixmap bound as a texture, once a frame in Big Picture)
+  -> `drisw_update_tex_buffer` (the software path: the pixmap read with `XGetImage` into a mapped texture) ->
+  `zink_image_map` -> a window-sized staging image -> `zink_bo_create`. zink's unmap only queues the copy from the
+  staging image into the texture, and frees the staging image once that work is done; a context that is never
+  flushed piles them up and its texture never gets the picture: the leak and the black screen together.
+  `drisw_update_tex_buffer` is the same in Mesa 24.0.9, 26.3.1 and upstream, and zink's unmap code barely
+  differs, so what made Mesa 24 flush there is not traced. Tried next: a flush right after that copy
+  (`pipe->flush` in `drisw_update_tex_buffer`, one line).
+- **The flush fixes the leak, not the black window (2026-12-07):** with it the browser process kept 8 of those
+  images (101 MB) through 20 s of Big Picture, Steam at 438 MB of GPU memory; Big Picture still black (the
+  maintainer). A picture of UTDeck's X screen taken with `XGetImage` during it is black everywhere (every pixel 0):
+  the picture never reaches the X server, so the loss is in the web helper's drawing with UTDeck's Mesa (reading
+  the pixmap with `XGetImage` in `drisw_update_tex_buffer`, or the frame kopper hands to X), not in Lomiri or the
+  port's Xwayland. The flush patch is worth keeping in UTDeck's Mesa whatever the cause (a context that binds a
+  pixmap every frame and is not flushed otherwise leaks without it).
+- **Both GLX steps work alone with UTDeck's Mesa (2026-12-07):** a small test program (`glx88`, on `:51`, no
+  Steam) with two modes. *present* clears a 640x360 window to orange and presents it. *tfp* fills an X pixmap
+  with blue from the X side, binds it as a texture (`glXBindTexImageEXT`, as Chromium does, bound and released
+  every frame) and draws it into the window. Each frame it reads the window's centre twice: in GL before the
+  present, and from the X server after it. Results, windows of depth 24 and 32 (32 = with an alpha channel):
+
+  | | present | tfp |
+  |---|---|---|
+  | system Mesa 24.0.9 (zink) | right, in GL and in X | black: `kopper: could not create texture from pixmap (4)`, no GL error |
+  | UTDeck's Mesa 26.3 (zink) | right, in GL and in X | right, in GL and in X |
+
+  So neither step is broken in itself with UTDeck's Mesa, and the system's Mesa, with which Big Picture shows,
+  cannot bind a pixmap at all (it tries DRI3, which fails, and leaves the texture black without telling the
+  program). Big Picture's picture therefore does not come through a bound pixmap: the binds that leaked are a side
+  path. What is black must be something the test does not do yet: the size (Big Picture's window is the whole
+  screen), drawing from another thread, several contexts sharing textures, or a way of feeding the picture in that
+  only Mesa 26 offers and Steam then picks.
+- **Mesa 26 offers a wait for the screen's refresh that never returns on `:51` (2026-12-07):** the GLX extension
+  lists of the two Mesas differ in three entries, all only in Mesa 26: `GLX_MESA_gl_interop`, and the two that
+  time frames to the screen's refresh (vsync), `GLX_OML_sync_control` and `GLX_SGI_video_sync`. Chromium paces
+  its drawing with these. A third glx88 mode (*sync*) calls them: on `:51`, with UTDeck's Mesa,
+  `glXWaitVideoSyncSGI` ("wait for the next refresh") was still waiting after 5 s; on Lomiri's own X server (`:0`)
+  it returns at once. Behind it, Mesa's kopper sends the X server a Present `NotifyMSC` request ("tell me when the
+  refresh count reaches N"; MSC = that count) and waits for the answer with no time limit
+  (`kopperGetSyncValues`, `src/gallium/frontends/dri/kopper.c`); the rootful Xwayland never answers the form
+  with a divisor that this call uses. The system's Mesa 24 does not offer these extensions for zink, so Steam
+  cannot call them there, which fits Big Picture showing with it. Not yet proven on Steam itself.
+  A Mesa patch (a diagnostic build for now) limits that wait to about one refresh (17 ms): without an answer it
+  logs once, `UTDeck: the X server did not answer a refresh count request (Present NotifyMSC) within 17 ms; going
+  on with an estimate`, and returns the last known count plus one. With it, glx88's *sync* on `:51` waits 12-17
+  ms per refresh instead of hanging; windows and bound pixmaps still come out right.
+- **Not the cause of the black Big Picture (2026-12-07):** with that build Steam ran on `:51` (store fine, after
+  `steam://open/main`: with `-silent` no window is shown until asked), Big Picture started (its sound) and stayed
+  black, and the log line never appeared: Steam does not wait for the refresh. The patch stays worth keeping for
+  other GLX programs on such an X server.
+- **Big Picture is drawn in full, then lost in Steam's own window (2026-12-07):** while it was black, the X
+  server's window-sized pixmaps were read from outside (`pix88.py`: every resource of a client that is at least
+  1000 px wide and not a window, sampled with `GetImage`). Two clients hold depth-24 pixmaps with the complete Big
+  Picture screen in them (saved as pictures: the library row, the clock, the button hints). The client that owns
+  the visible Big Picture window holds depth-32 pixmaps (with an alpha channel), four at 2780x1192 and four at
+  1280x800 (its swapchain images, the second set from the window's first size), all black, mostly with alpha 0:
+  nothing drawn into them. The browser process was busy (a third of a core, zink's flush thread running), the GPU
+  process idle. The earlier diagnostic backtraces put Steam's own libSDL3 (`glXMakeCurrent`) behind that window,
+  not Chromium. glx88 binding the very pixmap Steam's picture is in (by its X id, into a depth-32 window like
+  Steam's) with UTDeck's Mesa gets the right colours with full alpha, in GL and in X. So Mesa 26 can read and draw
+  that picture; what SDL3 does differently in its window is not seen from outside, and needs a record of its GL
+  calls.
+- **Steam's compositor binds every frame and never draws: each bind takes 100 ms (2026-12-07):** apitrace
+  (Ubuntu 24.04's arm64 build, unpacked into `utdeck-probe/apitrace`, its `glxtrace.so` preloaded into Steam) recorded
+  the web helper's GL calls through 10 s of black Big Picture (874 MB). At start, SDL3 sets up a renderer for each of
+  about 20 desktop windows (menus, popups) and tears the older one down: normal. Big Picture is Steam's own small
+  compositor: a GL 4.3 core context on the Big Picture window, one shader (`tWindow`), one textured rectangle drawn
+  with blending. It presented 4 frames at the window's first size (1280x800), empty. Then the window grew to
+  2780x1192, Chromium's pixmap came (`glXCreatePixmap`, RGBA), and from there the compositor only binds and releases
+  that pixmap, 409 times, with no draw and no present in between; no call hangs. Timed with glx88 on the same
+  pixmap: one bind takes about 100 ms with UTDeck's Mesa. GLX on zink reads a bound pixmap with `XGetImage` through
+  the X socket (the loader functions without MIT-SHM; the shared-memory path wants a System V shared memory texture,
+  which zink's are not): 72-170 ms for 2780x1192, against 2-3 ms with MIT-SHM (shared memory between the X server
+  and the program), timed from outside. Chromium makes frames faster than one per 100 ms, so the compositor is
+  always one new frame behind and never gets to drawing. Mesa 24 does not copy: it takes the pixmap's GPU buffer
+  through DRI3.
+  A third Mesa patch (`src/glx/drisw_glx.c`): read the drawable with MIT-SHM into a shared memory block kept per
+  drawable, then copy into the texture as before; without MIT-SHM, or if a read fails, the socket read as before.
+  glx88's bind of Steam's Big Picture pixmap: 4-10 ms instead of about 100 (the first one 142 ms, setting the
+  block up), same colours.
+- **Big Picture shows, smooth, with UTDeck's Mesa (2026-12-07):** Steam restarted on `:51` with the three patches
+  (the web helper's GLX and gallium from `input/gl88s`): Big Picture shows and is smooth (the maintainer). In it,
+  over 10 s: the GPU 71-80 % busy, the web helper's processes 18 %, 35 % and 66 % of a core, Steam 8 %, the X
+  server 10 %; the web helpers' GPU memory 688 MB (173 MB with only the store). The patches are now UTDeck's Mesa
+  patches 0014 (the flush), 0015 (the refresh wait limited) and 0016 (MIT-SHM). Still open: the GPU's load in Big
+  Picture (compare with the system's Mesa 24, and with Big Picture idle), and how UTDeck's GLX reaches the web
+  helper in a release (today only the test preload library and `input/gl88s`; GLX stays out of the runtime's
+  `gl/` folder because hidden Steam on Xvfb would fail with it).
 - **Closing the rootful Xwayland's card ends it, and Steam with it:** the X server `:51` exited at 00:16:50
   (the black window's card closed from the app switcher, most likely) and the Steam on it two seconds later. Under
   A that card must not be closable on its own (P18's app id would make it part of UTDeck's card).

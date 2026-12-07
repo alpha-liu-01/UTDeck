@@ -2431,3 +2431,16 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   leaked about 100 MB of GPU memory a second; the watchdog stopped it three times before the kernel had to, and its
   log showed exactly when the growth began. Lesson: a test that can run away with memory gets its own stop, set
   before the test, not after; and a per-second log turns "it got slow" into a time and a slope.
+- **Big Picture was black because each frame took 100 ms to copy, not because anything broke (stage 8.8,
+  2026-12-07).** With UTDeck's Mesa 26.3 in Steam's web helper, Big Picture stayed black (its sounds played). Three
+  wrong suspects, each ruled out by a measurement: a leak (real, fixed, not the cause), the GLX steps themselves
+  (a small test program, glx88, did each one right) and a wait for the screen's refresh that never returns on
+  UTDeck's X screen (real, fixed, but Steam does not call it). What found it: reading the X server's pixmaps from
+  outside showed the picture complete in Chromium's pixmaps and black in Steam's own window; apitrace (a recorder
+  of every GL call) then showed Steam's compositor binding Chromium's pixmap 409 times without drawing once; and
+  timing one bind gave 100 ms, because GLX on zink copied the 13 MB picture through the X socket. Chromium makes
+  frames faster than that, so the compositor never caught up. Fixed by reading through MIT-SHM (shared memory with
+  the X server): 4-10 ms a bind, Big Picture smooth (Mesa patches 0014-0016). Lessons: when a picture is missing,
+  find where it last exists (here, readable pixmaps in the X server) before guessing at the step after; when a
+  program does not draw, record what it does call (apitrace) instead of reasoning about what it should call; and
+  a correct but slow step can look exactly like a broken one when the program drops work it cannot keep up with.

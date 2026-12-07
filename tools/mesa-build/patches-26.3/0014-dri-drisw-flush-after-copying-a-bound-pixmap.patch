@@ -1,0 +1,24 @@
+From: UTDeck
+Subject: [PATCH] dri/drisw: flush after copying a bound pixmap into its texture
+
+UTDeck: docs/ut-deck/stage8-roadmap.md, 8.8. With zink, a program that binds a pixmap every frame in a
+context that is not flushed otherwise (Steam's Big Picture compositor while it did not draw) piled up a
+window-sized staging image per bind, 12.64 MB each, about 9 a second.
+
+Generated-by: LLM
+diff --git a/src/gallium/frontends/dri/drisw.c b/src/gallium/frontends/dri/drisw.c
+index 47e5dc182cb..0c3d87440c7 100644
+--- a/src/gallium/frontends/dri/drisw.c
++++ b/src/gallium/frontends/dri/drisw.c
+@@ -474,6 +474,11 @@ drisw_update_tex_buffer(struct dri_drawable *drawable,
+    }
+ 
+    pipe_texture_unmap(pipe, transfer);
++   /* UTDeck: hand the copy to the GPU now. With zink, the unmap only queues the copy from a window-sized staging
++    * image into the texture, and the staging image is freed when that work is done; a program that binds a pixmap
++    * every frame in a context that is not flushed otherwise (Steam's Big Picture compositor while it did not draw)
++    * piled up the staging images (about 9 a second, 12.64 MB each). */
++   pipe->flush(pipe, NULL, 0);
+ }
+ 
+ /*

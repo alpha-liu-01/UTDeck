@@ -1,0 +1,78 @@
+From: UTDeck
+Subject: [PATCH] dri/kopper: wait for the X server's refresh count at most 17 ms
+
+UTDeck: docs/ut-deck/stage8-roadmap.md, 8.8. A rootful Xwayland (UTDeck's own X screen for Steam's
+interface) never answers a Present NotifyMSC with a divisor, so glXWaitVideoSyncSGI waited forever. Without an
+answer within about one refresh, the count is estimated (the last one plus one) and logged once.
+
+Generated-by: LLM
+diff --git a/src/gallium/frontends/dri/kopper.c b/src/gallium/frontends/dri/kopper.c
+index a9bf91b4035..c4474dcdc32 100644
+--- a/src/gallium/frontends/dri/kopper.c
++++ b/src/gallium/frontends/dri/kopper.c
+@@ -46,6 +46,9 @@
+ #include <xcb/dri3.h>
+ #include <xcb/present.h>
+ #include <xcb/xfixes.h>
++#include <poll.h>
++#include "util/os_time.h"
++#include "util/u_atomic.h"
+ #include "util/libsync.h"
+ #include <X11/Xlib-xcb.h>
+ #include "drm-uapi/drm_fourcc.h"
+@@ -575,7 +578,27 @@ kopperGetSyncValues(struct dri_drawable *drawable, int64_t target_msc, int64_t d
+ 
+    xcb_flush(conn);
+ 
+-   while ((event = xcb_wait_for_special_event(conn, drawable->special_event)) != NULL) {
++   /* UTDeck: wait for the X server's answer at most about one refresh at 60 Hz.
++    * A rootful Xwayland (UTDeck's own X screen for Steam's interface) never
++    * answers a NotifyMSC with a divisor (glXWaitVideoSyncSGI), and waiting for
++    * it without a limit freezes the program that asked. Without an answer, the
++    * refresh count is estimated instead. The
++    * answer is deselected below, so a late one is not delivered to a later call.
++    */
++   static int64_t utdeck_last_msc;
++   static bool utdeck_told;
++   const int64_t utdeck_limit_ns = 17000000;
++   const int64_t utdeck_start = os_time_get_nano();
++   for (;;) {
++      event = xcb_poll_for_special_event(conn, drawable->special_event);
++      if (!event) {
++         int64_t left = utdeck_limit_ns - (os_time_get_nano() - utdeck_start);
++         if (left <= 0 || xcb_connection_has_error(conn))
++            break;
++         struct pollfd pfd = { .fd = xcb_get_file_descriptor(conn), .events = POLLIN };
++         poll(&pfd, 1, (int)((left + 999999) / 1000000));
++         continue;
++      }
+       xcb_present_generic_event_t *ev = (xcb_present_generic_event_t *)event;
+       if (ev->evtype == XCB_PRESENT_COMPLETE_NOTIFY) {
+          xcb_present_complete_notify_event_t *ce =
+@@ -592,6 +615,7 @@ kopperGetSyncValues(struct dri_drawable *drawable, int64_t target_msc, int64_t d
+             }
+ 
+             ret = 1;
++            p_atomic_set(&utdeck_last_msc, ce->msc);
+             free(event);
+             break;
+          }
+@@ -600,6 +624,18 @@ kopperGetSyncValues(struct dri_drawable *drawable, int64_t target_msc, int64_t d
+       free(event);
+    }
+ 
++   if (!ret && !xcb_connection_has_error(conn)) {
++      if (!utdeck_told) {
++         utdeck_told = true;
++         mesa_logi("UTDeck: the X server did not answer a refresh count request "
++                   "(Present NotifyMSC) within 17 ms; going on with an estimate");
++      }
++      *ust = os_time_get_nano() / 1000;
++      *msc = p_atomic_inc_return(&utdeck_last_msc);
++      *sbc = 0;
++      ret = 1;
++   }
++
+    xcb_present_select_input(conn, drawable->present_eid, xcb->window, 0);
+ 
+    return ret;
