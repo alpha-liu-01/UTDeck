@@ -64,8 +64,9 @@ void SteamScreen::poll()
   }
   const bool available = state >= 0;
   const bool shown = state == 1;
-  // Hidden from outside (the card swiped away): Steam's windows minimized, so that they stop drawing.
-  if (m_shown && !shown && available)
+  // Nothing of Steam's draws on a hidden screen: hidden from outside (the card swiped away), or a window
+  // Steam mapped again by itself.
+  if (available && !shown && !m_keep_windows && !starting())
     MinimizeLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight);
   if (available != m_available || shown != m_shown)
   {
@@ -131,6 +132,22 @@ void SteamScreen::restartSteam()
   QProcess::startDetached(QStringLiteral("sh"),
                           {QStringLiteral("-c"), QStringLiteral("sh \"$1\" stop && sh \"$1\" start"),
                            QStringLiteral("steam-service"), service});
+}
+
+void SteamScreen::hideForGame()
+{
+  if (!m_shown)
+    return;
+  m_back_after_game = true;
+  hide();
+}
+
+void SteamScreen::gameEnded()
+{
+  if (!m_back_after_game)
+    return;
+  m_back_after_game = false;
+  show();
 }
 
 void SteamScreen::libraryActivated()

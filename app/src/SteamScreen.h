@@ -20,6 +20,15 @@
 // Chromium stops drawing and gives most of its GPU memory back (stage8-roadmap.md, "Does Chromium give
 // its GPU memory back").
 //
+// While the screen is hidden, nothing of Steam's may draw on it: Steam maps its large windows again by itself
+// (Big Picture after a game it started, its main window after a launch), so each poll minimizes any large
+// window mapped on a hidden screen; not while the app waits on a Steam dialog (keepWindows), which Steam
+// may draw inside its main window and SteamLaunch captures from there.
+//
+// A game started while Steam's screen was shown (from Steam's own Play button or Big Picture) hides the
+// screen while it is in front (hideForGame) and brings it back when it ends (gameEnded), as on a Steam Deck:
+// back to where the game was started from. A game started from the library returns to the library.
+//
 // Steam itself may be gone while its screen runs (the person chose Exit in Steam, or Steam crashed): a shown
 // screen is then hidden, and show() starts hidden Steam again through steam-service.sh ("ready": started on
 // the GPU screen and signed in) before it shows anything. Never Steam's own binary for that: with no Steam
@@ -40,6 +49,8 @@ class SteamScreen : public QObject
   // The phone's Xwayland can be Steam's GPU screen: the port's, with P18 (it knows _XWAYLAND_SHOWN), so the
   // Settings page offers the switch.
   Q_PROPERTY(bool possible READ possible CONSTANT)
+  // Set while SteamLaunch waits on a Steam dialog: Steam's windows are left as they are.
+  Q_PROPERTY(bool keepWindows MEMBER m_keep_windows)
 
  public:
   explicit SteamScreen(QObject* parent = nullptr);
@@ -62,6 +73,10 @@ class SteamScreen : public QObject
   // started again by steam-service.sh, which puts it on the screen now chosen. Steam not running: nothing,
   // its next start follows the setting. The caller makes sure no game runs.
   Q_INVOKABLE void restartSteam();
+  // A game came to the front: a shown screen is hidden, and remembered for gameEnded().
+  Q_INVOKABLE void hideForGame();
+  // The game ended: the screen comes back if hideForGame() hid it.
+  Q_INVOKABLE void gameEnded();
 
  signals:
   void changed();
@@ -73,6 +88,8 @@ class SteamScreen : public QObject
   QTimer m_timer;
   QProcess m_starting;
   bool m_possible = false;
+  bool m_keep_windows = false;
+  bool m_back_after_game = false;
   bool m_available = false;
   bool m_shown = false;
   qint64 m_shown_at = 0;

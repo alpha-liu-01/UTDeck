@@ -90,9 +90,9 @@ Window {
             if (visible)
                 hide()
             // Stage 8.8: a game started from Steam's own interface: Steam's screen goes away, its windows
-            // minimized (they stop drawing, and their GPU memory can be pushed out during the game).
-            if (steamScreen.shown)
-                steamScreen.hide()
+            // minimized (they stop drawing, and their GPU memory can be pushed out during the game), and
+            // comes back when the game ends (below).
+            steamScreen.hideForGame()
         } else if (library.runningGame === "" && library.gameClosedFromOutside) {
             // The user swiped the game's card (UTDeck's) away: Lomiri is closing this app, so it
             // quits instead of showing its library again as a stray window (stage 4.3, stone).
@@ -107,6 +107,10 @@ Window {
             if (Date.now() - gameFrontAt < 3000)
                 lostCheck.begin()
         }
+        // Stage 8.8: back to Steam's own interface if the game was started from it (SteamScreen.gameEnded:
+        // only when hideForGame hid it), over the library, as a Steam Deck goes back to Big Picture.
+        if (library.runningGame === "" && !library.gameClosedFromOutside)
+            steamScreen.gameEnded()
     }
 
     // Self-recovery (2026-12-06): qtmir asks for an app to be stopped 1 s after its own process has no
@@ -126,7 +130,10 @@ Window {
             start()
         }
         onTriggered: {
-            if ((window.active && Qt.application.state === Qt.ApplicationActive) || library.runningGame !== "") {
+            // Steam's screen shown over the library after a game (stage 8.8) is this app's window too: Lomiri
+            // has the app, it is only not the library that is active.
+            if ((window.active && Qt.application.state === Qt.ApplicationActive) || library.runningGame !== ""
+                    || steamScreen.shown) {
                 stop()
                 return
             }
@@ -295,6 +302,14 @@ Window {
     // (the window hides while a game is in front; the app is not active with the screen off). The
     // game's state is checked as well, not only the window's: with a Linux game's X11 window in front
     // the hidden app stayed active (stage 7.5, L9).
+    // Stage 8.8: while Steam waits on a dialog, its main window may hold it (SteamLaunch captures it from
+    // there), so SteamScreen leaves Steam's windows as they are.
+    Binding {
+        target: steamScreen
+        property: "keepWindows"
+        value: steamLaunch.waitingForUser
+    }
+
     Binding {
         target: controllers
         property: "navigation"

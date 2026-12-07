@@ -1453,3 +1453,23 @@ whole, so a line added by hand would not last), offered only where `/usr/bin/Xwa
 (P18), and changeable only while no game runs. A change restarts a running hidden Steam (`steam-service.sh stop`,
 then `start`), which puts it on the screen chosen; with Steam stopped, its next start follows the setting.
 
+**The button test passed, and Celeste from Big Picture (2026-12-07, app 0.3.103).** After `steam-service.sh` took
+`WAYLAND_DISPLAY` as a full path (lessons-learned.md), the switch put Steam on the GPU screen and the button showed.
+The maintainer: the button opens Steam, going back to the library's card puts it away, a swiped card hides it, a
+game from Steam's Play button gets it out of the way. Celeste started from Big Picture: one card in the app switcher
+(the game), Steam told the game is in front, Steam's group 1166 MB -> 352 MB in RAM, its X server 51 MB -> 17 MB,
+"steam gpu memory: 356 of 368 MB pushed out" and still out during the game, Big Picture minimized and the screen
+hidden. At the end: "steam gpu memory: back in", the small cores given back. Two things to change:
+- the game ended back in the library, not in Big Picture where it was started (a Steam Deck goes back to Big
+  Picture);
+- Steam put Big Picture up again by itself inside the hidden screen (2 % of a core and an idle GPU while nothing
+  changes, but its GPU memory held, and anything moving would draw unseen).
+
+**App 0.3.104:** `SteamScreen` minimizes any large window of Steam's mapped on a hidden screen at each poll (not
+while the app waits on a Steam dialog, which Steam may draw in its main window: `keepWindows`, from
+`steamLaunch.waitingForUser`), so a hidden screen has nothing drawing; a swiped card falls under the same rule. A
+game that comes to the front while Steam's screen is shown hides it (`hideForGame`) and brings it back over the
+library when it ends (`gameEnded`); a game started from the library still returns to the library. The app's
+self-check after a game (quit if Lomiri has not made the library active within 6 s) counts Steam's screen shown as
+the app's window.
+
