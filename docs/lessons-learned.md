@@ -2477,3 +2477,9 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   `steam-service.sh ready` (as the rest of the app does) and shows Steam once it has signed in; a screen shown when
   Steam ends hides itself. Lesson: a command that "talks to the running program" may start a new one when nothing
   runs; check that the program runs before using such a command, and start it only through its own start path.
+- **The Settings switch saved "GPU screen" but Steam came back on Xvfb (stage 8.8, 2026-12-07; fixed).**
+  `steam-service.sh` checks for Lomiri's Wayland socket as `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`. From an adb shell
+  `WAYLAND_DISPLAY` was unset (the script's default `wayland-0` applied), but Lomiri gives its apps the full path
+  (`/run/user/32011/wayland-0`), so started from UTDeck's app the check looked for a doubled path, found nothing,
+  and the script fell back to Xvfb without a word. Fix: a full path is taken as it is. Lesson: a script the app
+  runs is tested with the app's own environment (read from `/proc/<app pid>/environ`), not only from a shell.

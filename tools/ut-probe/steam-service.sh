@@ -61,8 +61,11 @@ panel_size() {
     done
 }
 WL=${WAYLAND_DISPLAY:-wayland-0}
+# Lomiri gives its apps WAYLAND_DISPLAY as a full path (/run/user/<uid>/wayland-0); a shell has a name in
+# XDG_RUNTIME_DIR, or none.
+case "$WL" in /*) WLS=$WL ;; *) WLS=$XDG_RUNTIME_DIR/$WL ;; esac
 SCREEN=xvfb
-if [ "$(setting UTDECK_STEAM_SCREEN)" = gpu ] && [ -x /usr/bin/Xwayland ] && [ -S "$XDG_RUNTIME_DIR/$WL" ]; then
+if [ "$(setting UTDECK_STEAM_SCREEN)" = gpu ] && [ -x /usr/bin/Xwayland ] && [ -S "$WLS" ]; then
     GSIZE=${UTDECK_STEAM_GPU_XSIZE:-$(panel_size)}
     [ -n "$GSIZE" ] && SCREEN=gpu
 fi
