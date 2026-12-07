@@ -1479,3 +1479,20 @@ working. The journal: the library window was shown at 18:21:07.325, Steam's scre
 library active at 07.510, over Steam (the library's own `requestActivate`). 0.3.105 brings Steam's screen back only
 once the library is active again (at most 3 s later), the order the button uses, where Steam comes up in front.
 
+**0.3.105 checked (2026-12-07):** Celeste started from Big Picture ended back in Big Picture (the maintainer); the
+journal: the library active at 18:26:40.883, Steam's screen shown 6 ms later, the library inactive at .029. During
+the game 333 of 333 MB of Steam's GPU memory was pushed out, "back in" at its end.
+
+**What is left in 8.8 (planned 2026-12-07, with the maintainer's three wishes first):**
+
+| | Step | What it needs |
+| --- | --- | --- |
+| A | **Big Picture by default** (the maintainer) | The button opens Big Picture (`steam://open/bigpicture`) unless a minimized Big Picture can be restored; "Exit Big Picture" in Steam's own menu goes back to the library (Steam's desktop window then mapped is minimized and the screen hidden) instead of showing the desktop window. Small, in `SteamScreen` |
+| B | **Dialogs on the GPU screen** (the maintainer: agreements and installs, today pictures of Xvfb cut out in software) | While the app waits on a Steam dialog (`steamLaunch.waitingForUser`), show Steam's screen itself, with the dialog in front, instead of the captured picture: drawn by the GPU, at full sharpness, touched directly, also when Steam draws the dialog inside Big Picture. Back to where it was when the wait ends. To measure first: where Steam draws each kind (its own window, its main window, inside Big Picture), and whether the capture works on the GPU screen at all (`XGetImage` there reads through the GPU). The QR sign-in (stage 4.2) and the first update (stage 4.2, on Xvfb) are checked with it |
+| C | **A controller button for Steam** (the maintainer) | The free buttons in the library are Guide, LS and RS. Guide is the natural one (the Steam Deck's Steam button), but Steam reads the pad itself and by default opens Big Picture on Guide, inside the hidden screen. To measure first what Guide does today with the library in front. Then either UTDeck takes Guide (and Steam's own Guide handling is left alone or turned off), or Steam's own Guide is let through and UTDeck shows the screen when Big Picture comes up while the library is in front. Also: the way back from Steam to the library with only a controller (Big Picture's menu, "Exit Big Picture", after A) |
+| D | **Typing** | Lomiri's on-screen keyboard and a rootful Xwayland: whether it reaches Steam's text fields (store search, chat); Big Picture has Steam's own keyboard |
+| E | **The GPU screen as the default** | `UTDECK_STEAM_SCREEN=gpu` in `defaults.env`, with `steam-service.sh` also checking that the Xwayland is the port's (it knows `_XWAYLAND_SHOWN`, as the app does), so a port without P18 stays on Xvfb; the first-time setup on the GPU screen; the 8.8 exit test (store, a game's page and Big Picture by touch and controller, a game with Steam's memory down, Steam again after it) |
+| F | **Releases and notes** | Runtime 11.16-20261207.2 (Mesa 0014-0017) and the app published for users; tell the port its "64 pixels" pitch rule is incomplete (the driver adds 256 at multiples of 512); `x11-with-the-gpu.md` and `graphics-paths.md` brought up to date; the 8.8 test files in `utdeck-probe/input/` removed from the phone |
+
+Order: A (small, and B and C behave differently with Big Picture as the default), then B, C, D, E, F.
+
