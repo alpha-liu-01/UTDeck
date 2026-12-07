@@ -43,7 +43,9 @@
 class SteamScreen : public QObject
 {
   Q_OBJECT
-  // Steam runs on the GPU screen (it is there and has P18's property), so the button can show it.
+  // The button can show Steam: Steam runs on the GPU screen (it is there and has P18's property), or Steam is
+  // installed and the Settings switch ("Steam's own interface", UTDECK_STEAM_SCREEN=gpu) is on, in which case
+  // show() starts it and its screen first.
   Q_PROPERTY(bool available READ available NOTIFY changed)
   // The screen is on Lomiri now.
   Q_PROPERTY(bool shown READ shown NOTIFY changed)
@@ -91,6 +93,7 @@ class SteamScreen : public QObject
   QTimer m_timer;
   QProcess m_starting;
   bool m_possible = false;
+  bool m_wanted = false;   // the Settings switch is on and Steam is installed (read at each poll)
   bool m_keep_windows = false;
   bool m_back_after_game = false;
   bool m_big_picture_seen = false;   // Big Picture came up since the last show()

@@ -336,7 +336,7 @@ Page {
                     id: layout
 
                     title.text: i18n.tr("Run Steam in the background")
-                    subtitle.text: i18n.tr("Off saves about 1.3 GB of memory. A Steam game still starts Steam while it runs.")
+                    subtitle.text: i18n.tr("Off saves about 1.3 GB of memory. A Steam game, or the library's Steam button, still starts Steam while it is used.")
                     subtitle.maximumLineCount: 3
                     subtitle.wrapMode: Text.Wrap
 

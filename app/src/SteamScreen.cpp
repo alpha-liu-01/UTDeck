@@ -31,6 +31,29 @@ bool SteamRunning()
   }
   return false;
 }
+// The Settings switch: UTDECK_STEAM_SCREEN in user.env, else in defaults.env, is "gpu"; and Steam is installed.
+bool SteamScreenWanted()
+{
+  const QString wine = QDir::homePath() + QStringLiteral("/utdeck-probe/wine/");
+  if (!QFileInfo::exists(QDir::homePath() + QStringLiteral("/.local/share/Steam/steamrtarm64/steam")))
+    return false;
+  for (const QString& name : {QStringLiteral("user.env"), QStringLiteral("defaults.env")})
+  {
+    QFile file(wine + name);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+      continue;
+    QString value;
+    while (!file.atEnd())
+    {
+      const QString line = QString::fromUtf8(file.readLine()).trimmed();
+      if (line.startsWith(QLatin1String("UTDECK_STEAM_SCREEN=")))
+        value = line.mid(20);
+    }
+    if (!value.isEmpty())
+      return value == QLatin1String("gpu");
+  }
+  return false;
+}
 }  // namespace
 
 SteamScreen::SteamScreen(QObject* parent) : QObject(parent)
@@ -62,7 +85,8 @@ void SteamScreen::poll()
     SetXScreenShown(kSteamDisplay, false);
     state = 0;
   }
-  const bool available = state >= 0;
+  m_wanted = m_possible && SteamScreenWanted();
+  const bool available = state >= 0 || m_wanted;
   bool shown = state == 1;
   // Nothing of Steam's draws on a hidden screen: hidden from outside (the card swiped away), or a window
   // Steam mapped again by itself.
@@ -96,15 +120,22 @@ void SteamScreen::poll()
 
 void SteamScreen::show()
 {
-  if (XScreenShown(kSteamDisplay) < 0 || starting())
+  const bool screen = XScreenShown(kSteamDisplay) >= 0;
+  if ((!screen && !m_wanted) || starting())
     return;
-  if (!SteamRunning())
+  if (!screen || !SteamRunning())
   {
+    // Steam not running (Steam's switch off, or Exit in Steam), or running without its GPU screen (on Xvfb,
+    // the switch turned on while Steam ran): started, or restarted, on the GPU screen and signed in; then
+    // shown (started()).
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("UTDECK_STEAM_SCREEN"), QStringLiteral("gpu"));
     m_starting.setProcessEnvironment(env);
+    const QString service = QDir::homePath() + QStringLiteral("/utdeck-probe/steam/steam-service.sh");
     m_starting.start(QStringLiteral("sh"),
-                     {QDir::homePath() + QStringLiteral("/utdeck-probe/steam/steam-service.sh"), QStringLiteral("ready")});
+                     {QStringLiteral("-c"),
+                      SteamRunning() ? QStringLiteral("sh \"$1\" stop && sh \"$1\" ready") : QStringLiteral("sh \"$1\" ready"),
+                      QStringLiteral("steam-service"), service});
     emit changed();
     return;
   }
@@ -133,7 +164,7 @@ void SteamScreen::show()
 void SteamScreen::started(int exit_code)
 {
   emit changed();
-  if (exit_code == 0)
+  if (exit_code == 0 && XScreenShown(kSteamDisplay) >= 0 && SteamRunning())
     show();
 }
 

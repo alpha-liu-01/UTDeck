@@ -70,6 +70,8 @@ Setup::Setup(QObject* parent) : QObject(parent)
   m_steam_stop.setSingleShot(true);
   m_steam_stop.setInterval(45000);
   connect(&m_steam_stop, &QTimer::timeout, this, [this] {
+    if (m_steam_in_use)
+      return;   // Steam's own interface is shown: its putting away starts the stop again (steamInUse)
     // Not while Steam downloads a game (stage 4.7: steamapps/downloading/<appid>): asked again later.
     // A folder Steam left behind counts only while the game's state is more than "fully installed"
     // (StateFlags 4; an empty one stays after a file check that found nothing).
@@ -223,6 +225,15 @@ void Setup::setSteamEnabled(bool enabled)
 void Setup::gameEnded()
 {
   m_steam_stop.start();
+}
+
+void Setup::steamInUse(bool in_use)
+{
+  m_steam_in_use = in_use;
+  if (in_use)
+    gameStarting();
+  else
+    gameEnded();
 }
 
 void Setup::gameStarting()

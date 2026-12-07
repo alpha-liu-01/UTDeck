@@ -110,6 +110,10 @@ public:
   Q_INVOKABLE void gameEnded();
   // A game is being started or runs: a pending stop of Steam (gameEnded) is called off.
   Q_INVOKABLE void gameStarting();
+  // Stage 8.8: Steam's own interface is shown (the library's Steam button, SteamScreen) or no longer is. While
+  // it is, Steam is in use as during a game: with Steam's switch off it is not stopped (a pending stop waits);
+  // once it is put away, the stop comes 45 s later, as after a game.
+  Q_INVOKABLE void steamInUse(bool in_use);
   // The app is closing after a game started from its drawer icon ended (Main.qml): with Steam's switch
   // off, Steam's stop 45 s later goes to a user timer outside the app (utdeck-steam-stop), since Lomiri
   // ends the app's own processes with it; gameStarting() calls it off. It does not wait for downloads,
@@ -161,6 +165,7 @@ private:
   bool m_needed = false;
   QString m_choice;
   bool m_steam_enabled = true;
+  bool m_steam_in_use = false;
   QString m_last_error;
 
   mutable QMutex m_qr_mutex;

@@ -313,6 +313,19 @@ Window {
         function onGameInFrontChanged() { window.follow() }
     }
 
+    // Stage 8.8: Steam's own interface shown counts as Steam in use (Setup.steamInUse: with Steam's switch off,
+    // Steam is not stopped under it, and is stopped 45 s after it is put away).
+    Connections {
+        target: steamScreen
+        function onChanged() {
+            if (steamScreen.shown !== window.steamShownSeen) {
+                window.steamShownSeen = steamScreen.shown
+                setup.steamInUse(steamScreen.shown)
+            }
+        }
+    }
+    property bool steamShownSeen: false
+
     // Stage 8.8: the person went back to the library (its card) while Steam's screen was shown: Steam's
     // screen goes away (SteamScreen.libraryActivated).
     onActiveChanged: {

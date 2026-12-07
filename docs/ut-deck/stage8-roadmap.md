@@ -1504,3 +1504,16 @@ window that is mapped. While the screen is shown, Big Picture gone after it had 
 Picture", which maps the desktop window instead) means back to the library: Steam's windows minimized, the screen
 hidden. Not while a Steam dialog is waited on.
 
+**A checked (2026-12-07, 0.3.106, the maintainer):** the button brought back the minimized Big Picture where it was
+left (Celeste's page), "Exit Big Picture" went back to the library with no Steam card left, and the next tap opened
+Big Picture anew through Steam.
+
+**The button with Steam's switch off (app 0.3.107, 2026-12-07).** With "Run Steam in the background" off, Steam and
+(since `steam-service.sh stop` ends it too) its GPU screen are stopped, so the button was gone. It is now offered
+whenever "Steam's own interface" is on and Steam is installed (`SteamScreen` reads `UTDECK_STEAM_SCREEN` from
+`user.env`, else `defaults.env`, at each poll); a tap then starts Steam and its screen (`steam-service.sh ready`,
+"Starting Steam..."), or restarts a Steam that runs on Xvfb, and shows Big Picture once Steam has signed in. Steam's
+screen shown counts as Steam in use, as a game does (`Setup.steamInUse`): with the switch off Steam is not stopped
+under it, and is stopped 45 s after it is put away. The switch's text says so ("A Steam game, or the library's
+Steam button, still starts Steam while it is used").
+
