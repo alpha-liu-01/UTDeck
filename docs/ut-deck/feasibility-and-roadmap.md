@@ -704,6 +704,9 @@ setting, written in its file, did not take). Here, way B, to research: a stand-i
 Steam's hidden display, marked with the running game's app ID and made the active window while the game
 is in front, so that Steam activates the game's layout. Worth it if Steam accepts it: the community
 layouts, gyro as a mouse, and possibly a base for item 1's virtual controller on phones with `uinput`.
+**Done** (2026-12-06): built in stage 4.4 as Steam focus (`utdeck-steamfocus.py`, Wine patch 0029), checked as stage
+8.7 with Ys IX by controller and by touch ([stage8-roadmap.md](stage8-roadmap.md), "8.7"); picking other layouts
+(community layouts, gyro) is not part of it.
 
 ### Stage 9. Packaging and release
 

@@ -83,7 +83,7 @@ flowchart LR
 | **8.4 Editing the layout** | an edit mode in the menu: move, resize, opacity, hide; saved per game, with a reset | a layout changed in game and kept at the next start |
 | **8.5 Trackpad mode** | an option per game: a finger moves the mouse by relative motion (patch 0026) instead of jumping to where it touches, for games that turn the camera with the mouse; touch as a mouse otherwise stays as it is (0002, 0025) | a mouse-look game by touch |
 | **8.6 Keys on screen** | single keys bound to buttons of the touch layout (for what a controller does not cover: a map key, a quick save), typed through a uinput keyboard (Lomiri then sends the keys to the game's window as from a real keyboard, so it works for every kind of program); bound in the layout's edit mode; and a full on-screen keyboard from the menu, for the rare text field | a game's extra key played from a screen button; a name typed into a game |
-| **8.7 Steam Input, way B (research)** | the stand-in window on hidden Steam's screen, marked with the game's app ID, so Steam applies the game's layout (feasibility-and-roadmap.md, stage 8); with uinput on the Ace 5, Steam makes its virtual pad there | Ys IX with Steam's layout |
+| **8.7 Steam Input, way B (research)** | the stand-in window on hidden Steam's screen, marked with the game's app ID, so Steam applies the game's layout (feasibility-and-roadmap.md, stage 8); with uinput on the Ace 5, Steam makes its virtual pad there | Ys IX with Steam's layout  **Done 2026-12-06** (built in stage 4.4 as Steam focus, checked with Ys IX: see "8.7" below) |
 
 8.1 comes first because the menu and the touch controls both stand on the helper. The menu (8.2) comes
 before touch controls: it is useful at once with a controller, and touch editing (8.4) lives in it.
@@ -911,3 +911,29 @@ on a control never reach the game), not a UTDeck-only stopgap; the menu for **al
   (2780x1264), no scaling line from Xwayland, the menu answering taps; no GPU fault. Not measured yet: the power
   and frame rate against Xwayland's scaling (same work, moved into the game's own GPU queue). Both MangoHud builds
   go out with the next runtime and x86 system releases.
+
+## 8.7 Steam Input, way B (done 2026-12-06)
+
+**Found when 8.7 began: way B was already built.** Stage 4.4 (2026-11-28) made `utdeck-steamfocus.py`: a 1x1 window
+on hidden Steam's screen with `STEAM_GAME` and a game process's `_NET_WM_PID`, focused while the game runs, so
+Steam takes that game as the one in front and applies its controller layout; Wine patch 0029 then gives the game
+Steam's virtual pad instead of the real ones (Proton's way), and `utdeck-compat` passes Steam's variables on.
+Checked then with Stray (the virtual pad) and Tales of Arise (Steam Input's API); since L16 it also leaves
+Steam's focus while UTDeck's menu is open. What 8.7 still owed was its own test: Ys IX, the game that showed the
+problem first (stage 4.9, the Nothing Phone (1): Steam kept its desktop layout and the game got nothing).
+
+**Ys IX on the Ace 5 (runtime `11.16-20261203.3`, app 0.3.100; the maintainer):**
+- **The DualSense** (22:13): Steam focus at once ("app 1351630 is in front"); Steam saw the game's opt-in
+  ("Opted-in Controller Mask for AppId 1351630: fffd"), warmed its layout and activated it ("Queueing activation
+  for controller: 0 app: 1351630"), back to its desktop layout (413080) when the game ended; the game's only pad
+  Steam's virtual one (`padlayout`: "Steam Virtual Gamepad"; `utdeck-compat`: "Steam's virtual controller is the
+  game's, the real controllers Steam handles are left out"). Played in the menus and in play: no double presses,
+  no repeats (the maintainer).
+- **Touch only** (22:22, no controller connected): UTDeck's virtual pad taken by Steam ("Xbox 360 Controller") and
+  served with Ys IX's layout; the menu opened by touch and held the input (Steam on its desktop layout while it was
+  open, back to the game's after); everything normal (the maintainer).
+
+**Not part of 8.7, for later if wanted:** changing the layout itself (community layouts, gyro as a mouse). Steam's
+layout editor is in its hidden interface, so it would take UTDeck writing Steam's layout files and offering its
+own picker.
+
