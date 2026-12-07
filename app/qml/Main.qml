@@ -108,9 +108,31 @@ Window {
                 lostCheck.begin()
         }
         // Stage 8.8: back to Steam's own interface if the game was started from it (SteamScreen.gameEnded:
-        // only when hideForGame hid it), over the library, as a Steam Deck goes back to Big Picture.
-        if (library.runningGame === "" && !library.gameClosedFromOutside)
+        // only when hideForGame hid it), over the library, as a Steam Deck goes back to Big Picture. Once the
+        // library is active again: shown at once, Steam's screen came up 20 ms after the library and Lomiri
+        // then activated the library over it (2026-12-07). At most 3 s later if the library is not activated.
+        if (library.runningGame === "" && !library.gameClosedFromOutside) {
+            if (active) {
+                steamScreen.gameEnded()
+            } else {
+                steamBack.pending = true
+                steamBack.restart()
+            }
+        }
+    }
+
+    Timer {
+        id: steamBack
+        property bool pending: false
+        interval: 3000
+        function go() {
+            if (!pending)
+                return
+            pending = false
+            stop()
             steamScreen.gameEnded()
+        }
+        onTriggered: go()
     }
 
     // Self-recovery (2026-12-06): qtmir asks for an app to be stopped 1 s after its own process has no
@@ -294,7 +316,9 @@ Window {
     // Stage 8.8: the person went back to the library (its card) while Steam's screen was shown: Steam's
     // screen goes away (SteamScreen.libraryActivated).
     onActiveChanged: {
-        if (active && steamScreen.shown)
+        if (active && steamBack.pending)
+            steamBack.go()
+        else if (active && steamScreen.shown)
             steamScreen.libraryActivated()
     }
 

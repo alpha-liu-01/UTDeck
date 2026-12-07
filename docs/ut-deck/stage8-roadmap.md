@@ -1473,3 +1473,9 @@ library when it ends (`gameEnded`); a game started from the library still return
 self-check after a game (quit if Lomiri has not made the library active within 6 s) counts Steam's screen shown as
 the app's window.
 
+**0.3.104 on the Ace 5, then 0.3.105 (2026-12-07).** The maintainer: Steam opens from the button, going back to the
+library's card puts it away; Celeste from Big Picture ended in the library again, but with Steam's card there and
+working. The journal: the library window was shown at 18:21:07.325, Steam's screen 20 ms later, and Lomiri made the
+library active at 07.510, over Steam (the library's own `requestActivate`). 0.3.105 brings Steam's screen back only
+once the library is active again (at most 3 s later), the order the button uses, where Steam comes up in front.
+
