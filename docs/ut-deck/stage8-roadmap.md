@@ -1353,3 +1353,29 @@ buffers, against 48-297 MB without P19. Details and the table: `stage6-port-item
   `runtime-push.sh` (20261203.3 kept for going back), and `steam-push.sh` with the preload library (`cbe03f15...`,
   from 72e5490), `steam-service.sh` and `xwin.py`. Hidden Steam stays on Xvfb by default.
 
+**The GPU screen's first real run (2026-12-07, the Ace 5, the maintainer at the phone).** Hidden Steam started with
+`UTDECK_STEAM_SCREEN=gpu steam-service.sh start` (for this start only; `user.env` unchanged):
+- **Start:** Xwayland `:50` at 2780x1264 (the panel's mode, found by `steam-service.sh`), "the rootful window
+  starts hidden"; nothing appeared on Lomiri (the maintainer). Steam's web helper loaded UTDeck's GLX
+  (`libGLX_utdeck`) through the preload library.
+- **Shown** (`xwin.py :50 --shown 1`, then `steam://open/main`): fullscreen, no top bar, touch over the whole
+  window and smooth scrolling (the maintainer). It is UTDeck's window, but a card of its own next to the
+  library's: Lomiri's app switcher shows one card per window, and the library stays shown. The Steam button
+  has to decide whether to hide the library while Steam is shown, as UTDeck does for games.
+- **Hidden** (`--minimize`, then `--shown 0`): the card gone (the maintainer), Steam running, its GPU memory 46 MB.
+  Shown again with `--restore`: the store drew and scrolled normally.
+- **The card swiped away:** "the rootful window hidden (closed by the compositor)", the X server, Steam and
+  UTDeck's app still running, Steam signed in. Steam's window stayed mapped inside the hidden screen: UTDeck has
+  to watch `_XWAYLAND_SHOWN` going to 0 and minimize Steam's windows itself, or a window that keeps drawing
+  would go on at 60 frames a second (the port's finding).
+- **A game (Celeste, started from UTDeck):** its log has "steam cores: 16 of hidden Steam's processes and its X
+  screen on cpu 0,1", "steam memory: Steam's group (utdeck-steam.service) 2039 MB -> 52 MB in RAM", "its
+  screen's group (utdeck-xwayland.service) 33 MB -> 2 MB in RAM", "steam gpu memory: 53 of 53 MB pushed out, in
+  3 of Steam's processes", and at the end "steam gpu memory: back in"; afterwards all three processes in KGSL's
+  "foreground" with nothing pushed out. Steam focus worked on the GPU screen (the game got its controller
+  layout), and the game ran as before.
+
+Left for the GPU screen to become the default: the app's Steam button (show and hide, minimize and restore
+Steam's windows, react to a swiped card, the library's own window), the app's closing of Steam's window after a
+launch (`CloseLargeXWindows`) as a minimize, and the dialog capture and QR sign-in checked on this screen.
+
