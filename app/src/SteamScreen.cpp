@@ -63,11 +63,28 @@ void SteamScreen::poll()
     state = 0;
   }
   const bool available = state >= 0;
-  const bool shown = state == 1;
+  bool shown = state == 1;
   // Nothing of Steam's draws on a hidden screen: hidden from outside (the card swiped away), or a window
   // Steam mapped again by itself.
   if (available && !shown && !m_keep_windows && !starting())
     MinimizeLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight);
+  // Shown: Big Picture left with Steam's own "Exit Big Picture" (once it had come up) means back to the
+  // library: Steam's desktop window, which it maps instead, is minimized and the screen hidden.
+  if (shown && !m_keep_windows && !starting())
+  {
+    bool big_picture = false;
+    for (const XLargeWindow& w : ListLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight))
+      big_picture = big_picture || (w.big_picture && w.mapped);
+    if (big_picture)
+      m_big_picture_seen = true;
+    else if (m_big_picture_seen)
+    {
+      m_big_picture_seen = false;
+      MinimizeLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight);
+      SetXScreenShown(kSteamDisplay, false);
+      shown = false;
+    }
+  }
   if (available != m_available || shown != m_shown)
   {
     m_available = available;
@@ -93,20 +110,23 @@ void SteamScreen::show()
   }
   SetXScreenShown(kSteamDisplay, true);
   m_shown_at = QDateTime::currentMSecsSinceEpoch();
-  if (RestoreLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight) == 0)
+  m_big_picture_seen = false;
+  // Big Picture: the one minimized brought back, or Steam asked to open it (it maps it itself, and puts its
+  // desktop window away). Steam's desktop windows stay minimized under it.
+  unsigned long big_picture = 0;
+  for (const XLargeWindow& w : ListLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight))
   {
-    // Nothing minimized to bring back (Steam started with -silent shows no window until asked): Steam is
-    // asked for its main window, which it maps itself.
-    bool mapped = false;
-    for (const XWindowRect& w : ListXWindows(kSteamDisplay))
-      mapped = mapped || (w.width >= kLargeWidth && w.height >= kLargeHeight);
-    if (!mapped)
-      QProcess::startDetached(
-          QStringLiteral("sh"),
-          {QStringLiteral("-c"),
-           QStringLiteral("cd \"$HOME/.local/share/Steam/steamrtarm64\" && DISPLAY=:50 LD_LIBRARY_PATH=\"$PWD\" "
-                          "./steam -silent steam://open/main > /dev/null 2>&1")});
+    if (w.big_picture && (w.mapped || w.minimized))
+      big_picture = w.id;
+    else if (w.mapped)
+      MinimizeXWindow(kSteamDisplay, w.id);
   }
+  if (!big_picture || !RestoreXWindow(kSteamDisplay, big_picture))
+    QProcess::startDetached(
+        QStringLiteral("sh"),
+        {QStringLiteral("-c"),
+         QStringLiteral("cd \"$HOME/.local/share/Steam/steamrtarm64\" && DISPLAY=:50 LD_LIBRARY_PATH=\"$PWD\" "
+                        "./steam -silent steam://open/bigpicture > /dev/null 2>&1")});
   poll();
 }
 

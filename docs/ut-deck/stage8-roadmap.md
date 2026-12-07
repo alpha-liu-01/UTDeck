@@ -1496,3 +1496,11 @@ the game 333 of 333 MB of Steam's GPU memory was pushed out, "back in" at its en
 
 Order: A (small, and B and C behave differently with Big Picture as the default), then B, C, D, E, F.
 
+**A, Big Picture by default (app 0.3.106, 2026-12-07, written).** Big Picture's window is told from Steam's desktop
+window by its `_NET_WM_NAME` ("Steam Big Picture Mode", class `steamwebhelper`) or, for a Steam in another language,
+by covering the whole screen (Big Picture 2780x1264, the desktop window 2780x1200 every time it was seen). The
+button restores a minimized Big Picture or asks Steam for `steam://open/bigpicture`, and minimizes any desktop
+window that is mapped. While the screen is shown, Big Picture gone after it had come up (Steam's own "Exit Big
+Picture", which maps the desktop window instead) means back to the library: Steam's windows minimized, the screen
+hidden. Not while a Steam dialog is waited on.
+

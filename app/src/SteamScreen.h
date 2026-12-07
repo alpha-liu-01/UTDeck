@@ -29,6 +29,9 @@
 // screen while it is in front (hideForGame) and brings it back when it ends (gameEnded), as on a Steam Deck:
 // back to where the game was started from. A game started from the library returns to the library.
 //
+// Big Picture is what the button shows. Leaving it with Steam's own "Exit Big Picture" goes back to the library:
+// the desktop window Steam maps instead is minimized and the screen hidden.
+//
 // Steam itself may be gone while its screen runs (the person chose Exit in Steam, or Steam crashed): a shown
 // screen is then hidden, and show() starts hidden Steam again through steam-service.sh ("ready": started on
 // the GPU screen and signed in) before it shows anything. Never Steam's own binary for that: with no Steam
@@ -61,8 +64,8 @@ class SteamScreen : public QObject
   bool starting() const { return m_starting.state() != QProcess::NotRunning; }
   bool possible() const { return m_possible; }
 
-  // The screen on Lomiri, with Steam's main window: the windows minimized before restored, or, with none,
-  // Steam asked for its main window (steam://open/main).
+  // The screen on Lomiri, with Big Picture (the maintainer's choice, 2026-12-07): a minimized Big Picture
+  // restored, or Steam asked to open it (steam://open/bigpicture); Steam's desktop window stays minimized.
   Q_INVOKABLE void show();
   // Steam's windows minimized, then the screen off Lomiri.
   Q_INVOKABLE void hide();
@@ -90,6 +93,7 @@ class SteamScreen : public QObject
   bool m_possible = false;
   bool m_keep_windows = false;
   bool m_back_after_game = false;
+  bool m_big_picture_seen = false;   // Big Picture came up since the last show()
   bool m_available = false;
   bool m_shown = false;
   qint64 m_shown_at = 0;

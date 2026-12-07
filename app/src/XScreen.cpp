@@ -365,6 +365,92 @@ bool SetXScreenShown(const char* display_name, bool shown)
   return true;
 }
 
+namespace
+{
+bool IsBigPicture(Display* display, Window window, const XWindowAttributes& a)
+{
+  if (a.width == DisplayWidth(display, DefaultScreen(display)) && a.height == DisplayHeight(display, DefaultScreen(display)))
+    return true;
+  Atom type = None;
+  int format = 0;
+  unsigned long items = 0, left = 0;
+  unsigned char* data = nullptr;
+  bool found = false;
+  if (XGetWindowProperty(display, window, XInternAtom(display, "_NET_WM_NAME", False), 0, 256, False, AnyPropertyType,
+                         &type, &format, &items, &left, &data) == Success &&
+      data && format == 8)
+    found = std::strstr(reinterpret_cast<const char*>(data), "Big Picture") != nullptr;
+  if (data)
+    XFree(data);
+  return found;
+}
+
+void Minimize(Display* display, Window window)
+{
+  SetWmState(display, window, true);
+  XUnmapWindow(display, window);
+}
+
+void Restore(Display* display, Window window)
+{
+  SetWmState(display, window, false);
+  XMapRaised(display, window);
+  XSync(display, False);
+  XSetInputFocus(display, window, RevertToPointerRoot, CurrentTime);
+}
+
+template <typename Act>
+bool ForXWindow(const char* display_name, unsigned long window, Act act)
+{
+  XSetErrorHandler(IgnoreXError);
+  Display* display = XOpenDisplay(display_name);
+  if (!display)
+    return false;
+  XWindowAttributes attributes;
+  const bool ok = XGetWindowAttributes(display, window, &attributes) && act(display, window, attributes);
+  XSync(display, False);
+  XCloseDisplay(display);
+  return ok;
+}
+}  // namespace
+
+std::vector<XLargeWindow> ListLargeXWindows(const char* display_name, int width, int height)
+{
+  std::vector<XLargeWindow> list;
+  ForLargeXWindows(display_name, width, height, [&list](Display* display, Window window, const XWindowAttributes& a) {
+    list.push_back({window, a.map_state == IsViewable, a.map_state == IsUnmapped && WmState(display, window) == IconicState,
+                    IsBigPicture(display, window, a)});
+    return false;
+  });
+  return list;
+}
+
+bool MinimizeXWindow(const char* display_name, unsigned long window)
+{
+  return ForXWindow(display_name, window, [](Display* display, Window w, const XWindowAttributes& a) {
+    if (a.map_state != IsViewable)
+      return false;
+    Minimize(display, w);
+    return true;
+  });
+}
+
+bool RestoreXWindow(const char* display_name, unsigned long window)
+{
+  return ForXWindow(display_name, window, [](Display* display, Window w, const XWindowAttributes& a) {
+    if (a.map_state == IsViewable)
+    {
+      XRaiseWindow(display, w);
+      XSetInputFocus(display, w, RevertToPointerRoot, CurrentTime);
+      return true;
+    }
+    if (WmState(display, w) != IconicState)
+      return false;
+    Restore(display, w);
+    return true;
+  });
+}
+
 int MinimizeLargeXWindows(const char* display_name, int width, int height)
 {
   return ForLargeXWindows(display_name, width, height, [](Display* display, Window window, const XWindowAttributes& a) {

@@ -63,3 +63,17 @@ bool SetXScreenShown(const char* display, bool shown);
 // The number of windows changed.
 int MinimizeLargeXWindows(const char* display, int width, int height);
 int RestoreLargeXWindows(const char* display, int width, int height);
+// Stage 8.8, Big Picture by default: the top-level windows at least WIDTH x HEIGHT, with whether each is
+// mapped, minimized as above, and Steam's Big Picture (named "Big Picture" in its _NET_WM_NAME, or, for a
+// Steam in another language, exactly the screen's size: Steam's desktop window is smaller).
+struct XLargeWindow
+{
+  unsigned long id = 0;
+  bool mapped = false;
+  bool minimized = false;
+  bool big_picture = false;
+};
+std::vector<XLargeWindow> ListLargeXWindows(const char* display, int width, int height);
+// One window minimized or restored (and raised, focused) as above.
+bool MinimizeXWindow(const char* display, unsigned long window);
+bool RestoreXWindow(const char* display, unsigned long window);
