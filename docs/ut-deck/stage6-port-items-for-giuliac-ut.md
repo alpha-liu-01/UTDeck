@@ -33,6 +33,7 @@ and cpu 7 at idle (`min_cpus` 0), the GPU's governor `msm-adreno-tz` with its ow
 | **P15** lower resolutions for X11 games | asked (2026-12-03, see P15 below): Xwayland emulates a smaller mode by itself (no `wp_viewporter` in Mir), screen-shaped modes, fit with bars, touch scaled; **done in the port the same day** (`xwayland-0005`, and `mir1-0005`: Mir's X11 window manager keeps a fullscreen window at its game's mode's size; live-tested with a test client; giuliac-ut `16a020d`, on the Ace 5 since a boot at 17:49; read and checked in UTDeck, see P15, "Checked in UTDeck"); with a game in UTDeck: stage 7.5, L12 | X11 games held by the GPU at the full size (UTDeck stage 7.5, L12: Desk Job at 2780x1264) |
 | **P16** touch controls for X11 games | asked (2026-12-03, see P16 below): Xwayland sends fingers on UTDeck's touch controls to UTDeck's input helper instead of the X client, as UTDeck's Wine does for Windows games; **done in the port** (2026-12-06, `xwayland-0007`, Xwayland `66163a00...`; live-tested with a stand-in helper; in image `17b04117...`, installed on the Ace 5 the same day (boot clean)). **Changed from the ask, the maintainer's choice:** the controls cover the whole screen, bars included, not the game's picture, so UTDeck's drawing and the lookup disagree for a picture with bars until UTDeck draws the controls outside the picture (see P16, "Done in the port") | UTDeck stage 8.3's on-screen gamepad for Linux games (Desk Job); stage 7.5, L16 |
 | **P17** scale a picture smaller than its fullscreen window | asked (2026-12-03, see P17 below): Xwayland scales a fullscreen window's presented picture when it is smaller than the window, with P15's scaling; **done in the port the same day** (`xwayland-0006`; live-tested with a test client presenting DRI3 frames, in the overlay for the next image; see P17, "Done in the port"); **Desk Job does not reach it yet:** its swapchain is the window's size, because UTDeck's Mesa allows no other on X11; asked from UTDeck: a Mesa change (see P17, "Found with Desk Job"); **works with Desk Job** once UTDeck's Mesa 0013 allows the smaller swapchain (2026-12-03: 1576x720 filling the screen, 6.2 W against 8-10 W at 2780x1264; see P17, "Checked in UTDeck") | X11 games that make only their picture smaller and expect the compositor to scale it, as on the Steam Deck (UTDeck stage 7.5, L12: Desk Job, which P15 does not reach) |
+| **P18** a rootful Xwayland window that is an app's and fullscreen | **asked** (2026-12-06, see P18 below): the port's Xwayland, started rootful by an app (`-geometry WxH -fullscreen`), gives its window the app id from an environment variable, and goes fullscreen (no top bar) without `wp_viewporter` when its size is the output's | UTDeck stage 8.8: Steam's own interface on a rootful Xwayland of UTDeck's, shown on the GPU as part of UTDeck's card |
 
 UTDeck's 6.7 (the display choices in the app) needs nothing more from the port (`DisplayTiming1` runs)
 and can be done meanwhile.
@@ -1530,6 +1531,35 @@ With it: "X11 swapchain 1576x720 for a 2780x1264 window", Xwayland's "scaling wi
 2780x1264 at 0,0 of 2780x1264", the picture filling the screen (the maintainer), no GPU fault, the GPU about 70 %
 at 500-580 MHz and 6.2 W against 97-99 % at 903 MHz and 8-10 W at 2780x1264, both at 30 fps. **P17 works with a
 Vulkan game.** Still to try in UTDeck: a 16:9 size with bars and the way back to 2780x1264 with this game.
+
+## P18. A rootful Xwayland window that is an app's and fullscreen (asked 2026-12-06)
+
+**What UTDeck needs it for.** Stage 8.8 shows Steam's own interface (its desktop window and Big Picture) on the
+phone, on the GPU. Measured on the Ace 5 (UTDeck's `stage8-roadmap.md`, "8.8", step 1): on Lomiri's own Xwayland
+(`:0`) Steam's large windows kept positions from when the X screen was portrait (x -758, y 530 on the
+landscape 2780x1264 screen), so touches on the left third and in the lower part fell outside the X screen, and
+each of Steam's windows (main, chat, ads) became a full-screen window of its own. On a rootful Xwayland
+(`Xwayland :51 -geometry 2780x1264 -fullscreen`, the port's binary, which has DRI3 there too) everything was right:
+Steam's windows at 0,0, touch and the pad's trackpad over the whole window, Steam smooth on the GPU, Big
+Picture working. Two things of that window are not right yet, and both are in Xwayland:
+
+1. **Its app id.** Xwayland 23.2.6 names its rootful window `org.freedesktop.Xwayland` (`xdg_toplevel_set_app_id`
+   in `hw/xwayland/xwayland-window.c`), so Lomiri makes it an app of its own ("Received a surface count changed
+   event from an app that's not in the Launcher model, creating icon..."), with its own icon and card. UTDeck
+   needs it to be UTDeck's, as games' windows are (qtmir ties a window to the app whose id equals the window's
+   `xdg_toplevel` app id; UTDeck's Wine sets it from `UTDECK_APP_ID`, its patch 0016). **Asked:** when started
+   rootful, Xwayland takes its window's app id from an environment variable (`XWAYLAND_APP_ID`, or UTDeck's
+   `UTDECK_APP_ID`: the port's choice), its own name otherwise.
+2. **Fullscreen.** With `-fullscreen` it logs "missing viewport support in the compositor, ignoring fullscreen":
+   Xwayland's rootful fullscreen scales its screen to the output through `wp_viewporter`, which Mir 1.8 lacks
+   (as P15 found). So the window is a normal one, under Lomiri's top bar. **Asked:** when the rootful screen's
+   size equals the output's (no scaling needed), Xwayland asks for fullscreen all the same (`xdg_toplevel_set_fullscreen`)
+   without a viewport; or, if the port prefers, P15's own scaling for the general case.
+
+**How UTDeck would use it:** UTDeck starts `Xwayland :N -geometry <the screen in landscape> -fullscreen` with
+UTDeck's app id, Steam on it; the window then sits in UTDeck's card next to the library and the games' windows.
+Not asked: anything about hiding the window (UTDeck brings its own windows over it). To check after: Lomiri's
+landscape-only rule from UTDeck's desktop file applying to it, and whether Lomiri pauses it with the app.
 
 ## A correction to the port's notes
 

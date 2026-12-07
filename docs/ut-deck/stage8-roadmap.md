@@ -1083,3 +1083,38 @@ and Steam restarted after it. Still open before A or B: Lomiri and that Xwayland
 UTDeck's; its top bar), what manages Steam's windows on it, where Steam keeps the UI scale, games started from
 Steam's own interface, and the GPU memory over a longer session.
 
+**The open questions (2026-12-06/07):**
+- **Where Steam keeps the UI scale:** `DesktopUIScale` in Steam's `config/config.vdf` (next to `ScaleFactor`,
+  `AutoScaleFactor`, `MinScaleFactor`, `MaxScaleFactor`; only the names read, nothing copied off the phone).
+  UTDeck can set it while Steam is stopped, as it edits Steam's files already (stage 4.7).
+- **Lomiri and the rootful Xwayland's window:** the port's Xwayland (23.2.6) names it `org.freedesktop.Xwayland`,
+  so Lomiri makes it an app of its own, and its fullscreen needs `wp_viewporter` (top bar stays). Asked from the
+  port as **P18** (`stage6-port-items-for-giuliac-ut.md`): the app id from an environment variable, fullscreen
+  without a viewport at the output's size. Hiding needs nothing from the port (UTDeck's windows over it).
+- **What keeps Steam's windows in order:** a small window manager of UTDeck's on that X screen (a newly mapped
+  main window on top, Big Picture fullscreen, popups left alone); not built yet.
+- **A measured: Steam always on the GPU X screen, with no window when hidden** (`-silent`, the switches and the
+  preload library, the phone otherwise idle, after a minute). Steam's PSS 999 MB against hidden Steam's 1177 MB
+  on Xvfb, but **813 MB of GPU memory**, all in the web helper's browser process (zink, from the preload library;
+  the GPU process held 1 MB): about 950 MB less available (6393 against 7345 MB). On this phone GPU memory comes
+  out of RAM. The kernel's GPU driver can reclaim a process's GPU memory when the process is marked "background"
+  (`/sys/class/kgsl/kgsl/proc/PID/state`, "foreground" now; root only), which would need the port. Not known yet:
+  what zink allocates there with no window, and whether it can be made smaller.
+- **zink's 800 MB found (2026-12-07):** the browser process's GPU memory was 12 blocks of exactly 64 MB (768 MB),
+  the rest small. 64 MB is a 4096x4096 RGBA image: zink in the system's Mesa 24.0.9 makes one "dummy surface"
+  (the image it binds where nothing is bound) per OpenGL context at `MIN2(4096, maxImageDimension2D)`
+  (`calc_max_dummy_fbo_size`, `zink_get_dummy_surface`), and Steam's browser process has 12 contexts. With llvmpipe
+  such untouched images cost nothing (pages never written), on the GPU they are reserved whole. Not Steam's
+  underlays (`-cef-disable-browser-underlays` changed nothing). Mesa 26 sizes the dummy surface to the framebuffer,
+  256x256 when there is none. **With UTDeck's own Mesa 26.3 GLX in the web helper only** (its `libGLX_mesa` shipped
+  as a glvnd vendor `libGLX_utdeck.so.0`, picked by the preload library with `__GLX_VENDOR_LIBRARY_NAME=utdeck` in
+  `steamwebhelper` only; Steam's client stays on the system's OpenGL): Steam's GPU memory **42 MB with no window**
+  (814 MB before), 168 MB with the main window open; 7584 MB available (hidden Steam on Xvfb: 7345). The desktop
+  window smooth (the maintainer). **But Big Picture stays black** (its window mapped, full size, no GPU crash, no
+  Mesa error; five 2780x1192 Vulkan swapchains logged in the session), as it did when Steam's client was on zink:
+  the system's Mesa 24 zink in the web helper showed Big Picture, UTDeck's Mesa 26.3 does not yet. To find: where
+  Big Picture's picture is lost with UTDeck's Mesa (its GLX calls, kopper on that window).
+- **Closing the rootful Xwayland's card ends it, and Steam with it:** the X server `:51` exited at 00:16:50
+  (the black window's card closed from the app switcher, most likely) and the Steam on it two seconds later. Under
+  A that card must not be closable on its own (P18's app id would make it part of UTDeck's card).
+
