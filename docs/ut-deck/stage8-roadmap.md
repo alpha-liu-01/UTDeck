@@ -1400,3 +1400,34 @@ launch (`CloseLargeXWindows`) as a minimize, and the dialog capture and QR sign-
 - Not yet: the controller (no button opens Steam; inside Steam the pad works through Steam Input's desktop
   layout), and the Settings switch for `UTDECK_STEAM_SCREEN` (today `user.env` by hand).
 
+**Big Picture on the CPU after Steam started on the GPU screen (2026-12-07, found while trying the button).**
+The maintainer: Steam's window accelerated, Big Picture not, and the window accelerated again after leaving Big
+Picture. Steam's web log: at Steam's start (16:52:36) Chromium's GPU process exited three times within 5 s on
+`vkCreateSwapchainKHR() failed: -3`, and Steam turned GPU drawing off for the session ("Applying workarounds due to
+GPU process restarts", "Disabling GPU acceleration: Disabled/CrashCount"). Xwayland's journal at the same second:
+"glamor hybris: refusing a 476x466 client buffer: pitch 2048 and 958464 bytes, the driver needs pitch 3072 and
+1433600 bytes" (four times). Mesa's X11 swapchain makes each image's pixmap with DRI3 `PixmapFromBuffers`, and a
+refusal there fails the swapchain (`VK_ERROR_INITIALIZATION_FAILED`).
+- **The driver's row rule, measured:** the port's Xwayland asks the vendor's gralloc for the pitch of each buffer's
+  size and refuses another (P7: the vendor's driver takes the pitch from its own rule, not from the buffer). That
+  rule was written down as "the width padded to 64 pixels", Turnip's own for linear images. A probe through
+  libhybris (`pitch-probe.py` in the session's scratch folder: `eglHybrisCreateNativeBuffer` with Xwayland's usage,
+  BGRA_8888, every width from 1 to 3000) found 320 widths that differ: when the padded width is a multiple of 512
+  pixels, the driver adds 256.
+
+  | Widths | 64-pixel rule | Driver |
+  | --- | --- | --- |
+  | 449-512 | 512 | 768 |
+  | 961-1024 | 1024 | 1280 |
+  | 1473-1536 | 1536 | 1792 |
+  | 1985-2048 | 2048 | 2304 |
+  | 2497-2560 | 2560 | 2816 |
+
+  So any X11 window of such a width failed on the GPU (a game windowed at 1024x768 too). The earlier tests on `:51`
+  passed by luck: no window of Steam's had such a width.
+- **Fix, Mesa patch 0017** (`vulkan/wsi/x11`, KGSL builds without libdrm, Xwayland only): when the X server offers
+  only the LINEAR layout, a 32-bit swapchain image gets an explicit layout with the driver's row length (padded to
+  64 pixels, plus 256 when that is a multiple of 512); Turnip accepts any row length that is a multiple of 256
+  bytes. The image's size stays Turnip's (row length times height, in whole pages), which is what the driver needs.
+  No comment in Mesa's code (Mesa's rule for AI-written code); the reasons are here.
+

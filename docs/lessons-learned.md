@@ -2454,3 +2454,17 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   Lessons: on an X screen with no window manager, do to a program's windows only what a window manager would do,
   with the properties that go with it; and a test that changes a window from outside checks afterwards that the
   window still draws (`XGetImage` of its middle: one colour means nothing is drawn).
+- **Big Picture ran on the CPU while Steam's window looked fine (stage 8.8, 2026-12-07; fix in test).** With hidden
+  Steam on the GPU screen, Big Picture was slow (the maintainer) though the store had been smooth. Steam's web log
+  said why: at Steam's start Chromium's GPU process failed three times within 5 s on `vkCreateSwapchainKHR() failed:
+  -3`, and Steam then turned GPU drawing off for the whole session ("Disabling GPU acceleration:
+  Disabled/CrashCount"). Xwayland's journal had the cause: "glamor hybris: refusing a 476x466 client buffer: pitch
+  2048 ..., the driver needs pitch 3072". The port's Xwayland only takes a buffer laid out as the vendor's driver
+  would lay it out, and that rule had been written down as "the width padded to 64 pixels", which Turnip also uses.
+  Measured for every width from 1 to 3000 (a probe allocating buffers through libhybris, as Xwayland does): the
+  driver adds 256 pixels when the padded width is a multiple of 512 (widths 449-512, 961-1024, 1473-1536,
+  1985-2048, 2497-2560). Any X11 window in those widths failed, a game windowed at 1024x768 too. Earlier tests
+  passed by luck: no window of Steam's had such a width then. Fix: UTDeck's Mesa patch 0017 gives X11 swapchain
+  images on Xwayland (KGSL builds) that row length explicitly. Lessons: a layout rule taken from a few samples
+  is checked over the whole range before it is relied on; and when a program falls back silently (Chromium to the
+  CPU), its own log is read before anything else.
