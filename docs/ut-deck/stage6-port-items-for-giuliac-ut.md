@@ -33,7 +33,7 @@ and cpu 7 at idle (`min_cpus` 0), the GPU's governor `msm-adreno-tz` with its ow
 | **P15** lower resolutions for X11 games | asked (2026-12-03, see P15 below): Xwayland emulates a smaller mode by itself (no `wp_viewporter` in Mir), screen-shaped modes, fit with bars, touch scaled; **done in the port the same day** (`xwayland-0005`, and `mir1-0005`: Mir's X11 window manager keeps a fullscreen window at its game's mode's size; live-tested with a test client; giuliac-ut `16a020d`, on the Ace 5 since a boot at 17:49; read and checked in UTDeck, see P15, "Checked in UTDeck"); with a game in UTDeck: stage 7.5, L12 | X11 games held by the GPU at the full size (UTDeck stage 7.5, L12: Desk Job at 2780x1264) |
 | **P16** touch controls for X11 games | asked (2026-12-03, see P16 below): Xwayland sends fingers on UTDeck's touch controls to UTDeck's input helper instead of the X client, as UTDeck's Wine does for Windows games; **done in the port** (2026-12-06, `xwayland-0007`, Xwayland `66163a00...`; live-tested with a stand-in helper; in image `17b04117...`, installed on the Ace 5 the same day (boot clean)). **Changed from the ask, the maintainer's choice:** the controls cover the whole screen, bars included, not the game's picture, so UTDeck's drawing and the lookup disagree for a picture with bars until UTDeck draws the controls outside the picture (see P16, "Done in the port") | UTDeck stage 8.3's on-screen gamepad for Linux games (Desk Job); stage 7.5, L16 |
 | **P17** scale a picture smaller than its fullscreen window | asked (2026-12-03, see P17 below): Xwayland scales a fullscreen window's presented picture when it is smaller than the window, with P15's scaling; **done in the port the same day** (`xwayland-0006`; live-tested with a test client presenting DRI3 frames, in the overlay for the next image; see P17, "Done in the port"); **Desk Job does not reach it yet:** its swapchain is the window's size, because UTDeck's Mesa allows no other on X11; asked from UTDeck: a Mesa change (see P17, "Found with Desk Job"); **works with Desk Job** once UTDeck's Mesa 0013 allows the smaller swapchain (2026-12-03: 1576x720 filling the screen, 6.2 W against 8-10 W at 2780x1264; see P17, "Checked in UTDeck") | X11 games that make only their picture smaller and expect the compositor to scale it, as on the Steam Deck (UTDeck stage 7.5, L12: Desk Job, which P15 does not reach) |
-| **P18** a rootful Xwayland window that is an app's and fullscreen | **asked** (2026-12-06, see P18 below): the port's Xwayland, started rootful by an app (`-geometry WxH -fullscreen`), gives its window the app id from an environment variable, and goes fullscreen (no top bar) without `wp_viewporter` when its size is the output's | UTDeck stage 8.8: Steam's own interface on a rootful Xwayland of UTDeck's, shown on the GPU as part of UTDeck's card |
+| **P18** a rootful Xwayland window that is an app's and fullscreen | **asked** (2026-12-06, see P18 below): the port's Xwayland, started rootful by an app (`-geometry WxH -fullscreen`), gives its window the app id from an environment variable, and goes fullscreen (no top bar) without `wp_viewporter` when its size is the output's; **added 2026-12-07** (see P18, "Addition"): the window starts hidden, is shown and hidden on UTDeck's request, and a close from Lomiri hides it instead of ending the X server | UTDeck stage 8.8: Steam's own interface on a rootful Xwayland of UTDeck's, shown on the GPU as part of UTDeck's card |
 | **P19** give a background process's GPU memory back | **asked** (2026-12-07, see P19 below): UTDeck marks the processes of Steam's interface "background" in the GPU driver (KGSL) while a game runs and "foreground" after it, so the driver can push their GPU memory out; today the switch (`/sys/class/kgsl/kgsl/proc/PID/state`) is root's only; **done in the port the same day** (`Performance1` version 3: `GpuBackground(au pids, u pid) -> (u id, au set)`, `GpuForeground(u id)`; kernel patch 0010, `/proc/sys/vm/shrink_module`, so the driver pushes the memory out at the call and not only when memory is short; kernel `6.1.175-halium-g101ab54c2109` and image `b3ca51e8...` installed on the Ace 5 (boot clean); see P19, "Done in the port"); **checked in UTDeck** (2026-12-07: 288 of Steam's 312 MB pushed out within 4 s, all back within 2 s of the game's end; see P19, "Checked in UTDeck") | UTDeck stage 8.8 (way A): Steam's interface on the GPU keeps 42-700 MB of GPU memory, which the cgroup reclaim UTDeck uses during games does not reach |
 
 UTDeck's 6.7 (the display choices in the app) needs nothing more from the port (`DisplayTiming1` runs)
@@ -1559,8 +1559,49 @@ Picture working. Two things of that window are not right yet, and both are in Xw
 
 **How UTDeck would use it:** UTDeck starts `Xwayland :N -geometry <the screen in landscape> -fullscreen` with
 UTDeck's app id, Steam on it; the window then sits in UTDeck's card next to the library and the games' windows.
-Not asked: anything about hiding the window (UTDeck brings its own windows over it). To check after: Lomiri's
-landscape-only rule from UTDeck's desktop file applying to it, and whether Lomiri pauses it with the app.
+Not asked: anything about hiding the window (UTDeck brings its own windows over it; replaced by the addition
+below). To check after: Lomiri's landscape-only rule from UTDeck's desktop file applying to it, and whether
+Lomiri pauses it with the app.
+
+### Addition: the window starts hidden, and is shown and hidden on request (asked 2026-12-07)
+
+**Why the first ask is not enough.** The maintainer chose way A for stage 8.8: Steam lives on that rootful
+Xwayland all the time, as hidden Steam lives on Xvfb today (a user service, `utdeck-steam`, started before the
+first game and running while UTDeck's app is closed or paused), not only while Steam's interface is on screen.
+UTDeck's `steam-service.sh` can already do it (`UTDECK_STEAM_SCREEN=gpu`; Xvfb stays the default until this is
+done), and the Ace 5 showed what happens then:
+- the Xwayland's window appears on Lomiri as soon as it starts, black, before Steam has shown anything, and takes
+  the screen from whatever was in front;
+- closing its card from the app switcher ends the X server, and Steam with it two seconds later (seen
+  2026-12-07 00:16:50: Xwayland `:51` exited, then Steam);
+- with P18's app id it would be a window of UTDeck's even while UTDeck's app is not running, and closing UTDeck's
+  card would end Steam in the middle of a download or a cloud upload.
+
+Inside the X screen UTDeck already hides Steam's own windows (a window manager's minimize, measured to free
+their GPU memory and to restore cleanly); what UTDeck cannot do from outside is make the Xwayland's own Wayland
+window go away and come back. **Asked, in the port's Xwayland, for a rootful screen only:**
+
+3. **Start hidden** when asked at start (an environment variable or an option, the port's choice, e.g.
+   `XWAYLAND_HIDDEN=1`): the X server runs and X clients connect and draw, but there is no Wayland window, so
+   Lomiri shows nothing (no card, no icon, nothing taken from the app in front).
+4. **Shown and hidden on request** while it runs, by a means an X client of the same user can use, e.g. a
+   property on the X root window that Xwayland watches (`_XWAYLAND_SHOWN`, CARDINAL, 1 shown, 0 hidden; the port's
+   choice of name and type). Shown: the toplevel created with P18's app id and fullscreen, as at a normal start,
+   the screen's current picture in it. Hidden: the toplevel destroyed (Lomiri drops the window and its card). X
+   clients go on while hidden: a client waiting for a frame (Present, frame callbacks) must not stall for good, as
+   with any Xwayland window nobody sees, and nothing is drawn for the hidden screen.
+5. **A close from Lomiri hides instead of ending** (`xdg_toplevel.close`, sent when the card is swiped away or
+   its app closed): the window hidden as in 4, the X server and its clients left running, and the root property
+   set to 0, so UTDeck can tell that the person closed it. Ending the X server stays a matter of a signal, as
+   today.
+
+**How UTDeck would use it:** `steam-service.sh` starts the GPU screen hidden, with UTDeck's app id; the library's
+Steam button sets the property to 1 (and restores Steam's window inside the screen), going back to the library
+sets it to 0; a game started from Steam's interface gets the screen hidden first; if UTDeck's app ends, UTDeck
+sets 0. With that, the GPU screen can become UTDeck's default and Xvfb is no longer needed for Steam.
+
+**Not asked:** anything in Lomiri or Mir (the window simply comes and goes), or scaling (the screen is the
+panel's size).
 
 ## P19. Give a background process's GPU memory back (asked 2026-12-07)
 

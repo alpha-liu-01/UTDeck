@@ -1337,5 +1337,6 @@ buffers, against 48-297 MB without P19. Details and the table: `stage6-port-item
   `Performance1` version 3.
 - **Why not the default yet:** the Xwayland's window shows on Lomiri as soon as Steam starts, as an app of its
   own, and closing its card ends Steam. The port's Xwayland has to start hidden and be shown and hidden on
-  UTDeck's request (P18, to extend).
+  UTDeck's request: asked as P18's addition (2026-12-07, `stage6-port-items-for-giuliac-ut.md`, P18,
+  "Addition").
 
