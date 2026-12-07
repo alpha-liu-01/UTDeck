@@ -2425,3 +2425,9 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   the GPU idle at its lowest clock. A restart of Steam with the saved scale was smooth again. Lessons: when a
   GPU-drawn program turns slow, look at the GPU's load (`gpu_busy_percentage`) next to the threads: an idle GPU and
   one busy thread mean a software fallback, and a browser's own log says why (here, its GPU process crashes).
+- **A memory watchdog saved the phone twice in one evening (stage 8.8, 2026-12-07).** After an out-of-memory kill had
+  taken Bluetooth down, every Steam test ran with a small script logging memory each second and stopping the test
+  below 1.5 GB available (later also above 2 GB of the web helper's GPU memory). Big Picture with UTDeck's Mesa then
+  leaked about 100 MB of GPU memory a second; the watchdog stopped it three times before the kernel had to, and its
+  log showed exactly when the growth began. Lesson: a test that can run away with memory gets its own stop, set
+  before the test, not after; and a per-second log turns "it got slow" into a time and a slope.

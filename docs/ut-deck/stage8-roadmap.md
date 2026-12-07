@@ -1114,6 +1114,16 @@ Steam's own interface, and the GPU memory over a longer session.
   Mesa error; five 2780x1192 Vulkan swapchains logged in the session), as it did when Steam's client was on zink:
   the system's Mesa 24 zink in the web helper showed Big Picture, UTDeck's Mesa 26.3 does not yet. To find: where
   Big Picture's picture is lost with UTDeck's Mesa (its GLX calls, kopper on that window).
+- **Big Picture's black window with UTDeck's Mesa is a GPU memory leak (2026-12-07):** from the moment Big Picture
+  starts, the web helper's browser process allocates GPU images of exactly 12.64 MB (2780 x 1192 x 4: one picture of
+  Big Picture's window) at about 9 a second and frees none: 6.2 GB in 65 s the first time (stopped by the memory
+  watchdog at 1.6 GB available), then twice more under a 2 GB GPU limit added to the watchdog. Not a swapchain
+  rebuilt (5 window-sized swapchains in the whole session), not Steam's XComposite workaround
+  (`-cef-disable-xcomposite-workaround`: the same leak), and not X pixmaps: counted with the X-Resource extension
+  every 2 s, the browser process's pixmaps stayed at 8 while its 12.64 MB blocks went from 5 to 134. So UTDeck's
+  Mesa 26.3 (zink or kopper) allocates them internally; the system's Mesa 24.0.9 does not. **Next:** a diagnostic
+  build of UTDeck's zink printing the call chain of an image allocation of that size, one Big Picture run under the
+  watchdog.
 - **Closing the rootful Xwayland's card ends it, and Steam with it:** the X server `:51` exited at 00:16:50
   (the black window's card closed from the app switcher, most likely) and the Steam on it two seconds later. Under
   A that card must not be closable on its own (P18's app id would make it part of UTDeck's card).
