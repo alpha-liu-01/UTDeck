@@ -76,8 +76,9 @@ public:
   // stays): overlay ("off", "fps", "frametime" or "full"), overlayPosition ("top-left",
   // "top-center" or "top-right"), fpsLimit ("off" or 15 to 240) and
   // steamReclaim (stage 5.3: hidden Steam pushed out of RAM during a game; true unless turned off) and
-  // scale ("fit", "stretch" or "center", stage 4.10). A value at its default (off, top-left, fit,
-  // defaults.env's) writes no line.
+  // scale ("fit", "stretch" or "center", stage 4.10) and steamGpuScreen (stage 8.8: hidden Steam on UTDeck's
+  // GPU screen, UTDECK_STEAM_SCREEN=gpu, instead of Xvfb; steam-service.sh reads it when it starts Steam). A
+  // value at its default (off, top-left, fit, defaults.env's) writes no line.
   Q_INVOKABLE QVariantMap loadGlobal() const;
   Q_INVOKABLE bool saveGlobal(const QVariantMap& settings);
   // The frame rate limits to offer (stage 6.7): {service: whether the display service answered,

@@ -35,7 +35,8 @@ Page {
             overlayPosition: page.overlayPositions[positionSelector.selectedIndex],
             fpsLimit: page.fpsLimits[fpsLimitSelector.selectedIndex],
             scale: page.scales[scaleSelector.selectedIndex],
-            steamReclaim: steamReclaimSwitch.checked
+            steamReclaim: steamReclaimSwitch.checked,
+            steamGpuScreen: steamScreenSwitch.checked
         })
     }
 
@@ -55,6 +56,7 @@ Page {
             page.fpsLimits = page.fpsLimits.concat([g.fpsLimit])
         fpsLimitSelector.selectedIndex = Math.max(0, page.fpsLimits.indexOf(g.fpsLimit))
         steamReclaimSwitch.checked = g.steamReclaim
+        steamScreenSwitch.checked = g.steamGpuScreen
         scaleSelector.selectedIndex = Math.max(0, page.scales.indexOf(g.scale))
         page.overlayReady = true
     }
@@ -286,6 +288,39 @@ Page {
 
                         SlotsLayout.position: SlotsLayout.Trailing
                         onCheckedChanged: page.saveOverlay()
+                    }
+                }
+            }
+
+            // Stage 8.8: Steam's own interface on the GPU screen, opened with the library's Steam button. Only
+            // where the port's Xwayland can be that screen (SteamScreen.possible); changed only while no game
+            // runs, since hidden Steam is restarted on the screen chosen.
+            ListItem {
+                width: parent.width
+                height: steamScreenLayout.height
+                visible: setup.steamInstalled && steamScreen.possible
+                divider.visible: false
+
+                ListItemLayout {
+                    id: steamScreenLayout
+
+                    title.text: i18n.tr("Steam's own interface")
+                    subtitle.text: library.runningGame !== ""
+                                   ? i18n.tr("Can be changed once the game has ended.")
+                                   : i18n.tr("Adds a Steam button to the library: Steam's store, library and Big Picture, drawn by the GPU. Steam restarts when this changes.")
+                    subtitle.maximumLineCount: 4
+                    subtitle.wrapMode: Text.Wrap
+
+                    Switch {
+                        id: steamScreenSwitch
+
+                        SlotsLayout.position: SlotsLayout.Trailing
+                        enabled: library.runningGame === ""
+                        onCheckedChanged: {
+                            page.saveOverlay()
+                            if (page.overlayReady)
+                                steamScreen.restartSteam()
+                        }
                     }
                 }
             }

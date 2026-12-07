@@ -37,6 +37,8 @@ SteamScreen::SteamScreen(QObject* parent) : QObject(parent)
 {
   connect(&m_timer, &QTimer::timeout, this, &SteamScreen::poll);
   connect(&m_starting, &QProcess::finished, this, [this](int exit_code) { started(exit_code); });
+  QFile xwayland(QStringLiteral("/usr/bin/Xwayland"));
+  m_possible = xwayland.open(QIODevice::ReadOnly) && xwayland.readAll().contains("_XWAYLAND_SHOWN");
   m_timer.start(3000);
   poll();
 }
@@ -119,6 +121,16 @@ void SteamScreen::hide()
   MinimizeLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight);
   SetXScreenShown(kSteamDisplay, false);
   poll();
+}
+
+void SteamScreen::restartSteam()
+{
+  if (!SteamRunning() || starting())
+    return;
+  const QString service = QDir::homePath() + QStringLiteral("/utdeck-probe/steam/steam-service.sh");
+  QProcess::startDetached(QStringLiteral("sh"),
+                          {QStringLiteral("-c"), QStringLiteral("sh \"$1\" stop && sh \"$1\" start"),
+                           QStringLiteral("steam-service"), service});
 }
 
 void SteamScreen::libraryActivated()

@@ -1445,3 +1445,11 @@ environment ("Fatal error: failed to load steamui.so"). 0.3.102: `SteamScreen` c
 screen ("Starting Steam..." on the library's status line) and shows Steam once it has signed in; a screen left shown
 when Steam ends is hidden. (lessons-learned.md, "The Steam button started a broken second Steam".)
 
+**The Settings switch (app 0.3.103, 2026-12-07).** Opening UTDeck after that test put Steam back on Xvfb: the app
+starts hidden Steam when it is not running, with the saved setting, and `UTDECK_STEAM_SCREEN=gpu` had only been given
+to single starts. The Settings page now has "Steam's own interface" (under "Free Steam's memory during games"):
+saved in `user.env` as `UTDECK_STEAM_SCREEN=gpu` (no line at the default, `xvfb`; the page rewrites `user.env`
+whole, so a line added by hand would not last), offered only where `/usr/bin/Xwayland` knows `_XWAYLAND_SHOWN`
+(P18), and changeable only while no game runs. A change restarts a running hidden Steam (`steam-service.sh stop`,
+then `start`), which puts it on the screen chosen; with Steam stopped, its next start follows the setting.
+

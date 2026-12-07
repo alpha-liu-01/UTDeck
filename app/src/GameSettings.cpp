@@ -632,6 +632,10 @@ QVariantMap GameSettings::loadGlobal() const
   g[QStringLiteral("steamReclaim")] =
       user.value(QStringLiteral("UTDECK_STEAM_RECLAIM"), defaults.value(QStringLiteral("UTDECK_STEAM_RECLAIM"), QStringLiteral("1")))
       != QLatin1String("0");
+  // Steam's screen (stage 8.8): the GPU screen when user.env or defaults.env says "gpu".
+  g[QStringLiteral("steamGpuScreen")] =
+      user.value(QStringLiteral("UTDECK_STEAM_SCREEN"), defaults.value(QStringLiteral("UTDECK_STEAM_SCREEN"), QStringLiteral("xvfb")))
+      == QLatin1String("gpu");
   return g;
 }
 
@@ -657,6 +661,9 @@ bool GameSettings::saveGlobal(const QVariantMap& settings)
   const bool reclaim_default = defaults.value(QStringLiteral("UTDECK_STEAM_RECLAIM"), QStringLiteral("1")) != QLatin1String("0");
   if (settings.contains(QStringLiteral("steamReclaim")) && settings.value(QStringLiteral("steamReclaim")).toBool() != reclaim_default)
     out << QStringLiteral("UTDECK_STEAM_RECLAIM=") + (settings.value(QStringLiteral("steamReclaim")).toBool() ? QStringLiteral("1") : QStringLiteral("0"));
+  const bool gpu_default = defaults.value(QStringLiteral("UTDECK_STEAM_SCREEN"), QStringLiteral("xvfb")) == QLatin1String("gpu");
+  if (settings.contains(QStringLiteral("steamGpuScreen")) && settings.value(QStringLiteral("steamGpuScreen")).toBool() != gpu_default)
+    out << QStringLiteral("UTDECK_STEAM_SCREEN=") + (settings.value(QStringLiteral("steamGpuScreen")).toBool() ? QStringLiteral("gpu") : QStringLiteral("xvfb"));
   const QString path = Wine() + QStringLiteral("/user.env");
   QFile file(path + QStringLiteral(".new"));
   if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))

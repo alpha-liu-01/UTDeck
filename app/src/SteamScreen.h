@@ -37,6 +37,9 @@ class SteamScreen : public QObject
   Q_PROPERTY(bool shown READ shown NOTIFY changed)
   // show() is starting hidden Steam first (it takes up to a minute or two).
   Q_PROPERTY(bool starting READ starting NOTIFY changed)
+  // The phone's Xwayland can be Steam's GPU screen: the port's, with P18 (it knows _XWAYLAND_SHOWN), so the
+  // Settings page offers the switch.
+  Q_PROPERTY(bool possible READ possible CONSTANT)
 
  public:
   explicit SteamScreen(QObject* parent = nullptr);
@@ -45,6 +48,7 @@ class SteamScreen : public QObject
   bool available() const { return m_available; }
   bool shown() const { return m_shown; }
   bool starting() const { return m_starting.state() != QProcess::NotRunning; }
+  bool possible() const { return m_possible; }
 
   // The screen on Lomiri, with Steam's main window: the windows minimized before restored, or, with none,
   // Steam asked for its main window (steam://open/main).
@@ -54,6 +58,10 @@ class SteamScreen : public QObject
   // The library window became active: the person went back to it (its card in the app switcher), so
   // Steam's screen goes away, unless it was shown in the last 2 s (Lomiri's own focus changes then).
   Q_INVOKABLE void libraryActivated();
+  // The Settings switch changed UTDECK_STEAM_SCREEN (already saved): a running hidden Steam is stopped and
+  // started again by steam-service.sh, which puts it on the screen now chosen. Steam not running: nothing,
+  // its next start follows the setting. The caller makes sure no game runs.
+  Q_INVOKABLE void restartSteam();
 
  signals:
   void changed();
@@ -64,6 +72,7 @@ class SteamScreen : public QObject
 
   QTimer m_timer;
   QProcess m_starting;
+  bool m_possible = false;
   bool m_available = false;
   bool m_shown = false;
   qint64 m_shown_at = 0;
