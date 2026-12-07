@@ -1265,6 +1265,35 @@ library and adds `-cef-use-vulkan -cef-force-gpu`, keeping the system's GLX when
 `LIBGL_KOPPER_DISABLE=true` set): zink on Turnip with Mesa 26.3.1, so UTDeck's GLX through the `utdeck` vendor;
 the same program under its own name stays on the system's Mesa 24. Asked from the port: **P19**, KGSL's
 per-process reclaim for Steam's processes during games (`stage6-port-items-for-giuliac-ut.md`).
+
+**Does Chromium give its GPU memory back when Steam's window goes away? Partly (2026-12-07).** Steam on `:51` with
+UTDeck's Mesa (`gl88s`), started with no window; Steam's GPU memory (KGSL, every Steam process and Xwayland `:51`,
+`gpumem88.sh` in the session's scratch folder) at each step:
+
+| Step | Steam's GPU memory | Of it: browser process, GPU process, Xwayland |
+| --- | --- | --- |
+| never shown, 1 min after start | 48 MB | 41, 1, 6 |
+| the store open | 227-260 MB | 41, 178-211, 8 |
+| the store's window unmapped from outside | 123 MB (within 5 s, steady for a minute) | 41, 74, 8 |
+| Big Picture open, untouched / after the maintainer scrolled | 489 / 482 MB | 130, 313-334, 25-38 |
+| Big Picture closed (`steam://close/bigpicture`): Steam shows its desktop window again | 400-490 MB | 201-224, 164-246, 32 |
+| that window unmapped from outside | 239 MB (steady for 2 minutes) | 137, 70, 32 |
+| that window shown again, then minimized as a window manager does | 297 MB (steady for 30 s) | 174, 78, 45 |
+
+- **Chromium's GPU process gives back most of what a shown window costs** (to about 70-80 MB) within 5 s of the
+  window going away. **The browser process does not:** 41 MB before Big Picture, 137-174 MB after it, minimized or
+  not (after Big Picture it draws the desktop window itself through GLX, and Big Picture's compositor lives there).
+  Nor does Xwayland (6 MB before, 32-45 MB after).
+- So a game started after the store keeps about 75 MB less than with Steam never shown; after Big Picture, about
+  250 MB less (297 against 48). P19 (KGSL's reclaim) would reach this memory; restarting the web helper when a game
+  starts is the other way to try (not tested: Steam starts it again by itself, but its dialogs live there).
+- **How a window may be put away:** Steam ignores the usual close request (`WM_DELETE_WINDOW`, the close button
+  of a window manager): its window stays. Unmapping it from outside frees the memory but breaks it: Steam maps it
+  again on `steam://open/main`, and it stays white (the maintainer: white under Lomiri's bar, scrolling did
+  nothing); an Expose or a 1-pixel resize does not wake it. A window manager's minimize works: `WM_STATE` Iconic
+  and `_NET_WM_STATE_HIDDEN`, then unmap; restore: `WM_STATE` Normal, no hidden state, map and raise, focus. After
+  that restore, even the white window drew again (`xwmstate.py`, `xcentre.py`). So UTDeck's small window manager
+  for `:51` minimizes and restores Steam's windows this way, never by a bare unmap.
 - **Closing the rootful Xwayland's card ends it, and Steam with it:** the X server `:51` exited at 00:16:50
   (the black window's card closed from the app switcher, most likely) and the Steam on it two seconds later. Under
   A that card must not be closable on its own (P18's app id would make it part of UTDeck's card).

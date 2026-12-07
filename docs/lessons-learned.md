@@ -2444,3 +2444,13 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   find where it last exists (here, readable pixmaps in the X server) before guessing at the step after; when a
   program does not draw, record what it does call (apitrace) instead of reasoning about what it should call; and
   a correct but slow step can look exactly like a broken one when the program drops work it cannot keep up with.
+- **Steam's window stayed white after it was hidden from outside (stage 8.8, 2026-12-07).** To measure whether
+  Chromium frees GPU memory when Steam's window goes away, the window was unmapped by another X client (Steam ignores
+  the usual close request). The memory went down, but when Steam showed the window again it stayed white and did not
+  react to touch; an Expose or a resize did not help. Chromium had taken the outside unmap as "hidden" and waited for
+  a window manager's restore, which never came: there is no window manager on UTDeck's X screen. Setting the
+  properties a window manager sets (`WM_STATE` Normal, no `_NET_WM_STATE_HIDDEN`), then mapping, raising and focusing,
+  brought it back at once; minimizing with those properties (Iconic, hidden) and restoring works every time.
+  Lessons: on an X screen with no window manager, do to a program's windows only what a window manager would do,
+  with the properties that go with it; and a test that changes a window from outside checks afterwards that the
+  window still draws (`XGetImage` of its middle: one colour means nothing is drawn).
