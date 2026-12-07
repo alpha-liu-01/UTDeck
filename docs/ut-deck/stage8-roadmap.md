@@ -938,7 +938,7 @@ problem first (stage 4.9, the Nothing Phone (1): Steam kept its desktop layout a
 layout editor is in its hidden interface, so it would take UTDeck writing Steam's layout files and offering its
 own picker.
 
-## 8.8 Steam's own interface (planned 2026-12-06, not started)
+## 8.8 Steam's own interface (planned 2026-12-06, in progress: way A chosen 2026-12-07)
 
 **What the maintainer asked (2026-12-06):** a separate Steam toggle on the library's main page, beside Settings,
 usable at any moment, that shows Steam's own interface; worked by UTDeck's touch controls; Big Picture working too
@@ -1224,7 +1224,37 @@ Steam's own interface, and the GPU memory over a longer session.
   (`bplog88.sh`) shows the GPU 52-60 % busy before, then mostly 0 % with one web helper at a full core: Chromium
   drawing on the CPU. The web helpers held 926 MB of GPU memory right after Steam started (Mesa 24's placeholder
   images), against 173 MB with UTDeck's Mesa. Earlier today the same setup showed Big Picture smooth, so the crash
-  does not come every time; one run more is the only way to compare the two Mesas' load.
+  does not come every time; one run more is the only way to compare the two Mesas' load. Not pursued: Mesa 24 is
+  not what UTDeck ships.
+
+**Decision (the maintainer, 2026-12-07): way A**, Steam always on a GPU X screen of UTDeck's own (a rootful Xwayland),
+Xvfb dropped for it. The memory reason against A (813 MB of GPU memory with no window) went with UTDeck's Mesa (42 MB).
+
+**Memory during games under A (2026-12-07, the Ace 5):** stage 5.3 frees Steam during a game. On this phone's kernel
+(6.1) `/proc/PID/reclaim` does not exist, but `game-run.sh` first uses Steam's cgroup (`memory.reclaim`, kernels
+from 5.19), and that works: in recent games Steam's group went from 206-3158 MB to 1-40 MB in RAM within 2 s.
+Under A that stays as it is for Steam's ordinary memory. What reclaim does not reach is the GPU driver's memory
+(KGSL's allocations, which on this phone come out of RAM; llvmpipe on Xvfb has none). So a game under A gets:
+- about 50 MB less than today when Steam's interface was not shown (the web helper's 42 MB with no window, measured,
+  and the X server's 8-25 MB of GPU memory; Xvfb's 59 MB, reclaimable today, is gone);
+- possibly several hundred MB less when Steam's interface was open just before (173 MB with the store, 688 MB
+  right after scrolling Big Picture), unless Chromium gives that back once its windows close: **not measured yet**.
+
+What A needs so that games keep their memory: (1) UTDeck leaves Big Picture and closes Steam's windows when a game
+starts, measured to bring the GPU memory back near 42 MB; (2) the X server in Steam's cgroup, so the existing
+reclaim covers its RAM too; (3) optional, from the port: KGSL's own reclaim of a process marked background
+(`/sys/class/kgsl/kgsl/proc/PID/state`, root only today), which would push out even those 42 MB.
+
+**The release (way A), the pieces:**
+
+| Piece | Where it ships | Work |
+| --- | --- | --- |
+| UTDeck's Mesa with 0014-0016 | the runtime | a runtime release (already due for the Wine and MangoHud patches) |
+| zink's GLX as the glvnd vendor `libGLX_utdeck.so.0`, in the runtime's `gl/` | the runtime | one line in `build-runtime.sh`; nothing loads that name unless asked, so hidden Steam's path is safe |
+| the preload library (in `steamwebhelper` only: zink with kopper, the `utdeck` GLX) | Steam's `utdeck-lib/`, next to UTDeck's SDL3 (`home-files.sh`) | its source and a build script in `tools/steam-build/` |
+| `steam-run.sh` | the click | the preload, `__GLX`'s vendor and `-cef-use-vulkan -cef-force-gpu` when Steam runs on the GPU X screen, never on Xvfb |
+| the rootful Xwayland, in Steam's cgroup | `steam-service.sh` (the click) | in place of Xvfb; P18 from the port (app id, fullscreen) |
+| a small window manager, the dialog capture and Steam focus on the new display | the click | to build |
 - **Closing the rootful Xwayland's card ends it, and Steam with it:** the X server `:51` exited at 00:16:50
   (the black window's card closed from the app switcher, most likely) and the Steam on it two seconds later. Under
   A that card must not be closable on its own (P18's app id would make it part of UTDeck's card).
