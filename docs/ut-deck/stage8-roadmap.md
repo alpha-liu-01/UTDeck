@@ -1047,3 +1047,39 @@ own switches `-cef-use-vulkan -cef-force-gpu` (ANGLE on Vulkan, on UTDeck's Turn
 Lomiri treats that Xwayland's window (shown and hidden by UTDeck, kept as UTDeck's, paused or not), what
 manages Steam's windows on it, and where Steam keeps the UI scale (so UTDeck can set it once).
 
+**After that, the slowdown came back without a crash (2026-12-06, later):** the whole of Steam lagged again after
+Big Picture was left. No new GPU process crash; the web view's GPU process was nearly idle. The browser process
+(the web helper's main process) used 224 % of one core: five `llvmpipe-*` threads, so it was drawing with the
+system's OpenGL (`libGLX_mesa`, `swrast_dri.so`) on the CPU. Before Big Picture the desktop window is drawn by
+the GPU process (ANGLE on Vulkan); after it, Steam re-creates its desktop window and the browser process draws
+it through GLX. Tried:
+- `-cef-disable-browser-underlays` (a Steam option): no change (desktop and Big Picture smooth, the desktop slow
+  again once Big Picture was left).
+- `MESA_LOADER_DRIVER_OVERRIDE=zink` for the whole of Steam (UTDeck's `steam-run.sh` unsets it, stage 3S, so a
+  test copy without that line): Steam's client then draws with zink on Turnip and runs (the stage 3S failure was
+  on Xvfb, with no GPU path), but **Big Picture's window stayed black**, and the browser process still loaded
+  `swrast_dri.so`: Valve's `steamwebhelper.sh` sets `LIBGL_KOPPER_DISABLE=true` ("to get store working
+  properly"), and without kopper (zink's way to show its picture in a window) Mesa falls back to the CPU.
+
+**Next:** zink with kopper in the browser process only, the client on the system's OpenGL: a small preload
+library that, in `steamwebhelper` only, sets the override and drops `LIBGL_KOPPER_DISABLE` (Steam passes its
+environment to the web helper but rewrites its start script). To watch: the store, which Valve's script note
+says kopper breaks.
+
+**Done that way (2026-12-06):** `libutdeck-webhelper-gl.so` (a few lines of C, built with the app's cross
+compiler; in the session's scratch folder for now), loaded into Steam with `LD_PRELOAD` from a test copy of
+`steam-run.sh`; in a process named `steamwebhelper` its constructor sets `MESA_LOADER_DRIVER_OVERRIDE=zink` and
+drops `LIBGL_KOPPER_DISABLE`, before anything loads OpenGL. Result: Steam's client on the system's OpenGL as
+before (`swrast_dri.so`, it only draws small windows), the browser process on zink with kopper on Turnip
+(`zink_dri.so`, `libvulkan_freedreno.so`), no `llvmpipe` thread left. **The desktop window, the store, Big Picture
+and the desktop after Big Picture all smooth** (the maintainer); Steam at 65 % of one core, the phone at 2.79 W,
+1.8 GB of memory; no GPU process crash. **To watch:** the web helpers' GPU memory went from about 200 MB to 1.16 GB
+(on this phone it comes out of RAM: 5.3 GB were left available).
+
+**Step 1's recipe so far:** Steam on a rootful Xwayland of UTDeck's own (the port's binary, at the screen's size);
+Steam started with `-cef-use-vulkan -cef-force-gpu` (the web view's pages on ANGLE on Vulkan); the web helper's own
+OpenGL on zink with kopper through the preload library; Steam's UI scale set once in its Accessibility settings
+and Steam restarted after it. Still open before A or B: Lomiri and that Xwayland's window (shown, hidden, kept as
+UTDeck's; its top bar), what manages Steam's windows on it, where Steam keeps the UI scale, games started from
+Steam's own interface, and the GPU memory over a longer session.
+
