@@ -18,6 +18,8 @@ namespace
 const char* const kSteamDisplay = ":50";
 // How much of the log's end is read when the app opens: a launch already waiting is found.
 const qint64 kTail = 64 * 1024;
+// How old a launch's last line may be, in seconds, for the app to take it as still waiting when it opens.
+const qint64 kRecentWait = 120;
 
 // A box Steam draws inside its main window over a black backdrop (a publisher's agreement): its
 // rectangle in IMAGE (the main window's picture), or an empty one. Steam darkens everything around
@@ -121,6 +123,11 @@ void SteamLaunch::readLog()
   if (!file.open(QIODevice::ReadOnly))
     return;
   const qint64 size = file.size();
+  // The first read looks back for a launch already waiting when the app opens (a game started from its
+  // icon). Only a recent one: a wait Steam never logged an answer to (its dialog answered or closed on
+  // its own screen, 2026-12-06) stayed the last line, and every later start of the app showed Steam's
+  // page again for a dialog long gone.
+  const bool first = m_offset < 0;
   if (m_offset < 0 || size < m_offset)  // first read, or Steam started a new log
     m_offset = qMax<qint64>(0, size - kTail);
   if (size == m_offset)
@@ -137,6 +144,14 @@ void SteamLaunch::readLog()
   {
     if (line.contains("GameAction [AppID"))
     {
+      // "[2026-12-06 21:41:46] GameAction ...", in local time
+      if (first)
+      {
+        const QDateTime at = QDateTime::fromString(QString::fromLatin1(line.mid(1, 19)),
+                                                   QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+        if (!at.isValid() || at.secsTo(QDateTime::currentDateTime()) > kRecentWait)
+          continue;
+      }
       handleLine(QString::fromUtf8(line));
     }
     else if (line.contains("Game process ") && !m_expected.isEmpty())

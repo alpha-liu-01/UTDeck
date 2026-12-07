@@ -6,8 +6,10 @@
 //   EGLConfig" before recovering;
 // - Lomiri Components scale themselves (grid units), so QT_SCALE_FACTOR is not set.
 #include <QCoreApplication>
+#include <QEvent>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QQuickWindow>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QStringList>
@@ -64,6 +66,92 @@ QString PackageName()
   const int end = app_id.indexOf(QLatin1Char('_'));
   return end > 0 ? app_id.left(end) : QString();
 }
+
+// The window drawing watch (2026-12-06). After an unlock, Lomiri once kept UTDeck in front but stopped letting
+// it draw (Wayland's frame callbacks): Qt then takes the window as not exposed and draws nothing, so the screen
+// kept the library's last frame while the app ran on, and taps went to pages nobody saw; switching to another app
+// and back made it draw again. The watch logs every change of what Qt sees (shown, active, exposed, the app's
+// state), and when the window is shown and active in an active app but has not been exposed for 3 s, it makes
+// its surface again (hide and show: Lomiri then maps a new surface, as after a switch), at most once in 10 s.
+class DrawWatch : public QObject
+{
+public:
+  explicit DrawWatch(QQuickWindow* window) : QObject(window), m_window(window)
+  {
+    window->installEventFilter(this);
+    QObject::connect(window, &QWindow::activeChanged, this, [this] { report(); });
+    QObject::connect(window, &QWindow::visibleChanged, this, [this] { report(); });
+    QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this] { report(); });
+    QObject::connect(&m_tick, &QTimer::timeout, this, [this] { tick(); });
+    m_tick.start(1000);
+    report();
+  }
+
+protected:
+  bool eventFilter(QObject* object, QEvent* event) override
+  {
+    if (object == m_window && event->type() == QEvent::Expose)
+      QTimer::singleShot(0, this, [this] { report(); });  // isExposed() is updated after the event
+    return false;
+  }
+
+private:
+  static const char* StateName(Qt::ApplicationState state)
+  {
+    switch (state)
+    {
+    case Qt::ApplicationActive: return "active";
+    case Qt::ApplicationInactive: return "inactive";
+    case Qt::ApplicationHidden: return "hidden";
+    case Qt::ApplicationSuspended: return "suspended";
+    }
+    return "?";
+  }
+
+  void report()
+  {
+    const QString now = QStringLiteral("shown %1, active %2, exposed %3, app %4")
+                            .arg(m_window->isVisible() ? "yes" : "no", m_window->isActive() ? "yes" : "no",
+                                 m_window->isExposed() ? "yes" : "no",
+                                 StateName(QGuiApplication::applicationState()));
+    if (now == m_last)
+      return;
+    m_last = now;
+    qInfo("UTDeck: window: %s", qPrintable(now));
+  }
+
+  void tick()
+  {
+    report();
+    if (m_rest > 0)
+    {
+      --m_rest;
+      return;
+    }
+    const bool should_draw = m_window->isVisible() && m_window->isActive() &&
+                             QGuiApplication::applicationState() == Qt::ApplicationActive;
+    if (!should_draw || m_window->isExposed())
+    {
+      m_unexposed = 0;
+      return;
+    }
+    if (++m_unexposed < 3)
+      return;
+    qInfo("UTDeck: window: shown and active, but not drawn for %d s: its surface made again", m_unexposed);
+    m_unexposed = 0;
+    m_rest = 10;
+    m_window->hide();
+    m_window->show();
+    m_window->raise();
+    m_window->requestActivate();
+  }
+
+  QQuickWindow* m_window;
+  QTimer m_tick;
+  QString m_last;
+  int m_unexposed = 0;
+  int m_rest = 0;
+};
 
 // Lomiri closes apps with SIGTERM. A signal handler may only set a flag; a timer acts on it.
 volatile std::sig_atomic_t s_quit_requested = 0;
@@ -161,5 +249,8 @@ int main(int argc, char** argv)
   QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                    [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
   engine.loadFromModule("UTDeck", "Main");
+  if (!engine.rootObjects().isEmpty())
+    if (auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first()))
+      new DrawWatch(window);
   return app.exec();
 }

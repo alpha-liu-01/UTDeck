@@ -2382,3 +2382,30 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   picture gets its final size before deciding where to draw on it. The first try changed nothing: only the x86-64 MangoHud had been
   pushed, but Desk Job runs with FEX's Vulkan thunk, which hands its Vulkan calls to the phone's ARM64 loader, so
   the ARM64 MangoHud (the runtime's) is the layer that draws. With a thunk, the host's layers are the ones that run.
+- **UTDeck froze on its library after an unlock, with Steam waiting on a hidden dialog (2026-12-06, open).** The phone
+  locked after a Desk Job run (21:34) and was unlocked at 21:41:35; UTDeck showed its library, and a start of Desk
+  Job (21:41:46, from the app: `utdeck-play-1902490`) brought Steam's "Grab your controller!" notice ("This game
+  requires a controller to play", Cancel and OK; Steam's log: "LaunchApp waiting for user response to
+  ShowInterstitials") on its hidden screen. UTDeck pushed its page for Steam's dialogs (stage 4.3) at 21:41:49, but
+  nothing on the phone changed after that and no tap did anything (the maintainer). State caught: the app's process
+  alive and idle in its event loop, its capture of the dialog running, but its drawing thread (`QSGRenderThread`)
+  at 0 CPU over 5 s while the captured picture kept changing: the window was not being drawn at all, so the screen
+  kept the library's last frame. The start itself shows the app took input then (a controller press: UTDeck reads
+  the pads itself, not through Lomiri). The same notice came at the two starts before (21:12, 21:32) and was
+  answered through UTDeck's page in 5-13 s. Ruled out: Qt's "unexpected wl_surface.enter ... Screen6" warning,
+  which comes at almost every game end today (the port changes Xwayland's outputs) with the app working on after it.
+  Escape sent to Steam's dialog did not dismiss it; a click on its Cancel did, and Steam logged no answer for it, so
+  UTDeck's page would wait on. Then the maintainer switched to Settings and back: UTDeck drew again at once
+  (its Steam page, over Steam's main window that its capture had opened meanwhile). So Lomiri had stopped
+  letting the window draw (no frame callbacks: Qt takes it as not exposed) while it stayed in front, until the
+  focus moved. Fix built (app 0.3.99, `main.cpp`'s DrawWatch): every change of shown, active, exposed and the
+  app's state is logged ("UTDeck: window: ..."), and a window shown and active in an active app but not exposed
+  for 3 s gets its surface made again (hide and show), logged. Lesson: an app that reads input on its own (the
+  pads) can act while it draws nothing, so "frozen" must be told apart: is the process stuck, or only its
+  drawing? A thread's CPU time over a few seconds (`/proc/PID/task/*/stat`) answers it.
+  0.3.99 on the phone: a lock and unlock with the library in front went fine (the log: shown, active, exposed
+  after the unlock), so the stall does not come every time; the watch stays to catch it. But the new app showed
+  "Steam is asking" at once: at its start UTDeck reads the end of Steam's log for a launch already waiting, and the
+  last launch line was still the 21:41 wait, which Steam never answered in its log (its dialog was cancelled on
+  its own screen). Fixed (app 0.3.100): that first read takes a launch's lines only when they are at most 120 s
+  old.
