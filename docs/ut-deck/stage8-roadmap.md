@@ -1255,6 +1255,16 @@ reclaim covers its RAM too; (3) optional, from the port: KGSL's own reclaim of a
 | `steam-run.sh` | the click | the preload, `__GLX`'s vendor and `-cef-use-vulkan -cef-force-gpu` when Steam runs on the GPU X screen, never on Xvfb |
 | the rootful Xwayland, in Steam's cgroup | `steam-service.sh` (the click) | in place of Xvfb; P18 from the port (app id, fullscreen) |
 | a small window manager, the dialog capture and Steam focus on the new display | the click | to build |
+
+**Done (2026-12-07):** the preload library (`tools/steam-build/webhelper-gl.c`, built by `build-webhelper-gl.sh` into
+`build/steam/`, carried by `home-files.sh` and `steam-push.sh` into Steam's `utdeck-lib/`), the runtime's
+`gl/libGLX_utdeck.so.0` (`build-runtime.sh`), and `steam-run.sh`'s switch: with `UTDECK_STEAM_GPU=1` it loads the
+library and adds `-cef-use-vulkan -cef-force-gpu`, keeping the system's GLX when the runtime has no
+`libGLX_utdeck.so.0`; off by default, so hidden Steam on Xvfb is unchanged. Checked on the Ace 5 without Steam
+(glx88 copied under the name `steamwebhelper`, on `:51`, only the library preloaded, Valve's
+`LIBGL_KOPPER_DISABLE=true` set): zink on Turnip with Mesa 26.3.1, so UTDeck's GLX through the `utdeck` vendor;
+the same program under its own name stays on the system's Mesa 24. Asked from the port: **P19**, KGSL's
+per-process reclaim for Steam's processes during games (`stage6-port-items-for-giuliac-ut.md`).
 - **Closing the rootful Xwayland's card ends it, and Steam with it:** the X server `:51` exited at 00:16:50
   (the black window's card closed from the app switcher, most likely) and the Steam on it two seconds later. Under
   A that card must not be closable on its own (P18's app id would make it part of UTDeck's card).

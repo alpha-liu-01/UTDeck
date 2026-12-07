@@ -20,6 +20,7 @@ mkdir -p "$T/$P" "$T/$S/utdeck-lib" "$T/$C" "$T/$CL"
 for f in steam-run.sh steam-install.sh steam-service.sh steam-library.py steam-game.sh steam-tools.sh; do cp "$REPO_DIR/tools/ut-probe/$f" "$T/$P/"; done
 cp "$REPO_DIR/tools/ut-probe/xwin.py" "$T/utdeck-probe/"   # used by steam-service.sh
 cp "$REPO_DIR/build/steam/libSDL3.so.0" "$T/$S/utdeck-lib/"
+cp "$REPO_DIR/build/steam/libutdeck-webhelper-gl.so" "$T/$S/utdeck-lib/"
 for f in compatibilitytool.vdf toolmanifest.vdf utdeck-compat set-default.py steam-prefix.reg utdeck-profile.py; do
     cp "$REPO_DIR/tools/ut-probe/steam-compat/$f" "$T/$C/"
 done
@@ -28,7 +29,7 @@ cp "$REPO_DIR"/tools/ut-probe/steam-compat-linux/* "$T/$CL/"
 chmod +x "$T/$P"/*.sh "$T/$P/steam-library.py" "$T/$C/utdeck-compat" "$T/$C/set-default.py" "$T/$C/utdeck-profile.py" "$T/$CL/utdeck-linux" "$T/$CL/utdeck-linux-thunks"
 tar -C "$T" -czf "$T/steam-push.tar.gz" utdeck-probe .local
 adb push -q "$T/steam-push.tar.gz" /home/phablet/utdeck-probe/steam-push.tar.gz > /dev/null
-# libSDL3 is removed first: a running Steam may hold the old one open.
-adb shell "cd /home/phablet && rm -f $S/utdeck-lib/libSDL3.so.0 && tar -xzf utdeck-probe/steam-push.tar.gz --no-same-owner &&
+# libSDL3 and the web helper's preload library are removed first: a running Steam may hold the old ones open.
+adb shell "cd /home/phablet && rm -f $S/utdeck-lib/libSDL3.so.0 $S/utdeck-lib/libutdeck-webhelper-gl.so && tar -xzf utdeck-probe/steam-push.tar.gz --no-same-owner &&
     rm utdeck-probe/steam-push.tar.gz && sha256sum $S/utdeck-lib/libSDL3.so.0"
 grep sha256 "$REPO_DIR/build/steam/BUILD-INFO"

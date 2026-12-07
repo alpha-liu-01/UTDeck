@@ -42,6 +42,17 @@ X86=$P/fex-rootfs/Ubuntu_24_04
 # Vulkan's FIFO mode waits on Lomiri's late frame callbacks and can stall (stage 2.3): MAILBOX.
 export MESA_VK_WSI_PRESENT_MODE=mailbox
 unset GLIBC_TUNABLES LD_PRELOAD
+# Stage 8.8: Steam on UTDeck's GPU X screen (a rootful Xwayland; UTDECK_STEAM_GPU=1 from the service that
+# starts it there). Its web view's pages on ANGLE on Vulkan (Steam's own switches), and its web helper's
+# OpenGL on zink with UTDeck's GLX (the preload library, tools/steam-build/webhelper-gl.c; only in
+# steamwebhelper). Never on Xvfb: zink has no way to show its picture there. Without UTDeck's GLX in the
+# runtime (an older runtime), the web helper keeps the system's GLX (on the GPU too, with Mesa 24's
+# 768 MB of placeholder images, and no Big Picture fixes).
+if [ "${UTDECK_STEAM_GPU:-0}" = 1 ] && [ -f "$STEAM/utdeck-lib/libutdeck-webhelper-gl.so" ]; then
+    export LD_PRELOAD=$STEAM/utdeck-lib/libutdeck-webhelper-gl.so
+    [ -f "$G/gl/libGLX_utdeck.so.0" ] || export UTDECK_WEBHELPER_GLX=
+    set -- -cef-use-vulkan -cef-force-gpu "$@"
+fi
 # The client starts the runtime's steam-runtime-launcher-service by name ("not found" otherwise).
 export PATH="$STEAM/steam-runtime-steamrt-arm64/pressure-vessel/bin:$PATH"
 # SDL3 forces its Wayland driver on Ubuntu Touch (SDL_IsUbuntuTouch(): XDG_SESSION_DESKTOP=ubuntu-touch),

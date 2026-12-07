@@ -38,6 +38,9 @@
 #          (docs/ut-deck/x11-with-the-gpu.md). Kept apart from gl/ on purpose: hidden Steam has gl/ on
 #          its library path and runs on Xvfb (no DRI3), where our GLX would fail; an X11 program gets
 #          glx/ ahead of gl/ and loader/ on its path.
+#          gl/libGLX_utdeck.so.0 (stage 8.8): the same GLX as a libglvnd vendor of its own name, for
+#          Steam's web helper on UTDeck's GPU X screen (tools/steam-build/webhelper-gl.c asks for it
+#          with __GLX_VENDOR_LIBRARY_NAME=utdeck). Safe in gl/: nothing loads that name unless asked.
 #          Until stage 4.3 this lived in ~/utdeck-probe/zink and ~/utdeck-probe/vk, put there by hand.
 #   overlay (default runtime only, stage 5.1) the performance overlay, in lib/gpu/layers/: MangoHud
 #          (tools/mangohud-build/build-mangohud.sh, with tools/mangohud-build/patches/) as a Vulkan
@@ -471,6 +474,7 @@ if [ "$WINE_FLAVOR" = hangover ] && [ -f "$M/lib/aarch64-linux-gnu/libvulkan_fre
     cp -L "$M/lib/aarch64-linux-gnu/libvulkan_freedreno.so" "$G/vulkan/"
     cp -L "$M/lib/aarch64-linux-gnu/libEGL_mesa.so.0" "$M"/lib/aarch64-linux-gnu/libgallium-*.so "$G/gl/"
     cp -L "$M/lib/aarch64-linux-gnu/libGLX_mesa.so.0" "$G/glx/"
+    cp -L "$M/lib/aarch64-linux-gnu/libGLX_mesa.so.0" "$G/gl/libGLX_utdeck.so.0"
     cp -L "$OBJ/vkloader/usr/lib/aarch64-linux-gnu/libvulkan.so.1" "$G/loader/"
     api=$(sed -n 's/.*"api_version": *"\([^"]*\)".*/\1/p' "$M"/share/vulkan/icd.d/freedreno_icd.*.json)
     printf '{\n    "ICD": {\n        "api_version": "%s",\n        "library_arch": "64",\n        "library_path": "./libvulkan_freedreno.so"\n    },\n    "file_format_version": "1.0.1"\n}\n' "$api" > "$G/vulkan/icd.json"

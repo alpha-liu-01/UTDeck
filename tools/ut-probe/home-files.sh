@@ -22,6 +22,8 @@ mkdir -p "$P/steam" "$P/wine" "$S/utdeck-lib" "$C"
 for f in steam-run.sh steam-install.sh steam-service.sh steam-library.py steam-game.sh steam-tools.sh; do cp "$T/$f" "$P/steam/"; done
 cp "$T/xwin.py" "$T/appinfo.py" "$P/"
 cp "$REPO_DIR/build/steam/libSDL3.so.0" "$S/utdeck-lib/"
+# Stage 8.8: the preload library for the web helper on the GPU X screen (tools/steam-build/build-webhelper-gl.sh).
+cp "$REPO_DIR/build/steam/libutdeck-webhelper-gl.so" "$S/utdeck-lib/"
 
 # UTDeck's compatibility tool, Steam's "utdeck-proton" (stage 4.7: one tool for both Wine bases; the
 # folder keeps its name "utdeck"). The old second tool's folder (utdeck-proton) is removed on the
