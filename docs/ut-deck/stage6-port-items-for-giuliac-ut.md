@@ -34,7 +34,7 @@ and cpu 7 at idle (`min_cpus` 0), the GPU's governor `msm-adreno-tz` with its ow
 | **P16** touch controls for X11 games | asked (2026-12-03, see P16 below): Xwayland sends fingers on UTDeck's touch controls to UTDeck's input helper instead of the X client, as UTDeck's Wine does for Windows games; **done in the port** (2026-12-06, `xwayland-0007`, Xwayland `66163a00...`; live-tested with a stand-in helper; in image `17b04117...`, installed on the Ace 5 the same day (boot clean)). **Changed from the ask, the maintainer's choice:** the controls cover the whole screen, bars included, not the game's picture, so UTDeck's drawing and the lookup disagree for a picture with bars until UTDeck draws the controls outside the picture (see P16, "Done in the port") | UTDeck stage 8.3's on-screen gamepad for Linux games (Desk Job); stage 7.5, L16 |
 | **P17** scale a picture smaller than its fullscreen window | asked (2026-12-03, see P17 below): Xwayland scales a fullscreen window's presented picture when it is smaller than the window, with P15's scaling; **done in the port the same day** (`xwayland-0006`; live-tested with a test client presenting DRI3 frames, in the overlay for the next image; see P17, "Done in the port"); **Desk Job does not reach it yet:** its swapchain is the window's size, because UTDeck's Mesa allows no other on X11; asked from UTDeck: a Mesa change (see P17, "Found with Desk Job"); **works with Desk Job** once UTDeck's Mesa 0013 allows the smaller swapchain (2026-12-03: 1576x720 filling the screen, 6.2 W against 8-10 W at 2780x1264; see P17, "Checked in UTDeck") | X11 games that make only their picture smaller and expect the compositor to scale it, as on the Steam Deck (UTDeck stage 7.5, L12: Desk Job, which P15 does not reach) |
 | **P18** a rootful Xwayland window that is an app's and fullscreen | **asked** (2026-12-06, see P18 below): the port's Xwayland, started rootful by an app (`-geometry WxH -fullscreen`), gives its window the app id from an environment variable, and goes fullscreen (no top bar) without `wp_viewporter` when its size is the output's | UTDeck stage 8.8: Steam's own interface on a rootful Xwayland of UTDeck's, shown on the GPU as part of UTDeck's card |
-| **P19** give a background process's GPU memory back | **asked** (2026-12-07, see P19 below): UTDeck marks the processes of Steam's interface "background" in the GPU driver (KGSL) while a game runs and "foreground" after it, so the driver can push their GPU memory out; today the switch (`/sys/class/kgsl/kgsl/proc/PID/state`) is root's only | UTDeck stage 8.8 (way A): Steam's interface on the GPU keeps 42-700 MB of GPU memory, which the cgroup reclaim UTDeck uses during games does not reach |
+| **P19** give a background process's GPU memory back | **asked** (2026-12-07, see P19 below): UTDeck marks the processes of Steam's interface "background" in the GPU driver (KGSL) while a game runs and "foreground" after it, so the driver can push their GPU memory out; today the switch (`/sys/class/kgsl/kgsl/proc/PID/state`) is root's only; **done in the port the same day** (`Performance1` version 3: `GpuBackground(au pids, u pid) -> (u id, au set)`, `GpuForeground(u id)`; kernel patch 0010, `/proc/sys/vm/shrink_module`, so the driver pushes the memory out at the call and not only when memory is short; kernel `6.1.175-halium-g101ab54c2109` and image `b3ca51e8...` installed on the Ace 5 (boot clean); see P19, "Done in the port"); **checked in UTDeck** (2026-12-07: 288 of Steam's 312 MB pushed out within 4 s, all back within 2 s of the game's end; see P19, "Checked in UTDeck") | UTDeck stage 8.8 (way A): Steam's interface on the GPU keeps 42-700 MB of GPU memory, which the cgroup reclaim UTDeck uses during games does not reach |
 
 UTDeck's 6.7 (the display choices in the app) needs nothing more from the port (`DisplayTiming1` runs)
 and can be done meanwhile.
@@ -1609,6 +1609,57 @@ shown. If Steam's window is opened during a game, the process is set to "foregro
 
 **Not asked:** anything for games themselves (the game is the foreground process), or a change to the driver's
 limits.
+
+### Done in the port (2026-12-07)
+
+giuliac-ut commits `696b37f` and `8d615f9` (its `docs/stage3-display-performance.md`, item 12, "GPU memory in the
+background"; the same section in its copy of this file):
+- **Ask 1:** `Performance1` version 3. `GpuBackground(au pids, u pid) -> (u id, au set)` puts each of `pids` in
+  "background" while process `pid` (the game) runs, or until `GpuForeground(u id)`; it returns the processes set.
+  Refused, each with a line in the service's journal: another user's process, one with no GPU memory, Lomiri's unit
+  (its Xwayland `:0` included), the on-screen keyboard, and the game, any `Hold`'s process and their children.
+  "foreground" comes back at the game's end, when the caller leaves the bus, at the service's idle end, and after a
+  crash of the service. Pids are as seen outside any container.
+- **Ask 2:** not possible with the vendor's driver alone (it reclaims only when kswapd, the kernel's background
+  reclaimer, calls it, and kswapd reaches it only when memory is nearly gone: about 1.9 GB available in the port's
+  test). So the port's kernel adds `/proc/sys/vm/shrink_module` (kernel patch 0010, `mm/vmscan.c` only, root only):
+  writing a module's name runs that module's memory-giving callbacks once, as kswapd would. The service writes
+  `msm_kgsl` there after `GpuBackground`, and again every second while more memory moves (at most 8 times). The
+  kernel's symbol lists are the released kernel's, so the vendor's modules load as before.
+- **Ask 3, from the driver's sources:** only what a process allocated through KGSL itself can go (not secure
+  memory; not CPU-cached buffers on a device that is not IO-coherent, which this one is, so Turnip's cached buffers
+  qualify too: `kgsl.c`, the rule after `kgsl_allocate_user`). Imported buffers (dma-bufs shared with another
+  process, `imported_mem`) never go. At most 200 MB a process (the vendor's `max_reclaim_limit`), 150 MB a request
+  (`page_reclaim_per_call`). The pages go to swap, which here is zram (compressed in RAM). A process that submits
+  GPU work gets all its memory back before the work runs, so only a process that has stopped drawing stays out.
+
+### Checked in UTDeck (2026-12-07)
+
+On the Ace 5 with the installed kernel and image. Steam on UTDeck's rootful Xwayland `:51` with UTDeck's Mesa (stage
+8.8's test setup); the maintainer opened Big Picture, scrolled and closed it; Steam's desktop window minimized as a
+window manager does; then one `GpuBackground` (as phablet) of the web helper's browser and GPU processes and
+Xwayland `:51`, held by a `sleep` standing in for the game, for 60 s (`gb88.sh` in the session's scratch folder):
+
+| Moment | Steam's GPU memory | Pushed out | Free RAM |
+| --- | --- | --- | --- |
+| minimized, before the call | 312 MB (browser 217, GPU process 63, Xwayland 32) | 0 | 7068 MB |
+| 2 s after | 312 MB | 246 MB | 7207 MB |
+| 4-60 s after | 312 MB | 288 MB (browser 192, GPU process 63, Xwayland 32) | 7170-7239 MB |
+| 2 s after the `sleep` ended | 312 MB | 0 | 7094 MB |
+
+- All three processes were accepted. The service answered `uau 1 3 ...` (id 1, three processes set).
+- 92 % went out within 4 s and stayed out for the whole minute: minimized Chromium does not draw. The browser
+  process kept 25 MB, as the service's last request moved no more.
+- Free RAM rose about 165 MB, not 288: swap is zram, so the gain is what compression saves (swap used 155 MB).
+- Everything came back within 2 s of the game's end; swap back to 1 MB. The window, restored afterwards, looked
+  normal and scrolled (the maintainer).
+- Not reached, as the port said: imported buffers, 103 MB (browser), 107 MB (GPU process) and 330 MB (Xwayland)
+  in each process's count, mostly window images shared among them (so partly the same buffers counted twice);
+  unchanged by minimizing.
+
+**UTDeck's side:** `game-run.sh` calls `GpuBackground` with Steam's web helper and Xwayland pids and its own pid as
+the game, right where it writes Steam's `memory.reclaim`, and logs `gpumem_reclaimed`; before Steam's window is
+shown during a game, `GpuForeground`. Stage 8.8, with `steam-service.sh` on the rootful Xwayland.
 
 ## A correction to the port's notes
 

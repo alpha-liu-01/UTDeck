@@ -1298,3 +1298,20 @@ UTDeck's Mesa (`gl88s`), started with no window; Steam's GPU memory (KGSL, every
   (the black window's card closed from the app switcher, most likely) and the Steam on it two seconds later. Under
   A that card must not be closable on its own (P18's app id would make it part of UTDeck's card).
 
+**P19 reaches Steam's GPU memory (2026-12-07).** The port's answer to P19 (giuliac-ut `696b37f`, `8d615f9`:
+`Performance1` version 3 with `GpuBackground` and `GpuForeground`, and a kernel change so the GPU driver gives the
+memory up at the call, not only when memory is nearly gone) was installed on the Ace 5 and tried on Steam's own
+processes: after Big Picture, Steam's window minimized as a window manager does, then one `GpuBackground` of the
+web helper's browser and GPU processes and Xwayland `:51`, held by a `sleep` as the game.
+- 288 of the 312 MB were pushed out within 4 s (browser 192 of 217, GPU process 63 of 63, Xwayland 32 of 32) and
+  stayed out for the whole 60 s: minimized Chromium does not draw.
+- Free RAM rose about 165 MB (swap is zram: the pages stay in RAM, compressed).
+- All back within 2 s of the game's end; the window, restored afterwards, looked normal and scrolled.
+- Not reached: buffers shared between processes (`imported_mem`: 103, 107 and 330 MB in the three processes'
+  counts, partly the same buffers), unchanged by minimizing.
+
+So under A, during a game, Steam costs about 25 MB of GPU memory in RAM plus the compressed rest and the shared
+buffers, against 48-297 MB without P19. Details and the table: `stage6-port-items-for-giuliac-ut.md`, P19,
+"Checked in UTDeck". `game-run.sh` makes the call next to Steam's `memory.reclaim` (part of moving
+`steam-service.sh` to the rootful Xwayland).
+
