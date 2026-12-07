@@ -1,7 +1,12 @@
 #include "SteamScreen.h"
 
 #include <QDateTime>
-#include <QProcess>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QProcessEnvironment>
+
+#include <unistd.h>
 
 #include "XScreen.h"
 
@@ -11,11 +16,27 @@ const char* const kSteamDisplay = ":50";  // hidden Steam's screen, Xvfb or the 
 // Steam's main window and Big Picture, never a dialog (as SteamLaunch closes them).
 const int kLargeWidth = 1000;
 const int kLargeHeight = 500;
+
+// Steam's client runs: a process of this user named "steam".
+bool SteamRunning()
+{
+  const uint uid = getuid();
+  for (const QString& pid : QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+  {
+    if (!pid.front().isDigit() || QFileInfo(QStringLiteral("/proc/") + pid).ownerId() != uid)
+      continue;
+    QFile comm(QStringLiteral("/proc/") + pid + QStringLiteral("/comm"));
+    if (comm.open(QIODevice::ReadOnly) && comm.readAll().trimmed() == "steam")
+      return true;
+  }
+  return false;
+}
 }  // namespace
 
 SteamScreen::SteamScreen(QObject* parent) : QObject(parent)
 {
   connect(&m_timer, &QTimer::timeout, this, &SteamScreen::poll);
+  connect(&m_starting, &QProcess::finished, this, [this](int exit_code) { started(exit_code); });
   m_timer.start(3000);
   poll();
 }
@@ -32,7 +53,13 @@ SteamScreen::~SteamScreen()
 
 void SteamScreen::poll()
 {
-  const int state = XScreenShown(kSteamDisplay);
+  int state = XScreenShown(kSteamDisplay);
+  // Steam ended while its screen was shown: nothing of Steam's to show, so the screen goes away.
+  if (state == 1 && !starting() && !SteamRunning())
+  {
+    SetXScreenShown(kSteamDisplay, false);
+    state = 0;
+  }
   const bool available = state >= 0;
   const bool shown = state == 1;
   // Hidden from outside (the card swiped away): Steam's windows minimized, so that they stop drawing.
@@ -49,8 +76,18 @@ void SteamScreen::poll()
 
 void SteamScreen::show()
 {
-  if (XScreenShown(kSteamDisplay) < 0)
+  if (XScreenShown(kSteamDisplay) < 0 || starting())
     return;
+  if (!SteamRunning())
+  {
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("UTDECK_STEAM_SCREEN"), QStringLiteral("gpu"));
+    m_starting.setProcessEnvironment(env);
+    m_starting.start(QStringLiteral("sh"),
+                     {QDir::homePath() + QStringLiteral("/utdeck-probe/steam/steam-service.sh"), QStringLiteral("ready")});
+    emit changed();
+    return;
+  }
   SetXScreenShown(kSteamDisplay, true);
   m_shown_at = QDateTime::currentMSecsSinceEpoch();
   if (RestoreLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight) == 0)
@@ -68,6 +105,13 @@ void SteamScreen::show()
                           "./steam -silent steam://open/main > /dev/null 2>&1")});
   }
   poll();
+}
+
+void SteamScreen::started(int exit_code)
+{
+  emit changed();
+  if (exit_code == 0)
+    show();
 }
 
 void SteamScreen::hide()

@@ -1430,4 +1430,18 @@ refusal there fails the swapchain (`VK_ERROR_INITIALIZATION_FAILED`).
   64 pixels, plus 256 when that is a multiple of 512); Turnip accepts any row length that is a multiple of 256
   bytes. The image's size stays Turnip's (row length times height, in whole pages), which is what the driver needs.
   No comment in Mesa's code (Mesa's rule for AI-written code); the reasons are here.
+- **Checked on the Ace 5 (runtime 11.16-20261207.2, only `libvulkan_freedreno.so` changed, `eae9d44a...`):**
+  vkcube on the hidden GPU screen at 1024x512, 500x500, 476x466 and 2048x300 ran with no error and Xwayland refused
+  nothing; 1024x512 and 500x500 had failed before in the same place (`demo_prepare_buffers: Assertion '!err'`,
+  earlier logs in `utdeck-probe/input/`, unexplained then). The screen read back during the 1024x512 run shows the
+  cube right, no shear. Steam restarted on the GPU screen kept GPU drawing on (no swapchain error, no GPU process
+  exit; Steam had saved nothing about the earlier switch-off).
+
+**Big Picture on the GPU: smooth (2026-12-07, the maintainer), and a fix to the Steam button (app 0.3.102).** Leaving
+Steam with Exit in Big Picture ended hidden Steam while its GPU screen ran on; the button then asked Steam's own
+binary for a window, which with no Steam running started a new client from the app, without `steam-run.sh`'s
+environment ("Fatal error: failed to load steamui.so"). 0.3.102: `SteamScreen` checks that Steam's client runs
+(a process of the user named `steam`); if not, the button starts hidden Steam with `steam-service.sh ready` on the GPU
+screen ("Starting Steam..." on the library's status line) and shows Steam once it has signed in; a screen left shown
+when Steam ends is hidden. (lessons-learned.md, "The Steam button started a broken second Steam".)
 

@@ -257,6 +257,7 @@ Page {
                 margins: units.gu(2)
             }
             text: library.lastError !== "" ? library.lastError
+                  : steamScreen.starting ? i18n.tr("Starting Steam...")
                   : page.starting !== "" ? (page.startingOwn ? i18n.tr("Starting %1...").arg(page.starting)
                                                              : i18n.tr("Starting %1 through Steam...").arg(page.starting))
                   : ""

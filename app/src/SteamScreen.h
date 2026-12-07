@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QProcess>
 #include <QTimer>
 
 // Stage 8.8: Steam's own interface, shown from the library (the header's Steam button).
@@ -19,6 +20,12 @@
 // Chromium stops drawing and gives most of its GPU memory back (stage8-roadmap.md, "Does Chromium give
 // its GPU memory back").
 //
+// Steam itself may be gone while its screen runs (the person chose Exit in Steam, or Steam crashed): a shown
+// screen is then hidden, and show() starts hidden Steam again through steam-service.sh ("ready": started on
+// the GPU screen and signed in) before it shows anything. Never Steam's own binary for that: with no Steam
+// running, "steam -silent steam://..." starts a new client from this app, without steam-run.sh's
+// environment, and it fails ("failed to load steamui.so", 2026-12-07).
+//
 // Read every second (every 3 s while nothing is shown), each time with a new X connection: a connection
 // kept open would end this app (Xlib's default) when Steam's screen is stopped.
 class SteamScreen : public QObject
@@ -28,6 +35,8 @@ class SteamScreen : public QObject
   Q_PROPERTY(bool available READ available NOTIFY changed)
   // The screen is on Lomiri now.
   Q_PROPERTY(bool shown READ shown NOTIFY changed)
+  // show() is starting hidden Steam first (it takes up to a minute or two).
+  Q_PROPERTY(bool starting READ starting NOTIFY changed)
 
  public:
   explicit SteamScreen(QObject* parent = nullptr);
@@ -35,6 +44,7 @@ class SteamScreen : public QObject
 
   bool available() const { return m_available; }
   bool shown() const { return m_shown; }
+  bool starting() const { return m_starting.state() != QProcess::NotRunning; }
 
   // The screen on Lomiri, with Steam's main window: the windows minimized before restored, or, with none,
   // Steam asked for its main window (steam://open/main).
@@ -50,8 +60,10 @@ class SteamScreen : public QObject
 
  private:
   void poll();
+  void started(int exit_code);
 
   QTimer m_timer;
+  QProcess m_starting;
   bool m_available = false;
   bool m_shown = false;
   qint64 m_shown_at = 0;

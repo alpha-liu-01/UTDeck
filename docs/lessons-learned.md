@@ -2468,3 +2468,12 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   images on Xwayland (KGSL builds) that row length explicitly. Lessons: a layout rule taken from a few samples
   is checked over the whole range before it is relied on; and when a program falls back silently (Chromium to the
   CPU), its own log is read before anything else.
+- **The Steam button started a broken second Steam: "failed to load steamui.so" (stage 8.8, 2026-12-07; fixed in app
+  0.3.102).** The maintainer left Steam with Exit in Big Picture, then tapped UTDeck's Steam button. Hidden Steam had
+  ended but its GPU screen ran on, so the button was offered; it asked Steam for its window with Steam's own binary
+  (`steam -silent steam://open/main`), which passes the request to a running client and, with none, starts a new
+  one. That one started from UTDeck's app, without `steam-run.sh`'s environment, and stopped on "Fatal error: failed
+  to load steamui.so". Fix: the button checks that Steam's client runs; if not it starts hidden Steam through
+  `steam-service.sh ready` (as the rest of the app does) and shows Steam once it has signed in; a screen shown when
+  Steam ends hides itself. Lesson: a command that "talks to the running program" may start a new one when nothing
+  runs; check that the program runs before using such a command, and start it only through its own start path.
