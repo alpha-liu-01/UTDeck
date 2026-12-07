@@ -1214,6 +1214,17 @@ Steam's own interface, and the GPU memory over a longer session.
   Picture (compare with the system's Mesa 24, and with Big Picture idle), and how UTDeck's GLX reaches the web
   helper in a release (today only the test preload library and `input/gl88s`; GLX stays out of the runtime's
   `gl/` folder because hidden Steam on Xvfb would fail with it).
+- **Big Picture's cost: only while it moves (2026-12-07):** the 71-80 % above was while the maintainer scrolled.
+  Left alone, Big Picture costs nearly nothing: over 10 s the GPU 0 % (79 % in the first second only), the web
+  helpers 1 % of a core, Steam 7 %, the GPU at its lowest clock (231 MHz) throughout: Steam's compositor draws only
+  when the picture changes.
+- **The comparison with the system's Mesa 24 failed: Chromium's GPU process died (2026-12-07):** the same test on
+  the system's Mesa 24 (the preload library only) was in single-digit fps in Big Picture (the maintainer).
+  Steam's web log: `GPU process exited unexpectedly: exit_code=5` at 12:22:43, as Big Picture opened; a per-second log
+  (`bplog88.sh`) shows the GPU 52-60 % busy before, then mostly 0 % with one web helper at a full core: Chromium
+  drawing on the CPU. The web helpers held 926 MB of GPU memory right after Steam started (Mesa 24's placeholder
+  images), against 173 MB with UTDeck's Mesa. Earlier today the same setup showed Big Picture smooth, so the crash
+  does not come every time; one run more is the only way to compare the two Mesas' load.
 - **Closing the rootful Xwayland's card ends it, and Steam with it:** the X server `:51` exited at 00:16:50
   (the black window's card closed from the app switcher, most likely) and the Steam on it two seconds later. Under
   A that card must not be closable on its own (P18's app id would make it part of UTDeck's card).
