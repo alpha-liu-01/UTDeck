@@ -1339,4 +1339,11 @@ buffers, against 48-297 MB without P19. Details and the table: `stage6-port-item
   own, and closing its card ends Steam. The port's Xwayland has to start hidden and be shown and hidden on
   UTDeck's request: asked as P18's addition (2026-12-07, `stage6-port-items-for-giuliac-ut.md`, P18,
   "Addition").
+- **P18 done in the port (2026-12-07, Xwayland `590527b3...`, on the Ace 5 with the image):** the GPU screen now
+  starts hidden (`XWAYLAND_HIDDEN=1`), as UTDeck's window (`XWAYLAND_APP_ID`), fullscreen with no top bar when
+  shown, shown and hidden through the root window's `_XWAYLAND_SHOWN` (`xwin.py --shown 1|0`), and a swiped
+  card only hides it. `steam-service.sh` uses it, with `-noreset` (a reset when Steam restarts would drop the
+  zoom). Found by the port: Present on a rootful screen runs on the X server's own 60 Hz clock, so Steam's
+  windows have to be minimized inside the screen whenever it is hidden, or they keep drawing. Left before the
+  GPU screen can be the default: the runtime with Mesa 0014-0016 and its GLX, and the app's Steam button.
 

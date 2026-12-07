@@ -33,7 +33,7 @@ and cpu 7 at idle (`min_cpus` 0), the GPU's governor `msm-adreno-tz` with its ow
 | **P15** lower resolutions for X11 games | asked (2026-12-03, see P15 below): Xwayland emulates a smaller mode by itself (no `wp_viewporter` in Mir), screen-shaped modes, fit with bars, touch scaled; **done in the port the same day** (`xwayland-0005`, and `mir1-0005`: Mir's X11 window manager keeps a fullscreen window at its game's mode's size; live-tested with a test client; giuliac-ut `16a020d`, on the Ace 5 since a boot at 17:49; read and checked in UTDeck, see P15, "Checked in UTDeck"); with a game in UTDeck: stage 7.5, L12 | X11 games held by the GPU at the full size (UTDeck stage 7.5, L12: Desk Job at 2780x1264) |
 | **P16** touch controls for X11 games | asked (2026-12-03, see P16 below): Xwayland sends fingers on UTDeck's touch controls to UTDeck's input helper instead of the X client, as UTDeck's Wine does for Windows games; **done in the port** (2026-12-06, `xwayland-0007`, Xwayland `66163a00...`; live-tested with a stand-in helper; in image `17b04117...`, installed on the Ace 5 the same day (boot clean)). **Changed from the ask, the maintainer's choice:** the controls cover the whole screen, bars included, not the game's picture, so UTDeck's drawing and the lookup disagree for a picture with bars until UTDeck draws the controls outside the picture (see P16, "Done in the port") | UTDeck stage 8.3's on-screen gamepad for Linux games (Desk Job); stage 7.5, L16 |
 | **P17** scale a picture smaller than its fullscreen window | asked (2026-12-03, see P17 below): Xwayland scales a fullscreen window's presented picture when it is smaller than the window, with P15's scaling; **done in the port the same day** (`xwayland-0006`; live-tested with a test client presenting DRI3 frames, in the overlay for the next image; see P17, "Done in the port"); **Desk Job does not reach it yet:** its swapchain is the window's size, because UTDeck's Mesa allows no other on X11; asked from UTDeck: a Mesa change (see P17, "Found with Desk Job"); **works with Desk Job** once UTDeck's Mesa 0013 allows the smaller swapchain (2026-12-03: 1576x720 filling the screen, 6.2 W against 8-10 W at 2780x1264; see P17, "Checked in UTDeck") | X11 games that make only their picture smaller and expect the compositor to scale it, as on the Steam Deck (UTDeck stage 7.5, L12: Desk Job, which P15 does not reach) |
-| **P18** a rootful Xwayland window that is an app's and fullscreen | **asked** (2026-12-06, see P18 below): the port's Xwayland, started rootful by an app (`-geometry WxH -fullscreen`), gives its window the app id from an environment variable, and goes fullscreen (no top bar) without `wp_viewporter` when its size is the output's; **added 2026-12-07** (see P18, "Addition"): the window starts hidden, is shown and hidden on UTDeck's request, and a close from Lomiri hides it instead of ending the X server | UTDeck stage 8.8: Steam's own interface on a rootful Xwayland of UTDeck's, shown on the GPU as part of UTDeck's card |
+| **P18** a rootful Xwayland window that is an app's and fullscreen | **asked** (2026-12-06, see P18 below): the port's Xwayland, started rootful by an app (`-geometry WxH -fullscreen`), gives its window the app id from an environment variable, and goes fullscreen (no top bar) without `wp_viewporter` when its size is the output's; **added 2026-12-07** (see P18, "Addition"): the window starts hidden, is shown and hidden on UTDeck's request, and a close from Lomiri hides it instead of ending the X server; **done in the port the same day** (`xwayland-0008`, Xwayland `590527b3...`: `XWAYLAND_APP_ID`, fullscreen unscaled without a viewport, `XWAYLAND_HIDDEN` and the root window's `_XWAYLAND_SHOWN`; live-tested with a test client; on the Ace 5 with the next image; see P18, "Done in the port") | UTDeck stage 8.8: Steam's own interface on a rootful Xwayland of UTDeck's, shown on the GPU as part of UTDeck's card |
 | **P19** give a background process's GPU memory back | **asked** (2026-12-07, see P19 below): UTDeck marks the processes of Steam's interface "background" in the GPU driver (KGSL) while a game runs and "foreground" after it, so the driver can push their GPU memory out; today the switch (`/sys/class/kgsl/kgsl/proc/PID/state`) is root's only; **done in the port the same day** (`Performance1` version 3: `GpuBackground(au pids, u pid) -> (u id, au set)`, `GpuForeground(u id)`; kernel patch 0010, `/proc/sys/vm/shrink_module`, so the driver pushes the memory out at the call and not only when memory is short; kernel `6.1.175-halium-g101ab54c2109` and image `b3ca51e8...` installed on the Ace 5 (boot clean); see P19, "Done in the port"); **checked in UTDeck** (2026-12-07: 288 of Steam's 312 MB pushed out within 4 s, all back within 2 s of the game's end; see P19, "Checked in UTDeck") | UTDeck stage 8.8 (way A): Steam's interface on the GPU keeps 42-700 MB of GPU memory, which the cgroup reclaim UTDeck uses during games does not reach |
 
 UTDeck's 6.7 (the display choices in the app) needs nothing more from the port (`DisplayTiming1` runs)
@@ -1602,6 +1602,39 @@ sets 0. With that, the GPU screen can become UTDeck's default and Xvfb is no lon
 
 **Not asked:** anything in Lomiri or Mir (the window simply comes and goes), or scaling (the screen is the
 panel's size).
+
+### Done in the port (2026-12-07)
+
+giuliac-ut commit `db407a2` (its `docs/stage3-display-performance.md`, items 19 and 20), `xwayland-0008`, rootful
+only (Lomiri's `:0` unchanged):
+- **The app id:** `XWAYLAND_APP_ID`, Xwayland's own name without it.
+- **Fullscreen:** with no `wp_viewporter`, `-fullscreen` is kept and the screen shown unscaled; the caller picks
+  the size (`-geometry`). A size Lomiri gives other than the screen's is logged ("XWAYLAND: the compositor gives
+  the fullscreen window WxH ...").
+- **Shown and hidden:** with `XWAYLAND_HIDDEN` set (1 starts hidden, 0 shown; unset: as upstream). Xwayland keeps
+  `_XWAYLAND_SHOWN` (CARDINAL, 1 or 0) on the root window; a client writing it shows or hides the window. Hidden:
+  no `xdg_toplevel` and no buffer, so Lomiri shows nothing; shown: a new toplevel as at a start. A close from
+  Lomiri hides it and sets 0. The state outlives a server reset. Not with `-decorate`.
+- **Found:** a rootful Xwayland has only the X server's generic Present, which completes every frame on its own
+  60 Hz clock, shown or hidden. So no client ever waits on the hidden window, but a client that keeps drawing
+  keeps drawing (up to 60 frames a second, into the X screen only): Steam's windows must be minimized inside the
+  screen when it is hidden.
+- **Live on the Ace 5:** a test Xwayland `:51` with UTDeck's app id beside Lomiri's `:0` and hidden Steam: started
+  hidden with nothing on Lomiri; shown, hidden and shown again by the property, fullscreen with no top bar, in
+  UTDeck's card; the card swiped away hid it, set 0, and the X server and its client went on; no GPU fault.
+- **Not checked in the port:** Steam on it, Lomiri's landscape rule from UTDeck's desktop file for this window,
+  and whether Lomiri pauses it with UTDeck's app.
+
+### Read in UTDeck (2026-12-07)
+
+What was asked, done as asked; the patch read: the property is acted on only on the root window of a rootful
+screen started with `XWAYLAND_HIDDEN`, Xwayland's own write of it does not loop, and a hidden window drops its
+pending frame callback. UTDeck's side: `steam-service.sh` starts the GPU screen with `XWAYLAND_HIDDEN=1`,
+`XWAYLAND_APP_ID` (the running app's `package_app`, else `utdeck.alphaliu01_utdeck`) and `-noreset` (a reset
+would drop the root window's `Xft.dpi`, Chromium's zoom; Steam restarting after an update is its last client
+leaving); `xwin.py --shown 1|0` sets the property. The Ace 5 already has Xwayland `590527b3...` from the image.
+Still to try with Steam: the window shown and hidden around Steam's interface, touch on it, the landscape rule,
+and pausing with the app.
 
 ## P19. Give a background process's GPU memory back (asked 2026-12-07)
 

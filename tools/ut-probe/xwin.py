@@ -14,6 +14,9 @@
                                       hidden state, map and raise, focus
     xwin.py [DISPLAY] --dpi N         Xft.dpi in the screen's resource database, as xrdb would (Chromium's
                                       zoom on the GPU screen: 96 per 1x)
+    xwin.py [DISPLAY] --shown 1|0     show or hide the GPU screen's own window on Lomiri (the port's Xwayland,
+                                      P18: the root window's _XWAYLAND_SHOWN, CARDINAL); the value after the
+                                      change is printed (0 after a close from Lomiri)
     xwin.py [DISPLAY] --fit           move and resize every mapped top-level window to the screen
                                       (Steam opens its window at the phone's size, larger than :50)
     xwin.py [DISPLAY] --click X Y     a left mouse click at X,Y, through X11's test extension (XTest)
@@ -47,6 +50,11 @@ dpi = None
 if "--dpi" in args:
     i = args.index("--dpi")
     dpi = int(args[i + 1])
+    del args[i:i + 2]
+shown = None
+if "--shown" in args:
+    i = args.index("--shown")
+    shown = int(args[i + 1])
     del args[i:i + 2]
 fit = "--fit" in args
 if fit:
@@ -173,6 +181,18 @@ if dpi:
                       rdb, len(rdb))
     X.XFlush(d)
     print(f"Xft.dpi {dpi}")
+if shown is not None:
+    atom = X.XInternAtom(d, b"_XWAYLAND_SHOWN", 0)
+    value = (ctypes.c_long * 1)(1 if shown else 0)
+    X.XChangeProperty(d, root, atom, 6, 32, 0, value, 1)  # 6: CARDINAL, 0: PropModeReplace
+    X.XSync(d, 0)
+    t, f, n, left, data = ctypes.c_ulong(), ctypes.c_int(), ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_void_p()
+    X.XGetWindowProperty(d, root, atom, 0, 1, 0, 6, ctypes.byref(t), ctypes.byref(f), ctypes.byref(n),
+                         ctypes.byref(left), ctypes.byref(data))
+    now = ctypes.cast(data, ctypes.POINTER(ctypes.c_long))[0] if data.value and n.value else None
+    if data.value:
+        X.XFree(data)
+    print(f"_XWAYLAND_SHOWN {now}")
 r, p, children, n = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.POINTER(ctypes.c_ulong)(), ctypes.c_uint()
 X.XQueryTree(d, root, ctypes.byref(r), ctypes.byref(p), ctypes.byref(children), ctypes.byref(n))
 state = {0: "unmapped", 1: "unviewable", 2: "MAPPED"}

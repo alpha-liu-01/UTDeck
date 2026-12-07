@@ -27,9 +27,12 @@
 # UTDeck's Mesa; steam-run.sh with UTDECK_STEAM_GPU=1). UTDECK_STEAM_SCREEN chooses: "xvfb" (the default,
 # defaults.env) or "gpu" (user.env, or the caller). Either keeps the display number (:50), so the app's
 # dialog capture, Steam focus and xwin.py work unchanged. "gpu" falls back to Xvfb when the phone has no
-# Xwayland, no Lomiri Wayland socket or no panel size. Not the default yet: the Xwayland's window shows on
-# Lomiri from the start, as an app of its own, and closing its card ends Steam (P18 asked; the port's
-# Xwayland must start hidden and be shown on request first).
+# Xwayland, no Lomiri Wayland socket or no panel size. The port's Xwayland (P18, giuliac-ut's xwayland-0008)
+# starts that window hidden (XWAYLAND_HIDDEN=1: nothing on Lomiri), as UTDeck's (XWAYLAND_APP_ID: in UTDeck's
+# card) and fullscreen when shown; UTDeck shows and hides it with the root window's _XWAYLAND_SHOWN (1 or 0),
+# and a close from Lomiri (the card swiped away) only hides it and sets that to 0. An Xwayland without P18
+# ignores both variables and shows its window at once. Not the default yet: Steam's web helper needs UTDeck's
+# Mesa with patches 0014-0016 and its GLX in the runtime, and the app's Steam button is still to come.
 set -u
 W=/home/phablet/utdeck-probe
 X=$W/xvfb/root
@@ -93,12 +96,16 @@ xvfb() {
     fi
 }
 # gpu_screen: the GPU screen (stage 8.8), unless it runs already: a rootful Xwayland at the panel's size,
-# landscape (-fullscreen: no top bar once the port's Xwayland can, P18), with Chromium's zoom.
+# landscape, fullscreen with no top bar, started hidden, with Chromium's zoom. -noreset: an X server resets
+# when its last client leaves (Steam restarting after an update), which would drop the zoom's Xft.dpi.
+# The window is UTDeck's: the running app's id (package_app), else UTDeck's own.
 gpu_screen() {
     if ! pgrep -u "$(id -u)" -f "^/usr/bin/[X]wayland $D " > /dev/null; then
         pgrep -x -u "$(id -u)" steam > /dev/null || systemctl --user stop utdeck-xvfb 2>/dev/null
+        app=$(echo "${APP_ID:-}" | sed -n 's/^\([^_]*_[^_]*\).*/\1/p')
         systemd-run --user --unit=utdeck-xwayland --collect --setenv=WAYLAND_DISPLAY="$WL" \
-            /usr/bin/Xwayland "$D" -geometry "$GSIZE" -fullscreen -nolisten tcp > /dev/null
+            --setenv=XWAYLAND_HIDDEN=1 --setenv=XWAYLAND_APP_ID="${app:-utdeck.alphaliu01_utdeck}" \
+            /usr/bin/Xwayland "$D" -geometry "$GSIZE" -fullscreen -noreset -nolisten tcp > /dev/null
         for i in $(seq 1 40); do [ -e "/tmp/.X11-unix/X${D#:}" ] && break; sleep 0.5; done
         python3 "$W/xwin.py" "$D" --dpi "$(echo "$SCALE" | awk '{print int($1 * 96)}')" > /dev/null
     fi
