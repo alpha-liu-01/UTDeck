@@ -1346,4 +1346,10 @@ buffers, against 48-297 MB without P19. Details and the table: `stage6-port-item
   zoom). Found by the port: Present on a rootful screen runs on the X server's own 60 Hz clock, so Steam's
   windows have to be minimized inside the screen whenever it is hidden, or they keep drawing. Left before the
   GPU screen can be the default: the runtime with Mesa 0014-0016 and its GLX, and the app's Steam button.
+- **Runtime 11.16-20261207 (2026-12-07):** the 20261206 build (Wine with every patch to 0037) with its `gpu` and
+  `overlay` parts rebuilt: Mesa 26.3.1 with 0014-0016 and `gl/libGLX_utdeck.so.0`, byte for byte the files that
+  made Big Picture smooth in the test (`libgallium` `78a5c2d3...`, GLX `f3a5af8b...`), and MangoHud with 0010-0013
+  (the file already on the Ace 5 by hand, `a30948ce...`); Turnip unchanged. Installed on the Ace 5 with
+  `runtime-push.sh` (20261203.3 kept for going back), and `steam-push.sh` with the preload library (`cbe03f15...`,
+  from 72e5490), `steam-service.sh` and `xwin.py`. Hidden Steam stays on Xvfb by default.
 
