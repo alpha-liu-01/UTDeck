@@ -84,6 +84,7 @@ flowchart LR
 | **8.5 Trackpad mode** | an option per game: a finger moves the mouse by relative motion (patch 0026) instead of jumping to where it touches, for games that turn the camera with the mouse; touch as a mouse otherwise stays as it is (0002, 0025) | a mouse-look game by touch |
 | **8.6 Keys on screen** | single keys bound to buttons of the touch layout (for what a controller does not cover: a map key, a quick save), typed through a uinput keyboard (Lomiri then sends the keys to the game's window as from a real keyboard, so it works for every kind of program); bound in the layout's edit mode; and a full on-screen keyboard from the menu, for the rare text field | a game's extra key played from a screen button; a name typed into a game |
 | **8.7 Steam Input, way B (research)** | the stand-in window on hidden Steam's screen, marked with the game's app ID, so Steam applies the game's layout (feasibility-and-roadmap.md, stage 8); with uinput on the Ace 5, Steam makes its virtual pad there | Ys IX with Steam's layout  **Done 2026-12-06** (built in stage 4.4 as Steam focus, checked with Ys IX: see "8.7" below) |
+| **8.8 Steam's own interface** (added 2026-12-06) | a "Steam" button beside Settings on the library's main page, usable at any moment: Steam's window (its desktop interface and Big Picture) shown on the phone, drawn by the GPU, worked by touch, a controller and UTDeck's touch controls; hidden again with the same button; during a game Steam's web view stays frozen and out of RAM as today | the store, a game's page and Big Picture used by touch and by controller, smooth; a game started and played after it; Steam's memory back down during the game |
 
 8.1 comes first because the menu and the touch controls both stand on the helper. The menu (8.2) comes
 before touch controls: it is useful at once with a controller, and touch editing (8.4) lives in it.
@@ -936,4 +937,57 @@ problem first (stage 4.9, the Nothing Phone (1): Steam kept its desktop layout a
 **Not part of 8.7, for later if wanted:** changing the layout itself (community layouts, gyro as a mouse). Steam's
 layout editor is in its hidden interface, so it would take UTDeck writing Steam's layout files and offering its
 own picker.
+
+## 8.8 Steam's own interface (planned 2026-12-06, not started)
+
+**What the maintainer asked (2026-12-06):** a separate Steam toggle on the library's main page, beside Settings,
+usable at any moment, that shows Steam's own interface; worked by UTDeck's touch controls; Big Picture working too
+(not the point of UTDeck, but it should work); during games Steam's web view frozen and its memory freed as today
+(stage 5.3's reclaim); and Steam's interface drawn by the GPU, if that is not solved already.
+
+**Where things stand:**
+- Hidden Steam lives on UTDeck's own Xvfb (`:50`, a screen in memory, 1280x800) as a user service, started with
+  `-silent`. Xvfb has no GPU path and never will, so Steam's web helper (`steamwebhelper`, the embedded Chromium
+  that draws its interface) draws in software (llvmpipe). Shown once on Lomiri's Xwayland in stage 3S (M11,
+  2026-11-19, before the port's X11 GPU work): 2-5 fps, the web helper at 220 % CPU, touches on the right half
+  landing in the middle, Lomiri's keyboard not reaching it. Since then the port made X11 draw on the GPU (P7,
+  Xwayland with DRI3 and zero-copy flips, items C and P13-P17), and UTDeck's Mesa has X11 (GLX and EGL through
+  zink on Turnip): so **GPU drawing for Steam is not solved yet but is now possible**, only on an Xwayland (Lomiri's
+  `:0` or one of UTDeck's own), never on Xvfb ([x11-with-the-gpu.md](x11-with-the-gpu.md), "Steam itself";
+  [graphics-paths.md](graphics-paths.md), row 8 and G).
+- UTDeck already shows pieces of Steam's screen inside the app by capturing Xvfb: Steam's dialogs before a start
+  (stage 4.3, `DialogPage`) and the QR sign-in (stage 4.2). Both are pictures in software, fine for a dialog, too
+  slow for the store or Big Picture.
+- Steam focus (`utdeck-steamfocus.py`), the dialog capture and the launch handling all look at `:50`.
+
+**The main question: where Steam lives.** A Steam's X display is fixed when it starts; its windows cannot move
+from `:50` to another display. The ways:
+
+| | A: Steam always on an Xwayland of UTDeck's own | B: Steam moved when the button is used | C: Xvfb kept, shown as a picture |
+| --- | --- | --- | --- |
+| How | a rootful Xwayland (`Xwayland :N -geometry 2780x1264`, the port's binary: DRI3, GPU), always running; its one window on Lomiri shown by the button and hidden or sent away otherwise | Steam restarted on a GPU Xwayland when the button is pressed, and back on `:50` after | the app captures `:50` and passes input back, as the dialog page does |
+| GPU drawing | yes | yes | no (llvmpipe) |
+| Cost | the Xwayland window must stay out of sight when not wanted (to find: whether Lomiri lets a window of UTDeck's be hidden and shown without closing; stage 3S found Lomiri pausing what is not in front) | a Steam restart each way (its start-up and sign-in check; no game while it happens) | slow, and fails the GPU wish |
+| Steam focus, dialog capture | move to the new display (its focus window must not show) | as today while hidden | as today |
+
+**Steps (proposed):**
+1. **Measure first** (no UTDeck change): Steam started by hand on a GPU Xwayland, the port's binary, rootful at
+   the screen's size, with UTDeck's ARM64 Mesa (zink on Turnip) for the web helper; desktop interface and Big
+   Picture (`-gamepadui`). Numbers: frame rate, CPU, memory, power; whether Chromium accepts zink (it turns its GPU
+   path off for some drivers; `chrome://gpu`'s answer through Steam's `-dev` console or the web helper's log);
+   touch across the whole screen; Lomiri's keyboard (expected: no; Big Picture has Steam's own keyboard).
+2. **Decide A or B** with the maintainer from those numbers and from how Lomiri treats that window (hide, show,
+   pause).
+3. **The button and the switching** in the app (beside Settings), the controller reaching it, and the touch
+   controls over it: Steam's interface draws through zink, which is Vulkan, so UTDeck's MangoHud (a Vulkan layer)
+   can draw the on-screen pad and the menu over it as over a game (to check: the layer loads into zink's Vulkan in
+   the web helper's GPU process).
+4. **Games after it**: Steam's web view frozen and its memory reclaimed while a game runs (stage 5.3, as today),
+   Steam focus and the dialog capture on the new display, a game's start from the library and from Steam's own
+   Play button.
+5. **Big Picture**: started from the button's page or from Steam, fullscreen on the phone, worked by a controller
+   and by the touch controls' pad.
+
+**Exit test:** the store, a game's page and Big Picture used by touch and by controller at a smooth frame rate; then
+a game started and played, with Steam's memory back down during it; then Steam's interface again after the game.
 
