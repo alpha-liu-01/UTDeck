@@ -45,5 +45,21 @@ struct XWindowRect
 };
 std::vector<XWindowRect> ListXWindows(const char* display);
 // Every mapped top-level window at least WIDTH x HEIGHT asked to close, as its close button would
-// (WM_DELETE_WINDOW): Steam then hides its main window. The number asked.
+// (WM_DELETE_WINDOW): Steam then hides its main window. On UTDeck's GPU screen (stage 8.8, see below),
+// where Steam ignores that request, minimized instead (MinimizeLargeXWindows). The number asked.
 int CloseLargeXWindows(const char* display, int width, int height);
+
+// Stage 8.8, Steam on UTDeck's GPU screen (a rootful Xwayland of the port's, P18): the screen is one
+// window on Lomiri, shown and hidden through the root window's _XWAYLAND_SHOWN (CARDINAL, 1 or 0), which
+// Xwayland itself sets to 0 when Lomiri closes the window (its card swiped away).
+// 1 shown, 0 hidden, -1 when DISPLAY is not such a screen (Xvfb, an Xwayland without P18) or cannot be
+// opened.
+int XScreenShown(const char* display);
+bool SetXScreenShown(const char* display, bool shown);
+// As a window manager minimizes and restores (there is none on the screen), for every top-level window
+// at least WIDTH x HEIGHT (Steam's main window and Big Picture, never a dialog): minimized, WM_STATE
+// Iconic and _NET_WM_STATE_HIDDEN, then unmapped; restored, the reverse for the windows minimized that
+// way, mapped, raised and focused. Never a bare unmap: a window Steam maps again after one stays white.
+// The number of windows changed.
+int MinimizeLargeXWindows(const char* display, int width, int height);
+int RestoreLargeXWindows(const char* display, int width, int height);

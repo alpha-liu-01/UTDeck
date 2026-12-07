@@ -29,6 +29,7 @@
 #include "SteamGames.h"
 #include "Setup.h"
 #include "SteamLaunch.h"
+#include "SteamScreen.h"
 #include "Uninstall.h"
 
 namespace
@@ -199,6 +200,7 @@ int main(int argc, char** argv)
   Setup setup;
   // Steam's launches and the dialogs it waits on (stage 4.3).
   SteamLaunch steam_launch;
+  SteamScreen steam_screen;   // stage 8.8: Steam's own interface on the GPU screen
   // The connected controllers as games see them (stage 4.4); read only while their page is open.
   Controllers controllers;
   // The user's own games: adding, editing, removing (stage 4.5).
@@ -237,6 +239,7 @@ int main(int argc, char** argv)
   engine.rootContext()->setContextProperty(QStringLiteral("library"), &library);
   engine.rootContext()->setContextProperty(QStringLiteral("setup"), &setup);
   engine.rootContext()->setContextProperty(QStringLiteral("steamLaunch"), &steam_launch);
+  engine.rootContext()->setContextProperty(QStringLiteral("steamScreen"), &steam_screen);
   engine.rootContext()->setContextProperty(QStringLiteral("controllers"), &controllers);
   engine.rootContext()->setContextProperty(QStringLiteral("ownGames"), &own_games);
   engine.rootContext()->setContextProperty(QStringLiteral("gameSettings"), &game_settings);

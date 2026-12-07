@@ -1379,3 +1379,24 @@ Left for the GPU screen to become the default: the app's Steam button (show and 
 Steam's windows, react to a swiped card, the library's own window), the app's closing of Steam's window after a
 launch (`CloseLargeXWindows`) as a minimize, and the dialog capture and QR sign-in checked on this screen.
 
+**The Steam button (2026-12-07, app 0.3.101, written, not yet on the phone).**
+- **Where:** the library's header, beside Settings (`stock_store` icon, "Steam"), shown only while hidden Steam runs
+  on the GPU screen (`SteamScreen.available`: display `:50` has P18's `_XWAYLAND_SHOWN`).
+- **Show** (`SteamScreen::show`): `_XWAYLAND_SHOWN` 1, then Steam's minimized windows restored; with none (Steam
+  started with `-silent` has shown nothing yet), Steam asked for `steam://open/main`.
+- **Away again**, Steam's windows always minimized first, then the screen hidden:
+  - going back to the library: its window becomes active (its card in the app switcher), except in the 2 s after
+    a show, when Lomiri moves the focus itself;
+  - a game in front (also one started from Steam's own Play button): with the library's own hiding in
+    `Main.qml`'s `follow()`;
+  - the card swiped away: Xwayland hides the screen itself; the app sees `_XWAYLAND_SHOWN` 0 within a second
+    and minimizes Steam's windows, which would otherwise go on drawing at 60 Hz unseen;
+  - the app ending: its destructor.
+- **The library window stays shown** while Steam is (two cards): qtmir stops an app 1 s after its own process
+  has no window, and the screen's X server is not the app's process (games avoid that by joining the app with
+  `DESKTOP_FILE_HINT`, which a screen started before the app cannot).
+- **`CloseLargeXWindows`** (the app putting Steam's window away after a launch or a dialog) minimizes on the GPU
+  screen instead of the close request Steam ignores there.
+- Not yet: the controller (no button opens Steam; inside Steam the pad works through Steam Input's desktop
+  layout), and the Settings switch for `UTDECK_STEAM_SCREEN` (today `user.env` by hand).
+

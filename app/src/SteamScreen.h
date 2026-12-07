@@ -1,0 +1,58 @@
+#pragma once
+
+#include <QObject>
+#include <QTimer>
+
+// Stage 8.8: Steam's own interface, shown from the library (the header's Steam button).
+//
+// When hidden Steam runs on UTDeck's GPU screen (steam-service.sh with UTDECK_STEAM_SCREEN=gpu: a rootful
+// Xwayland of the port's, display :50, P18), that screen is one window on Lomiri with this app's id. It
+// starts hidden; show() puts it on screen and brings Steam's main window up inside it, hide() minimizes
+// Steam's windows inside it and takes it off the screen again. While it is shown it is a second window
+// of this app, so the app switcher has two cards (Lomiri shows one per window). The library window stays:
+// qtmir stops an app 1 s after its own process has no window left, and the screen's X server is not this
+// app's process.
+//
+// Steam's windows are minimized whenever the screen goes away, whoever hid it (the card swiped away:
+// Xwayland hides the screen itself and sets _XWAYLAND_SHOWN to 0), because a rootful screen completes
+// every frame on its own 60 Hz clock: a Steam window left mapped would go on drawing unseen. Minimized,
+// Chromium stops drawing and gives most of its GPU memory back (stage8-roadmap.md, "Does Chromium give
+// its GPU memory back").
+//
+// Read every second (every 3 s while nothing is shown), each time with a new X connection: a connection
+// kept open would end this app (Xlib's default) when Steam's screen is stopped.
+class SteamScreen : public QObject
+{
+  Q_OBJECT
+  // Steam runs on the GPU screen (it is there and has P18's property), so the button can show it.
+  Q_PROPERTY(bool available READ available NOTIFY changed)
+  // The screen is on Lomiri now.
+  Q_PROPERTY(bool shown READ shown NOTIFY changed)
+
+ public:
+  explicit SteamScreen(QObject* parent = nullptr);
+  ~SteamScreen() override;
+
+  bool available() const { return m_available; }
+  bool shown() const { return m_shown; }
+
+  // The screen on Lomiri, with Steam's main window: the windows minimized before restored, or, with none,
+  // Steam asked for its main window (steam://open/main).
+  Q_INVOKABLE void show();
+  // Steam's windows minimized, then the screen off Lomiri.
+  Q_INVOKABLE void hide();
+  // The library window became active: the person went back to it (its card in the app switcher), so
+  // Steam's screen goes away, unless it was shown in the last 2 s (Lomiri's own focus changes then).
+  Q_INVOKABLE void libraryActivated();
+
+ signals:
+  void changed();
+
+ private:
+  void poll();
+
+  QTimer m_timer;
+  bool m_available = false;
+  bool m_shown = false;
+  qint64 m_shown_at = 0;
+};

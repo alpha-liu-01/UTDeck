@@ -14,7 +14,7 @@ Page {
         id: pageHeader
 
         title: "UTDeck"
-        trailingActionBar.numberOfSlots: 4
+        trailingActionBar.numberOfSlots: 5
         trailingActionBar.actions: [
             Action {
                 iconName: "add"
@@ -28,6 +28,14 @@ Page {
                           ? "transfer-progress-download" : "save-to"
                 text: i18n.tr("Downloads")
                 onTriggered: page.pageStack.push(Qt.resolvedUrl("DownloadsPage.qml"))
+            },
+            // Stage 8.8: Steam's own interface (its store, library and Big Picture), when hidden Steam runs on
+            // UTDeck's GPU screen (SteamScreen). Going back to the library (its card) puts it away again.
+            Action {
+                iconName: "stock_store"
+                text: i18n.tr("Steam")
+                visible: steamScreen.available
+                onTriggered: steamScreen.show()
             },
             Action {
                 iconName: "settings"

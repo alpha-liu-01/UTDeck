@@ -1,0 +1,84 @@
+#include "SteamScreen.h"
+
+#include <QDateTime>
+#include <QProcess>
+
+#include "XScreen.h"
+
+namespace
+{
+const char* const kSteamDisplay = ":50";  // hidden Steam's screen, Xvfb or the GPU screen (steam-service.sh)
+// Steam's main window and Big Picture, never a dialog (as SteamLaunch closes them).
+const int kLargeWidth = 1000;
+const int kLargeHeight = 500;
+}  // namespace
+
+SteamScreen::SteamScreen(QObject* parent) : QObject(parent)
+{
+  connect(&m_timer, &QTimer::timeout, this, &SteamScreen::poll);
+  m_timer.start(3000);
+  poll();
+}
+
+SteamScreen::~SteamScreen()
+{
+  // The app ends: Steam's screen must not stay on Lomiri as a window of an app that is gone.
+  if (m_shown)
+  {
+    MinimizeLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight);
+    SetXScreenShown(kSteamDisplay, false);
+  }
+}
+
+void SteamScreen::poll()
+{
+  const int state = XScreenShown(kSteamDisplay);
+  const bool available = state >= 0;
+  const bool shown = state == 1;
+  // Hidden from outside (the card swiped away): Steam's windows minimized, so that they stop drawing.
+  if (m_shown && !shown && available)
+    MinimizeLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight);
+  if (available != m_available || shown != m_shown)
+  {
+    m_available = available;
+    m_shown = shown;
+    m_timer.setInterval(m_shown ? 1000 : 3000);
+    emit changed();
+  }
+}
+
+void SteamScreen::show()
+{
+  if (XScreenShown(kSteamDisplay) < 0)
+    return;
+  SetXScreenShown(kSteamDisplay, true);
+  m_shown_at = QDateTime::currentMSecsSinceEpoch();
+  if (RestoreLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight) == 0)
+  {
+    // Nothing minimized to bring back (Steam started with -silent shows no window until asked): Steam is
+    // asked for its main window, which it maps itself.
+    bool mapped = false;
+    for (const XWindowRect& w : ListXWindows(kSteamDisplay))
+      mapped = mapped || (w.width >= kLargeWidth && w.height >= kLargeHeight);
+    if (!mapped)
+      QProcess::startDetached(
+          QStringLiteral("sh"),
+          {QStringLiteral("-c"),
+           QStringLiteral("cd \"$HOME/.local/share/Steam/steamrtarm64\" && DISPLAY=:50 LD_LIBRARY_PATH=\"$PWD\" "
+                          "./steam -silent steam://open/main > /dev/null 2>&1")});
+  }
+  poll();
+}
+
+void SteamScreen::hide()
+{
+  MinimizeLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight);
+  SetXScreenShown(kSteamDisplay, false);
+  poll();
+}
+
+void SteamScreen::libraryActivated()
+{
+  if (m_shown && QDateTime::currentMSecsSinceEpoch() - m_shown_at > 2000)
+    hide();
+}

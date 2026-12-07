@@ -89,6 +89,10 @@ Window {
         if (library.runningGame !== "" && library.gameInFront && library.runningGameProblem === "") {
             if (visible)
                 hide()
+            // Stage 8.8: a game started from Steam's own interface: Steam's screen goes away, its windows
+            // minimized (they stop drawing, and their GPU memory can be pushed out during the game).
+            if (steamScreen.shown)
+                steamScreen.hide()
         } else if (library.runningGame === "" && library.gameClosedFromOutside) {
             // The user swiped the game's card (UTDeck's) away: Lomiri is closing this app, so it
             // quits instead of showing its library again as a stray window (stage 4.3, stone).
@@ -278,6 +282,13 @@ Window {
         target: library
         function onRunningGameChanged() { window.follow() }
         function onGameInFrontChanged() { window.follow() }
+    }
+
+    // Stage 8.8: the person went back to the library (its card) while Steam's screen was shown: Steam's
+    // screen goes away (SteamScreen.libraryActivated).
+    onActiveChanged: {
+        if (active && steamScreen.shown)
+            steamScreen.libraryActivated()
     }
 
     // Stage 4.8: the controllers' buttons become key presses while the app is in front and no game is

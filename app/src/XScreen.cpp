@@ -2,6 +2,7 @@
 
 #include <cstring>
 
+#include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/XTest.h>
@@ -218,6 +219,8 @@ std::vector<XWindowRect> ListXWindows(const char* display_name)
 
 int CloseLargeXWindows(const char* display_name, int width, int height)
 {
+  if (XScreenShown(display_name) >= 0)
+    return MinimizeLargeXWindows(display_name, width, height);
   XSetErrorHandler(IgnoreXError);
   Display* display = XOpenDisplay(display_name);
   if (!display)
@@ -252,4 +255,136 @@ int CloseLargeXWindows(const char* display_name, int width, int height)
   XSync(display, False);
   XCloseDisplay(display);
   return asked;
+}
+
+namespace
+{
+// The root window's _XWAYLAND_SHOWN: 1, 0, or -1 when it has none.
+int ShownProperty(Display* display)
+{
+  const Atom shown = XInternAtom(display, "_XWAYLAND_SHOWN", True);
+  if (shown == None)
+    return -1;
+  Atom type = None;
+  int format = 0;
+  unsigned long items = 0, left = 0;
+  unsigned char* data = nullptr;
+  int value = -1;
+  if (XGetWindowProperty(display, DefaultRootWindow(display), shown, 0, 1, False, XA_CARDINAL, &type, &format,
+                         &items, &left, &data) == Success &&
+      type == XA_CARDINAL && format == 32 && items == 1 && data)
+    value = *reinterpret_cast<long*>(data) != 0 ? 1 : 0;
+  if (data)
+    XFree(data);
+  return value;
+}
+
+// WM_STATE's first item (1 Normal, 3 Iconic), or -1.
+long WmState(Display* display, Window window)
+{
+  const Atom wm_state = XInternAtom(display, "WM_STATE", False);
+  Atom type = None;
+  int format = 0;
+  unsigned long items = 0, left = 0;
+  unsigned char* data = nullptr;
+  long value = -1;
+  if (XGetWindowProperty(display, window, wm_state, 0, 2, False, wm_state, &type, &format, &items, &left, &data) ==
+          Success &&
+      format == 32 && items >= 1 && data)
+    value = *reinterpret_cast<long*>(data);
+  if (data)
+    XFree(data);
+  return value;
+}
+
+// What a window manager writes on a window it minimizes (iconic) or restores.
+void SetWmState(Display* display, Window window, bool iconic)
+{
+  const Atom wm_state = XInternAtom(display, "WM_STATE", False);
+  long state[2] = {iconic ? IconicState : NormalState, 0};
+  XChangeProperty(display, window, wm_state, wm_state, 32, PropModeReplace, reinterpret_cast<unsigned char*>(state),
+                  2);
+  long hidden = static_cast<long>(XInternAtom(display, "_NET_WM_STATE_HIDDEN", False));
+  XChangeProperty(display, window, XInternAtom(display, "_NET_WM_STATE", False), XA_ATOM, 32, PropModeReplace,
+                  reinterpret_cast<unsigned char*>(&hidden), iconic ? 1 : 0);
+}
+
+// Calls change(display, window, attributes) for each top-level window at least WIDTH x HEIGHT; the
+// number it returned true for.
+template <typename Change>
+int ForLargeXWindows(const char* display_name, int width, int height, Change change)
+{
+  XSetErrorHandler(IgnoreXError);
+  Display* display = XOpenDisplay(display_name);
+  if (!display)
+    return 0;
+  int changed = 0;
+  Window root_return, parent_return;
+  Window* children = nullptr;
+  unsigned int count = 0;
+  if (XQueryTree(display, DefaultRootWindow(display), &root_return, &parent_return, &children, &count))
+  {
+    for (unsigned int i = 0; i < count; ++i)
+    {
+      XWindowAttributes attributes;
+      if (XGetWindowAttributes(display, children[i], &attributes) && !attributes.override_redirect &&
+          attributes.width >= width && attributes.height >= height && change(display, children[i], attributes))
+        ++changed;
+    }
+    if (children)
+      XFree(children);
+  }
+  XSync(display, False);
+  XCloseDisplay(display);
+  return changed;
+}
+}  // namespace
+
+int XScreenShown(const char* display_name)
+{
+  XSetErrorHandler(IgnoreXError);
+  Display* display = XOpenDisplay(display_name);
+  if (!display)
+    return -1;
+  const int value = ShownProperty(display);
+  XCloseDisplay(display);
+  return value;
+}
+
+bool SetXScreenShown(const char* display_name, bool shown)
+{
+  XSetErrorHandler(IgnoreXError);
+  Display* display = XOpenDisplay(display_name);
+  if (!display)
+    return false;
+  long value = shown ? 1 : 0;
+  XChangeProperty(display, DefaultRootWindow(display), XInternAtom(display, "_XWAYLAND_SHOWN", False), XA_CARDINAL,
+                  32, PropModeReplace, reinterpret_cast<unsigned char*>(&value), 1);
+  XSync(display, False);
+  XCloseDisplay(display);
+  return true;
+}
+
+int MinimizeLargeXWindows(const char* display_name, int width, int height)
+{
+  return ForLargeXWindows(display_name, width, height, [](Display* display, Window window, const XWindowAttributes& a) {
+    if (a.map_state != IsViewable)
+      return false;
+    SetWmState(display, window, true);
+    XUnmapWindow(display, window);
+    return true;
+  });
+}
+
+int RestoreLargeXWindows(const char* display_name, int width, int height)
+{
+  return ForLargeXWindows(display_name, width, height, [](Display* display, Window window, const XWindowAttributes& a) {
+    if (a.map_state != IsUnmapped || WmState(display, window) != IconicState)
+      return false;
+    SetWmState(display, window, false);
+    XMapRaised(display, window);
+    XSync(display, False);
+    XSetInputFocus(display, window, RevertToPointerRoot, CurrentTime);
+    return true;
+  });
 }
