@@ -127,7 +127,10 @@ fi
 # DXVK and VKD3D-Proton as native DLLs (not a choice: our runtime's Direct3D), then the defaults'
 # DLL choices (UTDECK_DLL_DEFAULTS: Gecko and winemenubuilder off), then the game's own.
 export WINEDLLOVERRIDES="d3d11,dxgi,d3d10core,d3d9,d3d8=n;d3d12,d3d12core=n${UTDECK_DLL_DEFAULTS:+;$UTDECK_DLL_DEFAULTS}${GAME_OVERRIDES:+;$GAME_OVERRIDES}"
-STEAM_X=${DISPLAY:-}   # hidden Steam's Xvfb display, for utdeck-steamfocus.py below
+STEAM_X=${DISPLAY:-}   # hidden Steam's display (Xvfb, or its GPU screen), for utdeck-steamfocus.py below
+# steam_screen: the process of Steam's GPU screen (stage 8.8, a rootful Xwayland of steam-service.sh's), if
+# that is Steam's screen; nothing for Xvfb.
+steam_screen() { [ -n "$STEAM_X" ] && pgrep -u "$(id -u)" -f "^/usr/bin/Xwayland $STEAM_X " | head -1; }
 unset DISPLAY   # Lomiri gives legacy apps Xwayland; Wine must use its Wayland driver
 mkdir -p $W/games
 # FEX's statistics files (stage 6.8): FEX removes its /dev/shm/fex-<pid>-stats when a process exits
@@ -980,7 +983,7 @@ steam_cores() {
     [ -n "$sc_small" ] && [ "$sc_smallcap" -lt "$sc_bigcap" ] || { echo "steam cores: all cores one size, Steam left where it is" >> $B.log; return 0; }
     : > $B.steam-cores
     sc_n=0
-    for sc_p in $(cat "$sc_sg/cgroup.procs") $(pgrep -u "$(id -u)" -x Xvfb); do
+    for sc_p in $(cat "$sc_sg/cgroup.procs") $(pgrep -u "$(id -u)" -x Xvfb) $(steam_screen); do
         sc_l=$(taskset -c -p "$sc_p" 2>/dev/null | sed 's/.*: //') || continue
         [ -n "$sc_l" ] && taskset -a -c -p "$sc_small" "$sc_p" > /dev/null 2>&1 && echo "$sc_p $sc_l" >> $B.steam-cores && sc_n=$((sc_n + 1))
     done
@@ -1018,6 +1021,15 @@ steam_cores
 # the game's window is in front, and 20 s more, so Steam's work at a game's start (its launch, the
 # cloud download) is over; a game that ends first ends it. Also for the user's own games while Steam
 # runs in the background.
+# Stage 8.8: with Steam on its GPU screen, that X server's own group is asked too, and the GPU memory of
+# Steam's processes and of that X server (KGSL's, which memory.reclaim does not reach: Steam's interface
+# drawn on the GPU) is pushed out through the port's Performance1 version 3 (P19, GpuBackground): the GPU
+# driver puts the memory of each idle process in zram (at most 200 MB a process) and takes it back before
+# that process draws again. It stays out until the game ends (GpuForeground below) or this script ends.
+# Measured on the OnePlus Ace 5 after Big Picture, Steam's window minimized: 288 of 312 MB within 4 s,
+# about 165 MB more free RAM, all back within 2 s of the end (stage8-roadmap.md, "P19 reaches Steam's
+# GPU memory").
+PF=io.github.alphaliu01.utdeck.Performance1 PFO=/io/github/alphaliu01/utdeck/Performance1
 if [ "${UTDECK_STEAM_RECLAIM:-0}" = 1 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ]; then
     (
         steam_pids() { pgrep -u "$(id -u)" -f "^$HOME/.local/share/Steam/steamrtarm64/steamwebhelper"; pgrep -u "$(id -u)" -x steam; }
@@ -1028,6 +1040,25 @@ if [ "${UTDECK_STEAM_RECLAIM:-0}" = 1 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ]; th
                 t=$((t + ${v:-0}))
             done
             echo $((t / 1024))
+        }
+        # gpu_background: Steam's GPU memory out (see above); only processes that have any, only where the
+        # port offers it. The call's id in $B.gpu-background, for GpuForeground at the game's end.
+        gpu_background() {
+            gp=
+            for p in $(steam_pids) $(steam_screen); do [ -d "/sys/class/kgsl/kgsl/proc/$p" ] && gp="$gp $p"; done
+            [ -n "$gp" ] || return 0
+            v=$(busctl --system get-property $PF $PFO $PF Version 2>/dev/null | awk '{print $2}')
+            [ "${v:-0}" -ge 3 ] || { echo "steam gpu memory: the port offers no GpuBackground, left as it is" >> $B.log; return 0; }
+            kmb() {   # the summed KGSL file of those processes, in MB
+                t=0; for p in $gp; do t=$((t + $(cat "/sys/class/kgsl/kgsl/proc/$p/$1" 2>/dev/null || echo 0))); done
+                echo $((t / 1048576))
+            }
+            total=$(( $(kmb gpumem_mapped) + $(kmb gpumem_unmapped) ))
+            r=$(busctl --system call $PF $PFO $PF GpuBackground auu $(echo $gp | wc -w) $gp $$ 2>&1) \
+                || { echo "steam gpu memory: not pushed out: $r" >> $B.log; return 0; }
+            echo "$r" | awk '{print $2}' > $B.gpu-background
+            sleep 5   # the service asks the driver again each second while more goes
+            echo "steam gpu memory: $(kmb gpumem_reclaimed) of $total MB pushed out, in $(echo "$r" | awk '{print $3}') of Steam's processes" >> $B.log
         }
         i=0
         while [ "$(cat "$UTDECK_FOCUS_FILE" 2>/dev/null)" != 1 ]; do
@@ -1048,6 +1079,14 @@ if [ "${UTDECK_STEAM_RECLAIM:-0}" = 1 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ]; th
             # As much as the group holds: what the kernel cannot reclaim stays (the write then fails).
             echo "$(cat "$sg/memory.current")" > "$sg/memory.reclaim" 2>/dev/null
             echo "steam memory: Steam's group (${sg##*/}) $before MB -> $(mb "$sg/memory.current") MB in RAM, swap $swap0 -> $(mb "$sg/memory.swap.current") MB, in $(( $(date +%s) - t0 )) s" >> $B.log
+            xp=$(steam_screen)
+            xg=/sys/fs/cgroup$(cut -d: -f3 "/proc/$xp/cgroup" 2>/dev/null)
+            if [ -n "$xp" ] && [ "$xg" != "$sg" ] && [ "$xg" != "$mg" ] && [ -w "$xg/memory.reclaim" ]; then
+                before=$(mb "$xg/memory.current")
+                echo "$(cat "$xg/memory.current")" > "$xg/memory.reclaim" 2>/dev/null
+                echo "steam memory: its screen's group (${xg##*/}) $before MB -> $(mb "$xg/memory.current") MB in RAM" >> $B.log
+            fi
+            gpu_background
             exit 0
         fi
         before=$(steam_mb) n=0
@@ -1059,6 +1098,7 @@ if [ "${UTDECK_STEAM_RECLAIM:-0}" = 1 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ]; th
         else
             echo "steam memory: this kernel has no /proc/<pid>/reclaim, Steam left as it is" >> $B.log
         fi
+        gpu_background
     ) &
     RP=$!
 fi
@@ -1115,6 +1155,9 @@ while [ $NATIVE = 0 ] && next=$(prefix_program) && [ -n "$next" ]; do
 done
 # The game's process has ended: the app's library comes back (only if the file is still this run's).
 read -r _ pid _ < "$STATE/game" 2>/dev/null && [ "$pid" = $$ ] && rm -f "$STATE/game"
+# Steam's GPU memory back in (stage 8.8), before its interface can be shown again.
+[ -s $B.gpu-background ] && busctl --system call $PF $PFO $PF GpuForeground u "$(cat $B.gpu-background)" > /dev/null 2>&1 \
+    && echo "steam gpu memory: back in" >> $B.log
 steam_cores_back   # before Steam's cloud sync, which starts when this script ends
 [ -n "${AP:-}" ] && kill $AP 2>/dev/null   # the screen's own timeout applies again
 [ -n "${RP:-}" ] && kill $RP 2>/dev/null   # Steam's memory helper, if it still waits

@@ -6,6 +6,14 @@
     xwin.py [DISPLAY] --close         ask every mapped top-level window at least 1000x500 (Steam's main
                                       window, never a dialog) to close, as its close
                                       button would (WM_DELETE_WINDOW); Steam then hides it
+    xwin.py [DISPLAY] --minimize      minimize the same windows as a window manager does (stage 8.8, Steam on
+                                      the GPU screen, where Steam ignores the close request): WM_STATE
+                                      Iconic and _NET_WM_STATE_HIDDEN, then unmap. Never a bare unmap: a
+                                      window Steam maps again after one stays white
+    xwin.py [DISPLAY] --restore       the reverse for every window minimized that way: WM_STATE Normal, no
+                                      hidden state, map and raise, focus
+    xwin.py [DISPLAY] --dpi N         Xft.dpi in the screen's resource database, as xrdb would (Chromium's
+                                      zoom on the GPU screen: 96 per 1x)
     xwin.py [DISPLAY] --fit           move and resize every mapped top-level window to the screen
                                       (Steam opens its window at the phone's size, larger than :50)
     xwin.py [DISPLAY] --click X Y     a left mouse click at X,Y, through X11's test extension (XTest)
@@ -29,6 +37,17 @@ shot = None
 close = "--close" in args
 if close:
     args.remove("--close")
+minimize = "--minimize" in args
+if minimize:
+    args.remove("--minimize")
+restore = "--restore" in args
+if restore:
+    args.remove("--restore")
+dpi = None
+if "--dpi" in args:
+    i = args.index("--dpi")
+    dpi = int(args[i + 1])
+    del args[i:i + 2]
 fit = "--fit" in args
 if fit:
     args.remove("--fit")
@@ -111,10 +130,49 @@ def close_window(d, w):
     ev.xclient.l[1] = 0  # CurrentTime
     X.XSendEvent(d, w, 0, 0, ctypes.byref(ev))
 
+X.XChangeProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int,
+                              ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+X.XGetWindowProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_long, ctypes.c_long,
+                                 ctypes.c_int, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
+                                 ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_ulong),
+                                 ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_void_p)]
+X.XFree.argtypes = [ctypes.c_void_p]
+X.XUnmapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+X.XMapRaised.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+X.XSetInputFocus.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+X.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+
+
+def wm_state(d, w):
+    """The window's WM_STATE (1 Normal, 3 Iconic), or None."""
+    atom = X.XInternAtom(d, b"WM_STATE", 0)
+    t, f, n, left, data = ctypes.c_ulong(), ctypes.c_int(), ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_void_p()
+    if X.XGetWindowProperty(d, w, atom, 0, 2, 0, atom, ctypes.byref(t), ctypes.byref(f), ctypes.byref(n),
+                            ctypes.byref(left), ctypes.byref(data)) != 0 or not data.value:
+        return None
+    v = ctypes.cast(data, ctypes.POINTER(ctypes.c_long))[0] if n.value else None
+    X.XFree(data)
+    return v
+
+
+def set_wm_state(d, w, iconic):
+    """What a window manager does on minimize (iconic) or restore, before it unmaps or maps the window."""
+    ws = (ctypes.c_long * 2)(3 if iconic else 1, 0)
+    X.XChangeProperty(d, w, X.XInternAtom(d, b"WM_STATE", 0), X.XInternAtom(d, b"WM_STATE", 0), 32, 0, ws, 2)
+    hidden = (ctypes.c_long * 1)(X.XInternAtom(d, b"_NET_WM_STATE_HIDDEN", 0))
+    X.XChangeProperty(d, w, X.XInternAtom(d, b"_NET_WM_STATE", 0), 4, 32, 0, hidden, 1 if iconic else 0)  # 4: ATOM
+
+
 d = X.XOpenDisplay(display_name)
 if not d:
     sys.exit(f"cannot open display {display_name.decode()}")
 root = X.XDefaultRootWindow(d)
+if dpi:
+    rdb = ("Xft.dpi:\t%d\n" % dpi).encode()
+    X.XChangeProperty(d, root, X.XInternAtom(d, b"RESOURCE_MANAGER", 0), X.XInternAtom(d, b"STRING", 0), 8, 0,
+                      rdb, len(rdb))
+    X.XFlush(d)
+    print(f"Xft.dpi {dpi}")
 r, p, children, n = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.POINTER(ctypes.c_ulong)(), ctypes.c_uint()
 X.XQueryTree(d, root, ctypes.byref(r), ctypes.byref(p), ctypes.byref(children), ctypes.byref(n))
 state = {0: "unmapped", 1: "unviewable", 2: "MAPPED"}
@@ -132,8 +190,18 @@ for i in range(n.value):
     if close and a.map_state == 2 and a.width >= 1000 and a.height >= 500:
         close_window(d, w)
         print(f"  close requested for {w:#010x}")
-if close:
-    X.XFlush(d)
+    if minimize and a.map_state == 2 and a.width >= 1000 and a.height >= 500:
+        set_wm_state(d, w, True)
+        X.XUnmapWindow(d, w)
+        print(f"  minimized {w:#010x}")
+    if restore and a.map_state == 0 and wm_state(d, w) == 3:
+        set_wm_state(d, w, False)
+        X.XMapRaised(d, w)
+        X.XSync(d, 0)
+        X.XSetInputFocus(d, w, 1, 0)  # 1: RevertToPointerRoot
+        print(f"  restored {w:#010x}")
+if close or minimize or restore:
+    X.XSync(d, 0)
 
 if fit:
     import time

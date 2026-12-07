@@ -1315,3 +1315,27 @@ buffers, against 48-297 MB without P19. Details and the table: `stage6-port-item
 "Checked in UTDeck". `game-run.sh` makes the call next to Steam's `memory.reclaim` (part of moving
 `steam-service.sh` to the rootful Xwayland).
 
+**`steam-service.sh` on the GPU screen (2026-12-07, written, not yet tried on the phone).**
+- **The choice:** `UTDECK_STEAM_SCREEN`, `xvfb` (the default, `defaults.env`) or `gpu` (`user.env`, or the
+  caller). The GPU screen is a rootful Xwayland at the panel's size (the first mode of the connected DRM
+  connector, turned landscape; no phone's name), unit `utdeck-xwayland`, started with Chromium's zoom
+  (`xwin.py --dpi`, 96 per 1x; `UTDECK_STEAM_SCALE`, default 2) and Steam started with `UTDECK_STEAM_GPU=1`
+  and `STEAM_FORCE_DESKTOPUI_SCALING`. With no Xwayland, no Lomiri Wayland socket or no panel size, Xvfb as
+  before.
+- **The display number stays `:50`** for both, so the app's dialog capture, Steam focus, `steam-game.sh` and
+  `xwin.py` need no change. `steam-service.sh xvfb` (the client's first update in setup) always starts Xvfb;
+  `start` replaces one screen with the other only while no Steam runs.
+- **Putting Steam's window away after a launch:** on the GPU screen `xwin.py --minimize` (a window manager's
+  minimize, as measured above), on Xvfb the close request as before. `xwin.py --restore` is the reverse, for
+  the button later. The app's own closing of Steam's window (`CloseLargeXWindows`, the close request) is not
+  changed yet: part of the small window manager.
+- **During a game (`game-run.sh`):** the X server's own group is reclaimed after Steam's (separate units, so
+  Steam's group path, which `group-cpu.py` and the small-cores move use, is unchanged); the X server moves to
+  the small cores with Steam; then `GpuBackground` of Steam's processes and the X server that have GPU memory,
+  with the script's pid as the game, its id kept in the game's log folder and `GpuForeground` called as soon
+  as the game ends. Logged as "steam gpu memory: X of Y MB pushed out". Skipped where the port offers no
+  `Performance1` version 3.
+- **Why not the default yet:** the Xwayland's window shows on Lomiri as soon as Steam starts, as an app of its
+  own, and closing its card ends Steam. The port's Xwayland has to start hidden and be shown and hidden on
+  UTDeck's request (P18, to extend).
+

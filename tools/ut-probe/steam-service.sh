@@ -1,9 +1,11 @@
 #!/bin/sh
 # UTDeck stage 3.S: Steam as a hidden background service ("hidden Steam", plan-change-steam-early.md).
 #
-#   steam-service.sh start      start Xvfb (:50) and the Steam client on it, with no window
-#   steam-service.sh stop       ask Steam to shut down, then stop Xvfb
-#   steam-service.sh xvfb       start only Xvfb (:50), for the client's first update (stage 4.2)
+#   steam-service.sh start      start Steam's screen (:50: Xvfb, or the GPU screen, see below) and the
+#                               Steam client on it, with no window
+#   steam-service.sh stop       ask Steam to shut down, then stop its screen
+#   steam-service.sh xvfb       start only Xvfb (:50), for the client's first update (stage 4.2), whatever
+#                               the screen setting says (Xvfb shows nothing)
 #   steam-service.sh status     processes, memory (PSS) and CPU of Steam
 #   steam-service.sh launch ID  start the game with that app id, then close any Steam window that
 #                               shows up on the hidden screen
@@ -19,6 +21,15 @@
 # an Xvfb of our own (a virtual screen in memory, unpacked from Ubuntu's xvfb package into
 # ~/utdeck-probe/xvfb), so it does not depend on Lomiri's Xwayland, which Lomiri starts and ends
 # with its X11 apps. Steam signs in by itself with its saved login token.
+#
+# Stage 8.8 (way A): Steam's screen can instead be UTDeck's GPU screen, a rootful Xwayland (one X screen
+# shown as one window on Lomiri, the port's binary: DRI3, so Steam's interface draws on the GPU through
+# UTDeck's Mesa; steam-run.sh with UTDECK_STEAM_GPU=1). UTDECK_STEAM_SCREEN chooses: "xvfb" (the default,
+# defaults.env) or "gpu" (user.env, or the caller). Either keeps the display number (:50), so the app's
+# dialog capture, Steam focus and xwin.py work unchanged. "gpu" falls back to Xvfb when the phone has no
+# Xwayland, no Lomiri Wayland socket or no panel size. Not the default yet: the Xwayland's window shows on
+# Lomiri from the start, as an app of its own, and closing its card ends Steam (P18 asked; the port's
+# Xwayland must start hidden and be shown on request first).
 set -u
 W=/home/phablet/utdeck-probe
 X=$W/xvfb/root
@@ -27,6 +38,33 @@ D=${UTDECK_STEAM_XDISPLAY:-:50}
 # at 1200x540 its "I agree" button lay below the screen's edge).
 SIZE=${UTDECK_STEAM_XSIZE:-1280x800}
 export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
+# setting NAME: the caller's value, else user.env's (the app's Settings), else defaults.env's.
+setting() {
+    eval "v=\${$1:-}"
+    for f in "$W/wine/user.env" "$W/wine/defaults.env"; do
+        [ -n "$v" ] && break
+        v=$(sed -n "s/^$1=//p" "$f" 2>/dev/null | tail -1)
+    done
+    echo "$v"
+}
+# The GPU screen's size: the built-in panel's first mode (the kernel's DRM connector), turned landscape.
+panel_size() {
+    for c in /sys/class/drm/card*-*; do
+        [ "$(cat "$c/status" 2>/dev/null)" = connected ] || continue
+        m=$(head -1 "$c/modes" 2>/dev/null | grep -o '^[0-9]*x[0-9]*') || continue
+        w=${m%x*} h=${m#*x}
+        [ "$w" -ge "$h" ] && echo "${w}x$h" || echo "${h}x$w"
+        return
+    done
+}
+WL=${WAYLAND_DISPLAY:-wayland-0}
+SCREEN=xvfb
+if [ "$(setting UTDECK_STEAM_SCREEN)" = gpu ] && [ -x /usr/bin/Xwayland ] && [ -S "$XDG_RUNTIME_DIR/$WL" ]; then
+    GSIZE=${UTDECK_STEAM_GPU_XSIZE:-$(panel_size)}
+    [ -n "$GSIZE" ] && SCREEN=gpu
+fi
+# Steam's interface's zoom on the GPU screen (Steam's own switch and Chromium's Xft.dpi): 2 on a phone's panel.
+SCALE=$(setting UTDECK_STEAM_SCALE); SCALE=${SCALE:-2}
 CONN=$HOME/.local/share/Steam/logs/connection_log.txt
 
 # notify TEXT: a phone notification (Lomiri's notification service, the freedesktop interface).
@@ -46,10 +84,23 @@ signed_in() {
 # xvfb: the hidden screen, unless it runs already.
 xvfb() {
     if ! pgrep -u "$(id -u)" -f "[X]vfb $D " > /dev/null; then
+        # the other kind of screen on the same display, never under a running Steam
+        pgrep -x -u "$(id -u)" steam > /dev/null || systemctl --user stop utdeck-xwayland 2>/dev/null
         systemd-run --user --unit=utdeck-xvfb --collect \
             --setenv=LD_LIBRARY_PATH="$X/usr/lib/aarch64-linux-gnu" \
             "$X/usr/bin/Xvfb" "$D" -screen 0 "${SIZE}x24" -nolisten tcp > /dev/null
         for i in 1 2 3 4 5 6 7 8 9 10; do [ -e "/tmp/.X11-unix/X${D#:}" ] && break; sleep 0.5; done
+    fi
+}
+# gpu_screen: the GPU screen (stage 8.8), unless it runs already: a rootful Xwayland at the panel's size,
+# landscape (-fullscreen: no top bar once the port's Xwayland can, P18), with Chromium's zoom.
+gpu_screen() {
+    if ! pgrep -u "$(id -u)" -f "^/usr/bin/[X]wayland $D " > /dev/null; then
+        pgrep -x -u "$(id -u)" steam > /dev/null || systemctl --user stop utdeck-xvfb 2>/dev/null
+        systemd-run --user --unit=utdeck-xwayland --collect --setenv=WAYLAND_DISPLAY="$WL" \
+            /usr/bin/Xwayland "$D" -geometry "$GSIZE" -fullscreen -nolisten tcp > /dev/null
+        for i in $(seq 1 40); do [ -e "/tmp/.X11-unix/X${D#:}" ] && break; sleep 0.5; done
+        python3 "$W/xwin.py" "$D" --dpi "$(echo "$SCALE" | awk '{print int($1 * 96)}')" > /dev/null
     fi
 }
 
@@ -62,7 +113,12 @@ start)
     # Stage 4.7: Steam's side brought up to UTDeck's tool first, while Steam is stopped (the tool's
     # new name, each game's shared user folder; steam-tools.sh, quick when nothing is left to do).
     pgrep -x -u "$(id -u)" steam > /dev/null || sh "$W/steam/steam-tools.sh" >> "$W/steam/steam-tools.log" 2>&1
-    xvfb
+    if [ $SCREEN = gpu ]; then
+        gpu_screen; GPU="--setenv=UTDECK_STEAM_GPU=1 --setenv=STEAM_FORCE_DESKTOPUI_SCALING=$SCALE"
+        WHAT="Xwayland $D ($GSIZE, the GPU screen)"
+    else
+        xvfb; GPU= WHAT="Xvfb $D ($SIZE)"
+    fi
     # UTDECK_STEAM_EXTRA: more client options, for measuring them (stage 3.4, item 7).
     # -noshaders (stage 4.7, "Disable the shader manager" in Steam's client): Steam's shader
     # pre-caching compiles the shader collections it downloads with SwiftShader (its CPU Vulkan
@@ -70,8 +126,9 @@ start)
     # and battery, held first starts on "Processing Vulkan shaders", and downloaded re-encoded game
     # videos no game here reads (760 MB for ATRI). The games' own Turnip cache stays (utdeck-compat).
     systemd-run --user --unit=utdeck-steam --collect --setenv=DISPLAY="$D" \
+        --setenv=WAYLAND_DISPLAY="$WL" $GPU \
         "$W/steam/steam-run.sh" -silent -cef-disable-breakpad -noshaders ${UTDECK_STEAM_EXTRA:-} > /dev/null
-    echo "started: Xvfb $D ($SIZE), Steam hidden (unit utdeck-steam)"
+    echo "started: $WHAT, Steam hidden (unit utdeck-steam)"
     # Keep-awake for downloads (stage 4.7, utdeck-awake.py): the phone does not go to sleep while
     # Steam downloads a game (it stopped with the phone locked); it ends with Steam.
     systemctl --user is-active -q utdeck-awake 2>/dev/null \
@@ -128,7 +185,7 @@ stop)
         cd "$HOME/.local/share/Steam/steamrtarm64" && DISPLAY=$D LD_LIBRARY_PATH=$PWD timeout 30 ./steam -shutdown > /dev/null 2>&1
     fi
     for i in $(seq 1 30); do pgrep -u "$(id -u)" -f '[s]teamrtarm64/' > /dev/null || break; sleep 1; done
-    systemctl --user stop utdeck-steam utdeck-xvfb utdeck-awake 2>/dev/null
+    systemctl --user stop utdeck-steam utdeck-xvfb utdeck-xwayland utdeck-awake 2>/dev/null
     # What is still ending (a client process outside the unit, the -shutdown call's own): up to 15 s
     # more, so that whoever stopped Steam to edit its files finds it gone (stage 4.7: set-default.py
     # found one right after a stop).
@@ -140,13 +197,18 @@ launch|hide)
     # second time does on a desktop: on the hidden screen nobody sees it, but its Store page plays
     # trailers, drawn in software (Mesa's llvmpipe): 200-280 % CPU while a game runs. The window is
     # closed as its close button would (WM_DELETE_WINDOW): Steam hides it and the web helper idles.
+    # On the GPU screen Steam ignores that request (stage 8.8): minimized as a window manager would.
     if [ "$1" = launch ]; then
         [ -n "${2:-}" ] || { echo "usage: $0 launch APPID" >&2; exit 2; }
         cd "$HOME/.local/share/Steam/steamrtarm64" && DISPLAY=$D LD_LIBRARY_PATH=$PWD timeout 30 ./steam -silent -applaunch "$2" > /dev/null 2>&1
     fi
     for i in 1 2 3 4 5 6 7 8 9 10; do
         sleep 1
-        python3 "$W/xwin.py" "$D" --close | grep "close requested" && break
+        if pgrep -u "$(id -u)" -f "^/usr/bin/[X]wayland $D " > /dev/null; then
+            python3 "$W/xwin.py" "$D" --minimize | grep "minimized" && break
+        else
+            python3 "$W/xwin.py" "$D" --close | grep "close requested" && break
+        fi
     done
     true   # no Steam window to close is not a failure (the game started all the same)
     ;;
