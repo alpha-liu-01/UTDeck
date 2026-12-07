@@ -31,7 +31,7 @@ and cpu 7 at idle (`min_cpus` 0), the GPU's governor `msm-adreno-tz` with its ow
 | **P13** Lomiri aborts when a minimized X11 window is activated | **fixed in the port** (2026-12-02, `tools/qtmir/` `qtmir-0003`, qtmir's server library `46b1afe7...`; live-tested, in image `67923212...`, installed on the Ace 5 the same day (boot clean); see P13, "Done in the port") | X11 games that minimize themselves on focus loss (SDL), Desk Job first |
 | **P14** Lomiri undoes an X11 game's fullscreen right after it starts | **fixed in the port** (2026-12-02: `mir1-0004`, the real cause, in Mir; `qtmir-0005`, the race UTDeck read in Lomiri; live with Desk Job: 6 of 6 starts fullscreen, 3 played into the level with no GPU fault; in image `5006d032...`, installed on the Ace 5 on 2026-12-03 (boot clean); see P14, "Done in the port") | X11 games that ask for fullscreen right after mapping (Desk Job), or before it (SDL2) |
 | **P15** lower resolutions for X11 games | asked (2026-12-03, see P15 below): Xwayland emulates a smaller mode by itself (no `wp_viewporter` in Mir), screen-shaped modes, fit with bars, touch scaled; **done in the port the same day** (`xwayland-0005`, and `mir1-0005`: Mir's X11 window manager keeps a fullscreen window at its game's mode's size; live-tested with a test client; giuliac-ut `16a020d`, on the Ace 5 since a boot at 17:49; read and checked in UTDeck, see P15, "Checked in UTDeck"); with a game in UTDeck: stage 7.5, L12 | X11 games held by the GPU at the full size (UTDeck stage 7.5, L12: Desk Job at 2780x1264) |
-| **P16** touch controls for X11 games | **asked** (2026-12-03, see P16 below): Xwayland sends fingers on UTDeck's touch controls to UTDeck's input helper instead of the X client, as UTDeck's Wine does for Windows games | UTDeck stage 8.3's on-screen gamepad for Linux games (Desk Job); stage 7.5, L16 |
+| **P16** touch controls for X11 games | asked (2026-12-03, see P16 below): Xwayland sends fingers on UTDeck's touch controls to UTDeck's input helper instead of the X client, as UTDeck's Wine does for Windows games; **done in the port** (2026-12-06, `xwayland-0007`, Xwayland `66163a00...`; live-tested with a stand-in helper; in image `17b04117...`, installed on the Ace 5 the same day (boot clean)). **Changed from the ask, the maintainer's choice:** the controls cover the whole screen, bars included, not the game's picture, so UTDeck's drawing and the lookup disagree for a picture with bars until UTDeck draws the controls outside the picture (see P16, "Done in the port") | UTDeck stage 8.3's on-screen gamepad for Linux games (Desk Job); stage 7.5, L16 |
 | **P17** scale a picture smaller than its fullscreen window | asked (2026-12-03, see P17 below): Xwayland scales a fullscreen window's presented picture when it is smaller than the window, with P15's scaling; **done in the port the same day** (`xwayland-0006`; live-tested with a test client presenting DRI3 frames, in the overlay for the next image; see P17, "Done in the port"); **Desk Job does not reach it yet:** its swapchain is the window's size, because UTDeck's Mesa allows no other on X11; asked from UTDeck: a Mesa change (see P17, "Found with Desk Job"); **works with Desk Job** once UTDeck's Mesa 0013 allows the smaller swapchain (2026-12-03: 1576x720 filling the screen, 6.2 W against 8-10 W at 2780x1264; see P17, "Checked in UTDeck") | X11 games that make only their picture smaller and expect the compositor to scale it, as on the Steam Deck (UTDeck stage 7.5, L12: Desk Job, which P15 does not reach) |
 
 UTDeck's 6.7 (the display choices in the app) needs nothing more from the port (`DisplayTiming1` runs)
@@ -1340,6 +1340,40 @@ game's own picture, so the lookup must be in the window's coordinates, not the s
 `xwl_window_surface_to_window()` (as P15 does for touch and pointer), `W H` the window's size, and a finger on a bar
 is on no control (the clamping to the nearest edge is for the client, not for the lookup). The `d` message then
 carries window coordinates and the window's size, as for an unscaled window.
+
+### Done in the port (2026-12-06)
+
+giuliac-ut's `docs/stage3-display-performance.md`, items 19 and 20, "P16, UTDeck's touch controls for X11
+games":
+- **`xwayland-0007`** (`hw/xwayland/xwayland-input.c` only), as asked: the four fixed names in
+  `$XDG_RUNTIME_DIR/utdeck-input/`; the menu's hold first (`*`), then a control with the controls on, then
+  `s` and the menu button for 3 s with them off; no `XI_TouchBegin` (so no emulated pointer) for a finger
+  that goes to the helper, its moves and up to the helper too; `d`, `m`, `u`, `c`, `s` as Wine's; the layout
+  read again when it changes. Beyond the ask: without the socket nothing changes, and a down the helper
+  does not take (a socket left behind, nobody listening) leaves the finger the client's; names up to 31
+  characters (`key:NAME`), a name given twice taken from its first line as the helper does, "@" lines
+  skipped. Xwayland logs "XWAYLAND: UTDeck touch controls: N from ..." when it reads the layout.
+- **Changed from the ask: the whole screen.** Built first as asked (a scaled window's lookup in the game's
+  picture, a finger on a bar on no control) and live-tested so. Seeing a 16:9 picture's controls pulled
+  19 % toward the middle, the maintainer chose controls that keep their places on the whole screen
+  whatever the game's resolution. So fingers are looked up on the window's surface, as Wine's patch 0035
+  does: for a window Xwayland scales (P15, P17) that is the output's size, bars included, and `d`'s `W H`
+  is the output's size (2780 1264 sideways). Nothing differs for a screen-shaped picture (P15's four
+  sizes, Desk Job's 1576x720). For a picture with bars, MangoHud's drawing (inside the picture) and the
+  lookup (the whole screen) now disagree, as they do in Wine today. For UTDeck: draw the controls outside
+  the game's picture for such games (for Wine and X11 alike), and leave Wine's lookup on the whole surface
+  rather than moving it into the picture as stage 8's note of 2026-12-03 planned.
+- **Live on the Ace 5** (a stand-in helper, `tools/phone-debug/utdeck-touch-recorder.py`, and the X11 test
+  clients with their new `controls` option, which draws the controls' areas): with the controls on, A, the
+  menu and the left stick went to the helper with no press for the window, the middle stayed a press; off,
+  taps stayed presses with `s`, and the menu within 3 s went to the helper; the menu's hold sent every tap
+  as `*`; with no helper, every tap a press. In a 16:9 mode (P15), first as asked (A at 0.858, 0.718 of a
+  1920x1080 picture; the bar a press), then whole-screen (A at 2425, 911 of 2780x1264; a tap on the bar
+  itself `dpad`). No GPU fault.
+- **Not yet:** a P17 window live (its test window stayed under Lomiri's bar that evening, so it was not
+  scaled; found for later, not this change), and a game: Desk Job by touch is UTDeck's stage 7.5, L16.
+  Held upright, the landscape layout's controls are about 2.2 times bigger against the width and cover most
+  of the screen, in Wine as here; games are played sideways.
 
 ## P17. Scale a picture smaller than its fullscreen window (asked 2026-12-03)
 

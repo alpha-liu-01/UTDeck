@@ -425,7 +425,8 @@ QVariantMap GameSettings::load(const QString& app_id) const
   s[QStringLiteral("fill")] = value(QStringLiteral("UTDECK_FILL"), QStringLiteral("0")) == QLatin1String("1");
   // FEX's statistics on the overlay (stage 6.8; a switch since stage 7.5 step 6).
   s[QStringLiteral("fexStats")] = value(QStringLiteral("UTDECK_FEX_STATS"), QStringLiteral("0")) == QLatin1String("1");
-  // Stage 8.3: the touch controls (an on-screen gamepad over a Windows game; game-run.sh, utdeck-input.py).
+  // Stage 8.3: the touch controls (an on-screen gamepad over the game; game-run.sh, utdeck-input.py; a Linux
+  // game's since stage 8, L16, through the port's Xwayland).
   s[QStringLiteral("touch")] = value(QStringLiteral("UTDECK_TOUCH_CONTROLS"), QStringLiteral("0")) == QLatin1String("1");
   // Stage 8.5: touch as the mouse moves it like a laptop's touchpad (Wine's trackpad mode; utdeck-input.py).
   s[QStringLiteral("trackpad")] = value(QStringLiteral("UTDECK_TOUCH_MOUSE"), QStringLiteral("direct")) == QLatin1String("trackpad");

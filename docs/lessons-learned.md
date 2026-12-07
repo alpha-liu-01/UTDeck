@@ -2360,3 +2360,15 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   but never sent, so in this mode the pad has no guide button at all. Left as it is (the maintainer, 2026-12-06):
   such a pad opens the menu by touch, once Linux games have it. Lesson: read a pad's key list (`/proc/bus/input/devices`,
   its `B: KEY=` bits) and then its events before trusting a button's code; a declared key need not exist.
+- **Desk Job read the touch screen as a joystick, past the touch controls (L16 step 3, 2026-12-06; fix built).**
+  With the port's Xwayland sorting the fingers (P16; its log read the layout, and its X11 test client got no press
+  for a finger on a control), a tap on a control still acted in Desk Job at the same time, and the in-game menu
+  could not be used by touch. The game had the touch panel's event node open (seen in step 1). In Steam's container
+  the game's SDL (2.0.18) turns udev off ("Container detected") and guesses each event node's kind from its bits;
+  the Ace 5's panel declares BTN_0-BTN_8 besides BTN_TOUCH, and SDL takes any device with BTN_1 for a joystick. So
+  the game read the panel directly, before Xwayland. Steam's `SDL_GAMECONTROLLER_IGNORE_DEVICES` alone cannot drop
+  it: SDL 2 skips a joystick only when it also has a controller mapping. `utdeck-linux` now gives each touch screen
+  an empty mapping under the GUID SDL makes for it and puts its ids on the list. Lesson: a finger can reach a game by
+  more than one road (the compositor and the raw device); for a sandboxed game, check what its input library makes
+  of every node it can open (`/proc/bus/input/devices` against the library's own guessing rules, read in its source
+  for the version the game ships).

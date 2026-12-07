@@ -106,12 +106,13 @@ Page {
         {id: "trackpad", title: i18n.tr("Touch as a trackpad"), subtitle: i18n.tr("A finger moves the mouse like a laptop's touchpad instead of jumping to where it touches: for games that turn the camera with the mouse. Tap to click, two fingers to right-click or scroll. Its speed is in the in-game menu.")}
     ]
     // The rows shown: the CPU boost's is left out while a clock profile is set (it is off then), and
-    // filling the screen, the touch controls and the trackpad for a Linux game (Wine settings: Wine sorts the fingers).
+    // filling the screen and the trackpad for a Linux game (Wine settings; its touch controls are sorted by the
+    // port's Xwayland, stage 8, L16).
     // Their states stay in switches, so nothing is lost when a row comes back.
     function shownRows() {
         return page.switchRows.filter(function(r) {
             return (r.id !== "boost" || !page.profileActive) &&
-                   ((r.id !== "fill" && r.id !== "touch" && r.id !== "trackpad") || !page.linuxGame)
+                   ((r.id !== "fill" && r.id !== "trackpad") || !page.linuxGame)
         })
     }
 

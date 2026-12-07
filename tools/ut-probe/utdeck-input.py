@@ -465,7 +465,8 @@ class Menu:
                           "choices": [(str(p), "%d %%" % p) for p in range(50, 151, 10)], "now": "100"})
             touch.append({"key": "topacity", "label": "Controls opacity",
                           "choices": [(str(p), "%d %%" % p) for p in (25, 50, 75, 100)], "now": "100"})
-        if os.environ.get("UTDECK_TOUCH_LAYOUT", ""):   # stage 8.5: a mouse finger moves to it, or as a trackpad
+        # stage 8.5: a mouse finger moves to it, or as a trackpad (Wine's: not for a Linux game, L16)
+        if os.environ.get("UTDECK_TOUCH_LAYOUT", "") and os.environ.get("UTDECK_NATIVE", "0") != "1":
             mouse = os.environ.get("UTDECK_TOUCH_MOUSE", "")
             touch.append({"key": "mouse", "label": "Touch as mouse",
                           "choices": [("direct", "Direct"), ("trackpad", "Trackpad")],
@@ -552,7 +553,7 @@ class Menu:
         self.write()
         log("menu: open")
 
-    def close(self):
+    def close(self, why=""):
         if not self.shown:
             return
         self.shown = False
@@ -564,7 +565,7 @@ class Menu:
         except FileNotFoundError:
             pass
         self.release_by = time.monotonic() + 5.0
-        log("menu: closed")
+        log("menu: closed%s" % (" (%s)" % why if why else ""))
 
     def release_if_rest(self, ctl):
         """After the menu closed: let the controllers go once they are at rest (at most 5 s later)."""
@@ -643,7 +644,7 @@ class Menu:
         elif key in self.actions:
             self.actions[key]()
         elif key == "resume":
-            self.close()
+            self.close("Resume")
         elif key == "quit":
             if self.quit_state is None:
                 self.quit_state = "confirm"
@@ -666,7 +667,7 @@ class Menu:
     def back(self):
         """From a page to the main one, its line selected; on the main page, B closes the menu."""
         if self.page == "main":
-            self.close()
+            self.close("B")
             return
         main = self.pages["main"]
         self.turn("main", next((i for i, l in enumerate(main) if l.get("page") == self.page), 0))
@@ -694,7 +695,7 @@ class Menu:
         if panel is None or value is None or len(rows) != len(self.lines):
             return
         if fx > panel:
-            self.close()
+            self.close("a tap outside it, at %.2f, %.2f" % (fx, fy))
             return
         hit = [i for i, (top, bottom) in enumerate(rows) if top <= fy < bottom]
         if not hit:
@@ -788,7 +789,7 @@ def menu_step(menu, ctl, action):
     elif not menu.shown:
         return
     elif action == "shut":
-        menu.close()
+        menu.close("Home")
     elif action == "close":                  # B: back to the main page, or closed from there
         menu.back()
     elif action == "a":
@@ -1662,12 +1663,12 @@ def run(parent=None, want_pad=True, want_menu=False):
                 menu.local["topacity"] = lambda v: touch.set_opacity(v) or True
 
                 def edit():
-                    menu.close()
+                    menu.close("Edit the controls")
                     touch.start_edit()
                 menu.actions["tedit"] = edit
 
                 def keyboard():                      # stage 8.6
-                    menu.close()
+                    menu.close("Keyboard")
                     touch.show_keyboard()
                 menu.actions["kbd"] = keyboard
                 # the edit mode and the keyboard keep the input held after the menu closed: every finger comes

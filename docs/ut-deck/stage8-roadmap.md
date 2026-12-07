@@ -861,3 +861,29 @@ on a control never reach the game), not a UTDeck-only stopgap; the menu for **al
   maintainer); such a pad gets the menu by touch with step 3. **For step 2 (P16):** the running Desk Job had the touch
   panel's event node (`/dev/input/event6`) open as well as the pad's: its SDL opens event nodes itself, so sorting
   the fingers in Xwayland may not be all; what the game does with that node is to check while building P16.
+- 2026-12-06: **step 2 done in the port** (giuliac-ut `1acafbc`, `xwayland-0007`, Xwayland `66163a00...` in the image on
+  the Ace 5; see `stage6-port-items-for-giuliac-ut.md`, P16, "Done in the port"). It needs nothing set from UTDeck: it
+  finds the helper by the fixed names the helper already keeps (`touch`, `touch.on`, `touch.layout`, `menu.hold` in
+  `$XDG_RUNTIME_DIR/utdeck-input/`). **Changed from the ask (the maintainer's choice):** fingers are looked up on the
+  whole screen, bars included, as in Wine; for a game picture with bars (a 16:9 mode) MangoHud's drawing, inside the
+  picture, and the lookup then disagree, in Wine and X11 alike, until UTDeck draws the controls outside the picture
+  (open; Desk Job's 1576x720 is screen-shaped, so not for this test).
+- 2026-12-06: **step 3 built** (app 0.3.96, not yet on the phone): `game-run.sh` gives a Steam Linux game the layout
+  and the socket (the menu by touch) where `/usr/bin/Xwayland` has P16 and the x86 MangoHud draws the controls,
+  else a log line saying which is missing; the virtual pad only then; the app's "Touch controls" switch shown for
+  Linux games (the trackpad's stays hidden: it is Wine's), and the menu's "Touch as mouse" and trackpad speed lines
+  left out for them. To check live: Steam Input passing the virtual pad on (as for Windows games), and whether the
+  game's own SDL reading the touch panel's event node gives it the fingers on the controls anyway.
+- 2026-12-06: **0.3.96 on the Ace 5, Desk Job by touch:** Xwayland read the layout ("UTDeck touch controls: 14"), the
+  controls drew and worked, the menu opened from its button; but a tap on a control also acted in the game, and
+  the menu could not be used by touch (it closed within a second, three times). Cause: the game's SDL, without udev
+  in Steam's container, takes the touch panel for a joystick (it declares BTN_0-BTN_8) and reads it directly (see
+  lessons-learned). Fix (app 0.3.97, not yet on the phone): `utdeck-linux` hides every touch screen from the game's
+  SDL (an empty controller mapping for its GUID, its ids on `SDL_GAMECONTROLLER_IGNORE_DEVICES`;
+  `UTDECK_TOUCHSCREEN_HIDE=0` turns it off for a game); the helper now logs why the menu closed.
+- 2026-12-06: **step 3 done, and with it L16** (0.3.97 on the Ace 5, Desk Job, the maintainer): `utdeck-linux` hid the
+  touch panel ("touch screen hidden from the game's SDL: touchpanel"); taps on the controls no longer act in the game,
+  the sticks and buttons drive it (Steam took the virtual pad and served Desk Job with it), and the menu opens from
+  its touch button and answers taps (log: "menu: closed (a tap outside it, at 0.46, 0.60)"). Open, for later: the
+  controls' drawing against their places for a game picture with bars (above), and a pad without a guide button
+  (the T6) now has the menu by touch.

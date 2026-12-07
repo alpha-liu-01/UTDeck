@@ -252,15 +252,30 @@ fi
 # Touch controls (stage 8.3): UTDECK_TOUCH_CONTROLS=1 (the game's page) puts an on-screen gamepad over a Windows
 # game. UTDeck's Wine sends the fingers on its controls (the layout file, touch-default.layout) to the input
 # helper's socket, the helper works its virtual pad with them (below), and UTDeck's MangoHud draws them. A finger
-# elsewhere stays the mouse. Not for native or Linux programs (Wine sorts the fingers), nor an install script.
+# elsewhere stays the mouse. Not for an install script.
 # Every Windows game with the menu gets the layout and the socket, for the menu by touch: with the controls off
 # (or none), a tap shows the layout's menu button for 3 s, and a tap on it opens the menu.
+# A Steam Linux game (stage 8, L16 step 3): the same, where the phone's Xwayland sorts the fingers (port item P16:
+# it finds the helper's files by fixed names in $XDG_RUNTIME_DIR/utdeck-input/, so it needs nothing from here)
+# and the x86 system's MangoHud can draw the controls; utdeck-linux shows the folder to Steam's container.
+# Not for a Linux ARM64 program (nothing sorts its fingers for it yet).
 # Stage 8.4: the controls can be moved, hidden and resized per game (the menu's edit mode); the game's edits are
 # kept in utdeck-touch.conf next to its utdeck-env, and the helper writes the working layout (the default with
 # the edits) into its folder, which Wine and MangoHud read (UTDECK_TOUCH_LAYOUT); the helper reads the default
 # (UTDECK_TOUCH_DEFAULT) and the edits (UTDECK_TOUCH_CONF).
-touch=0
-if [ $menu = 1 ] && [ $NATIVE = 0 ] && [ -f "$W/touch-default.layout" ]; then
+touch=0 touch_ok=0
+if [ $menu = 1 ] && [ -f "$W/touch-default.layout" ]; then
+    if [ $NATIVE = 0 ]; then touch_ok=1
+    elif [ "$MACH" = chain ]; then
+        if ! grep -q "/utdeck-input" /usr/bin/Xwayland 2> /dev/null; then
+            echo "touch controls: off: this system's Xwayland does not send fingers on them to UTDeck (port item P16)" >> $B.log
+        elif ! grep -q UTDECK_TOUCH_LAYOUT "$MH_LIB" 2> /dev/null; then
+            echo "touch controls: off: the x86 system's MangoHud cannot draw them (update the x86 system)" >> $B.log
+        else touch_ok=1
+        fi
+    fi
+fi
+if [ $touch_ok = 1 ]; then
     tdir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/utdeck-input
     export UTDECK_TOUCH_LAYOUT=$tdir/touch.layout UTDECK_TOUCH_SOCKET=$tdir/touch \
         UTDECK_TOUCH_DEFAULT=$W/touch-default.layout
@@ -559,7 +574,9 @@ fi
 # file ($B.menu: the service requests to replace, the clock ceilings, where the game's settings are kept),
 # and are written into the game's utdeck-env, so its page shows what the menu set.
 IP= in_args=
-[ "${UTDECK_TOUCH_CONTROLS:-0}" = 1 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] && in_args=--pad
+# (a Linux game: only where its fingers can reach the pad, touch=1 above)
+[ "${UTDECK_TOUCH_CONTROLS:-0}" = 1 ] && [ "${UTDECK_SETUP_RUN:-0}" != 1 ] \
+    && { [ "$MACH" != chain ] || [ $touch = 1 ]; } && in_args=--pad
 if [ $menu = 1 ]; then
     in_args="$in_args --menu"
     title= envf=

@@ -45,9 +45,9 @@ the app switcher.
   x86-64, and so on), with a per-game override.
 - **Controllers** over USB and Bluetooth (Xbox-style pads and others), and the whole app usable with
   a controller.
-- **In-game menu** (the controller's Home button; in Windows games also a tap on the small button that shows after a touch): frame rate
+- **In-game menu** (the controller's Home button, or a tap on the small button that shows after a touch): frame rate
   limit, performance overlay, performance level, touch controls, quit.
-- **Touch controls** for Windows games: on-screen sticks and buttons you can move and resize. They step aside
+- **Touch controls** for Windows games and Steam's Linux games (for Linux games the phone's port must support them): on-screen sticks and buttons you can move and resize. They step aside
   when a real controller connects and come back when it leaves.
 - **Per-game settings**: Wine base (Wine 11 or Proton 11's Wine), resolution (lower resolutions are scaled to
   the full screen), launch options, frame limit, overlay, performance level, and CPU and GPU clock limits for
@@ -64,7 +64,7 @@ The notes for each are in [docs/ut-deck/](docs/ut-deck/).
 
 ## Not yet
 
-- Linux games have no touch controls or in-game menu yet, and Linux ARM64 builds of games are not used yet.
+- Linux ARM64 builds of games are not used yet.
 - Steam's own interface (store, friends, Big Picture) is not shown: UTDeck's app replaces it.
 - Games with kernel-level anti-cheat do not run (as on any Wine-based setup).
 - UTDeck is not in the OpenStore: it needs an unconfined app (it starts Steam, Wine and its own services),

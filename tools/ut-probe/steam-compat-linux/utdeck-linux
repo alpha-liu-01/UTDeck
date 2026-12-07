@@ -168,7 +168,8 @@ if [ -n "${UTDECK_DISPLAY_TIMING:-}" ] && [ -d "${UTDECK_DISPLAY_TIMING%/*}" ]; 
 fi
 # The in-game menu (stage 8, L16): MangoHud reads the menu's file (UTDECK_MENU_FILE, from game-run.sh) and
 # writes where its lines are next to it ("<menu file>.geom", for taps), so the helper's folder is shown to the
-# container writable, at the same path.
+# container writable, at the same path. The touch controls' files (L16 step 3: touch.layout, touch.on,
+# touch-state, from game-run.sh's UTDECK_TOUCH_LAYOUT and UTDECK_TOUCH_SOCKET) are in the same folder.
 if [ -n "${UTDECK_MENU_FILE:-}" ] && [ -d "${UTDECK_MENU_FILE%/*}" ]; then
     export PRESSURE_VESSEL_FILESYSTEMS_RW="${PRESSURE_VESSEL_FILESYSTEMS_RW:+$PRESSURE_VESSEL_FILESYSTEMS_RW:}${UTDECK_MENU_FILE%/*}"
     log "  menu: the helper's folder (${UTDECK_MENU_FILE%/*}) shown to the container"
@@ -217,6 +218,64 @@ elif [ -n "${SDL_GAMECONTROLLER_IGNORE_DEVICES:-}" ] || [ -n "${SteamVirtualGame
     unset SteamVirtualGamepadInfo
     export SDL_GAMECONTROLLER_IGNORE_DEVICES=0x28de/0x11ff SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD=0
     log "  Steam Input: no Steam focus, so the real controllers are passed to the game, Steam's virtual one hidden"
+fi
+# The phone's touch screen is not a joystick (stage 8, L16 step 3). In Steam's container the game's SDL has no udev
+# and guesses each event node's kind from its buttons: a touch panel that also reports BTN_0-BTN_9 (the Ace 5's
+# does) is taken as a joystick, and the game reads every finger straight from the panel, past UTDeck's touch
+# controls and its in-game menu (Desk Job, 2026-12-06). SDL 2 skips a joystick only when it has a controller
+# mapping and is on SDL_GAMECONTROLLER_IGNORE_DEVICES, so each touch screen (a direct device with multi-touch
+# positions) gets an empty mapping under the GUID SDL makes for it, and its vendor/product on the list (0x0000/0x0000
+# where it has no vendor id: SDL then names the GUID after the device and reads no ids from it). A game's own
+# SDL_GAMECONTROLLERCONFIG lines (Steam's) are kept, these are added after them. UTDECK_TOUCHSCREEN_HIDE=0 (the
+# game's utdeck-env) leaves them as they are.
+if [ "${UTDECK_TOUCHSCREEN_HIDE:-1}" != 0 ]; then
+    ts=$(python3 -I - <<'PY' 2>> "$LOG"
+import re
+dev = {}
+def done(d):
+    b = d.get("B", {})
+    prop = int(b.get("PROP", "0"), 16)
+    absw = [int(w, 16) for w in b.get("ABS", "0").split()][::-1]
+    mt = len(absw) > 0x35 // 64 and absw[0x35 // 64] >> (0x35 % 64) & 1
+    if not (prop & 2 and mt and "I" in d):
+        return
+    bus, ven, pro, ver = (int(d["I"][k], 16) for k in ("Bus", "Vendor", "Product", "Version"))
+    name = d.get("N", "")
+    g = bus.to_bytes(2, "little") + b"\0\0"
+    if ven and pro:
+        g += b"".join(v.to_bytes(2, "little") + b"\0\0" for v in (ven, pro, ver))
+    else:
+        g += name.encode()[:11].ljust(12, b"\0")
+    print("%s %04x/%04x %s" % (g.hex(), ven if ven and pro else 0, pro if ven and pro else 0,
+                               re.sub(r"[^A-Za-z0-9 ._-]", "", name).strip() or "touchscreen"))
+for line in open("/proc/bus/input/devices").read().splitlines() + [""]:
+    if not line.strip():
+        if dev:
+            done(dev)
+        dev = {}
+    elif line.startswith("I:"):
+        dev["I"] = dict(kv.split("=") for kv in line[2:].split())
+    elif line.startswith("N:"):
+        dev["N"] = line.split("=", 1)[1].strip().strip('"')
+    elif line.startswith("B:"):
+        k, v = line[2:].strip().split("=", 1)
+        dev.setdefault("B", {})[k] = v
+PY
+)
+    if [ -n "$ts" ]; then
+        maps= ids=
+        while read -r guid vidpid name; do
+            maps="$maps$guid,$name,platform:Linux,
+"
+            ids="${ids:+$ids,}0x${vidpid%/*}/0x${vidpid#*/}"
+            log "  touch screen hidden from the game's SDL: $name ($guid, $vidpid)"
+        done <<EOF
+$ts
+EOF
+        export SDL_GAMECONTROLLERCONFIG="${SDL_GAMECONTROLLERCONFIG:+$SDL_GAMECONTROLLERCONFIG
+}$maps"
+        export SDL_GAMECONTROLLER_IGNORE_DEVICES="${SDL_GAMECONTROLLER_IGNORE_DEVICES:+$SDL_GAMECONTROLLER_IGNORE_DEVICES,}$ids"
+    fi
 fi
 
 # The session's X display, if its socket is there and its server offers DRI3 (asked with Python's
