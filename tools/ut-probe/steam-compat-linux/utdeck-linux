@@ -322,6 +322,15 @@ if [ "$WINDOW" = x11 ] && [ -n "$XD" ]; then
     # (P17) scales that smaller picture to the screen: Desk Job at 1576x720, 6.2 W instead of 8-10 W. A game
     # that takes its window's size gets it as before. UTDECK_X11_ANY_EXTENT=0 in a game's utdeck-env turns it off.
     export UTDECK_X11_ANY_EXTENT=${UTDECK_X11_ANY_EXTENT:-1}
+    # Stage 8, after L16: UTDeck's MangoHud does that scaling itself (its patch 0013), so that its overlay (the
+    # touch controls, the menu) is drawn over the whole screen at the screen's resolution, bars included, where
+    # the port's Xwayland looks the controls up (P16); Xwayland then gets a window-sized picture. fit (aspect
+    # kept, black bars), stretch or center; off leaves it to Xwayland. UTDECK_LAYER_SCALE (or UTDECK_SCALE) in
+    # a game's utdeck-env chooses. A MangoHud without 0013 ignores it.
+    if [ "$UTDECK_X11_ANY_EXTENT" != 0 ]; then
+        export UTDECK_LAYER_SCALE=${UTDECK_LAYER_SCALE:-${UTDECK_SCALE:-fit}}
+        log "  scaling: a smaller picture scaled by UTDeck's MangoHud ($UTDECK_LAYER_SCALE)"
+    fi
 else
     export SDL_VIDEODRIVER=wayland
     export SDL_DYNAMIC_API=/usr/lib/x86_64-linux-gnu/libSDL2-2.0.so.0
@@ -410,7 +419,7 @@ if [ "$THUNKS" != off ]; then
     log "  FEX thunks: $THUNKS (FEX_APP_CONFIG $cfg: $(cat "$cfg")), the runtime's ARM64 Mesa $G"
 fi
 
-env | grep -E '^(STEAM_COMPAT_[A-Z_]+|SteamAppId|SteamGameId|STEAM_RUNTIME[A-Z_]*|PRESSURE_VESSEL_[A-Z_]+|FEX_[A-Z_]+|LD_LIBRARY_PATH|LD_PRELOAD|VK_[A-Z_]+|__EGL_VENDOR_LIBRARY_FILENAMES|MESA_[A-Z_]+|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|SDL_VIDEODRIVER|SDL_DYNAMIC_API|SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS|UTDECK_X11_ANY_EXTENT|MANGOHUD|MANGOHUD_CONFIGFILE|UTDECK_MENU_FILE|UTDECK_TOUCH_[A-Z_]+|SDL_JOYSTICK_HIDAPI[A-Z0-9_]*|vblank_mode|DESKTOP_FILE_HINT|UTDECK_IN_SCOPE|PWD)=' \
+env | grep -E '^(STEAM_COMPAT_[A-Z_]+|SteamAppId|SteamGameId|STEAM_RUNTIME[A-Z_]*|PRESSURE_VESSEL_[A-Z_]+|FEX_[A-Z_]+|LD_LIBRARY_PATH|LD_PRELOAD|VK_[A-Z_]+|__EGL_VENDOR_LIBRARY_FILENAMES|MESA_[A-Z_]+|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|SDL_VIDEODRIVER|SDL_DYNAMIC_API|SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS|UTDECK_X11_ANY_EXTENT|UTDECK_LAYER_SCALE|MANGOHUD|MANGOHUD_CONFIGFILE|UTDECK_MENU_FILE|UTDECK_TOUCH_[A-Z_]+|SDL_JOYSTICK_HIDAPI[A-Z0-9_]*|vblank_mode|DESKTOP_FILE_HINT|UTDECK_IN_SCOPE|PWD)=' \
     | sed 's/^/  env: /' | sort >> "$LOG"
 # The thunks' script goes last, after scout's entry point (which sets scout's library path), right
 # before the game's command.

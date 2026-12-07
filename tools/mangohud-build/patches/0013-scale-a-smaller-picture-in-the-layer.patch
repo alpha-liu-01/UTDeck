@@ -1,0 +1,447 @@
+UTDeck (stage 8, after L16): a picture smaller than its window scaled by the layer, the overlay over the whole window.
+
+A game made for the Steam Deck (Aperture Desk Job) draws at its resolution setting into a swapchain smaller than
+its window and leaves the scaling to the compositor. On Xwayland that is UTDeck's Mesa (patch 0013:
+UTDECK_X11_ANY_EXTENT leaves the surface's currentExtent undefined and keeps the window's size as maxImageExtent)
+and the port's Xwayland, which scales the picture to the screen with black bars where its shape differs. Scaled
+after this layer, the overlay was drawn at the picture's resolution (UTDeck's touch controls at 540 lines on a
+1264-line screen) and only inside the picture, while the port's Xwayland looks the controls up on the whole
+screen (port item P16): with bars, the controls were drawn away from where they work.
+
+With UTDECK_LAYER_SCALE (fit, the default for any other value; stretch; center; off or unset: nothing changes),
+as UTDeck's Wine does for Windows games (its patch 0006): when the surface's currentExtent is undefined and the
+swapchain asked for is smaller than maxImageExtent, the swapchain is made at maxImageExtent (the window's size),
+the game gets images of its own size (vkGetSwapchainImagesKHR, same count, its format, usage, flags and format
+list), and on each present the layer copies the game's image into the window-sized one (vkCmdBlitImage, linear
+where the format allows, black around it), then draws the overlay over the whole window at its resolution; the
+copy is submitted even when the overlay draws nothing. Logged: "UTDeck: the game's WxH picture scaled by the
+layer to ...". A format that cannot be blitted, or no memory for the game's images: the swapchain as asked.
+
+--- a/src/vulkan.cpp
++++ b/src/vulkan.cpp
+@@ -194,6 +194,16 @@
+    struct swapchain_stats sw_stats;
+ 
+    bool utdeck_menu;   /* UTDeck: the in-game menu is open (looked at once a picture, in before_present) */
++
++   /* UTDeck: a picture smaller than its window, scaled here (utdeck_scale_*): the game draws into
++    * app_images of its own size, the swapchain has the window's size, and each present copies the
++    * picture into it (dst, black around) before the overlay is drawn over the whole window */
++   bool scaled;
++   VkExtent2D app_extent;
++   std::vector<VkImage> app_images;
++   std::vector<VkDeviceMemory> app_mems;
++   VkRect2D dst;
++   VkFilter filter;
+ };
+ 
+ // single global lock, for simplicity
+@@ -831,6 +841,236 @@
+     *buffer_size = new_size;
+ }
+ 
++/* UTDeck: the layer's scaling (UTDECK_LAYER_SCALE: fit, the default when set, stretch, center, off).
++ * A game made for the Steam Deck draws at its resolution setting into a swapchain smaller than its
++ * window and leaves the scaling to the compositor; on Xwayland that is UTDeck's Mesa (0013:
++ * UTDECK_X11_ANY_EXTENT leaves currentExtent undefined and keeps the window's size as maxImageExtent)
++ * and the port's Xwayland. Scaled after this layer, the overlay (UTDeck's touch controls and menu)
++ * would be drawn at the picture's resolution and only inside the picture, not on its bars. So the
++ * scaling is done here, as UTDeck's Wine does for Windows games (its patch 0006): the swapchain is
++ * made at the window's size, the game gets images of the size it asked for, and each present
++ * copies the picture into the window-sized image, scaled, black around it, before the overlay. */
++static int utdeck_scale_mode()
++{
++   const char *s = getenv("UTDECK_LAYER_SCALE");
++   if (!s || !*s || !strcmp(s, "off") || !strcmp(s, "0"))
++      return 0;
++   if (!strcmp(s, "stretch"))
++      return 2;
++   if (!strcmp(s, "center"))
++      return 3;
++   return 1;
++}
++
++static const char *utdeck_scale_name(int mode)
++{
++   return mode == 2 ? "stretch" : mode == 3 ? "center" : "fit";
++}
++
++static void utdeck_scale_free(struct swapchain_data *data)
++{
++   struct device_data *device_data = data->device;
++   for (size_t i = 0; i < data->app_images.size(); i++) {
++      device_data->vtable.DestroyImage(device_data->device, data->app_images[i], NULL);
++      device_data->vtable.FreeMemory(device_data->device, data->app_mems[i], NULL);
++   }
++   data->app_images.clear();
++   data->app_mems.clear();
++   data->scaled = false;
++}
++
++/* The game's images, after setup_swapchain_data has the window-sized ones; false: not scaled */
++static bool utdeck_scale_setup(struct swapchain_data *data, const VkSwapchainCreateInfoKHR *app_info,
++                               int mode, VkFilter filter)
++{
++   struct device_data *device_data = data->device;
++   VkImageCreateInfo ici = {};
++   VkImageFormatListCreateInfo list = {};
++   ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
++   if (app_info->flags & VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR) {
++      ici.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
++      vk_foreach_struct(item, app_info->pNext) {
++         if (item->sType == VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO) {
++            list = *(const VkImageFormatListCreateInfo *)item;
++            list.pNext = NULL;
++            ici.pNext = &list;
++         }
++      }
++   }
++   ici.imageType = VK_IMAGE_TYPE_2D;
++   ici.format = app_info->imageFormat;
++   ici.extent = { app_info->imageExtent.width, app_info->imageExtent.height, 1 };
++   ici.mipLevels = 1;
++   ici.arrayLayers = 1;
++   ici.samples = VK_SAMPLE_COUNT_1_BIT;
++   ici.tiling = VK_IMAGE_TILING_OPTIMAL;
++   ici.usage = app_info->imageUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
++   ici.sharingMode = app_info->imageSharingMode;
++   ici.queueFamilyIndexCount = app_info->queueFamilyIndexCount;
++   ici.pQueueFamilyIndices = app_info->pQueueFamilyIndices;
++   ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
++
++   for (size_t i = 0; i < data->images.size(); i++) {
++      VkImage image = VK_NULL_HANDLE;
++      VkDeviceMemory mem = VK_NULL_HANDLE;
++      VkMemoryRequirements req;
++      VkMemoryAllocateInfo alloc = {};
++      if (device_data->vtable.CreateImage(device_data->device, &ici, NULL, &image) != VK_SUCCESS)
++         break;
++      device_data->vtable.GetImageMemoryRequirements(device_data->device, image, &req);
++      alloc.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
++      alloc.allocationSize = req.size;
++      alloc.memoryTypeIndex = vk_memory_type(device_data, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
++                                             req.memoryTypeBits);
++      if (alloc.memoryTypeIndex == 0xFFFFFFFF ||
++          device_data->vtable.AllocateMemory(device_data->device, &alloc, NULL, &mem) != VK_SUCCESS ||
++          device_data->vtable.BindImageMemory(device_data->device, image, mem, 0) != VK_SUCCESS) {
++         device_data->vtable.DestroyImage(device_data->device, image, NULL);
++         if (mem)
++            device_data->vtable.FreeMemory(device_data->device, mem, NULL);
++         break;
++      }
++      data->app_images.push_back(image);
++      data->app_mems.push_back(mem);
++   }
++   if (data->app_images.size() != data->images.size()) {
++      utdeck_scale_free(data);
++      return false;
++   }
++
++   const unsigned W = data->width, H = data->height;
++   const unsigned w = app_info->imageExtent.width, h = app_info->imageExtent.height;
++   unsigned dw = W, dh = H;
++   if (mode == 1) {
++      if ((uint64_t) w * H > (uint64_t) h * W)
++         dh = (unsigned) (((uint64_t) h * W + w / 2) / w);
++      else
++         dw = (unsigned) (((uint64_t) w * H + h / 2) / h);
++   } else if (mode == 3) {
++      dw = w;
++      dh = h;
++   }
++   data->dst.offset = { (int32_t) (W - dw) / 2, (int32_t) (H - dh) / 2 };
++   data->dst.extent = { dw, dh };
++   data->app_extent = app_info->imageExtent;
++   data->filter = filter;
++   data->scaled = true;
++   SPDLOG_INFO("UTDeck: the game's {}x{} picture scaled by the layer to {}x{} at {},{} of the {}x{} window ({})",
++               w, h, dw, dh, data->dst.offset.x, data->dst.offset.y, W, H, utdeck_scale_name(mode));
++   return true;
++}
++
++/* Records the copy: the game's image into the window-sized one, which is left in TRANSFER_DST_OPTIMAL */
++static void utdeck_scale_record(struct swapchain_data *data, VkCommandBuffer cmd, unsigned idx)
++{
++   struct device_data *device_data = data->device;
++   VkImageMemoryBarrier b[2] = {};
++   for (int i = 0; i < 2; i++) {
++      b[i].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
++      b[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++      b[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++      b[i].subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
++   }
++   b[0].srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
++   b[0].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
++   b[0].oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
++   b[0].newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
++   b[0].image = data->app_images[idx];
++   b[1].srcAccessMask = 0;
++   b[1].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++   b[1].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
++   b[1].newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
++   b[1].image = data->images[idx];
++   device_data->vtable.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
++                                          VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 2, b);
++
++   if (data->dst.extent.width != data->width || data->dst.extent.height != data->height) {
++      VkClearColorValue black = {};
++      VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
++      black.float32[3] = 1.0f;
++      device_data->vtable.CmdClearColorImage(cmd, data->images[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++                                             &black, 1, &range);
++      VkMemoryBarrier mb = {};
++      mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
++      mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++      mb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++      device_data->vtable.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
++                                             0, 1, &mb, 0, nullptr, 0, nullptr);
++   }
++
++   VkImageBlit blit = {};
++   blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
++   blit.srcOffsets[1] = { (int32_t) data->app_extent.width, (int32_t) data->app_extent.height, 1 };
++   blit.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
++   blit.dstOffsets[0] = { data->dst.offset.x, data->dst.offset.y, 0 };
++   blit.dstOffsets[1] = { data->dst.offset.x + (int32_t) data->dst.extent.width,
++                          data->dst.offset.y + (int32_t) data->dst.extent.height, 1 };
++   device_data->vtable.CmdBlitImage(cmd, data->app_images[idx], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++                                    data->images[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit,
++                                    data->filter);
++
++   /* the game's image back to the layout it presented it in */
++   b[0].srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
++   b[0].dstAccessMask = 0;
++   b[0].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
++   b[0].newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
++   device_data->vtable.CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
++                                          VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, b);
++}
++
++/* Nothing of the overlay to draw: the copy alone, submitted as the overlay's drawing would be */
++static struct overlay_draw *utdeck_scale_only(struct swapchain_data *data, struct queue_data *present_queue,
++                                              const VkSemaphore *wait_semaphores, unsigned n_wait_semaphores,
++                                              unsigned image_index)
++{
++   struct device_data *device_data = data->device;
++   struct overlay_draw *draw = get_overlay_draw(data, image_index);
++   VkCommandBufferBeginInfo begin = {};
++   begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
++   device_data->vtable.ResetCommandBuffer(draw->command_buffer, 0);
++   device_data->vtable.BeginCommandBuffer(draw->command_buffer, &begin);
++   utdeck_scale_record(data, draw->command_buffer, image_index);
++
++   VkImageMemoryBarrier imb = {};
++   imb.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
++   imb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++   imb.dstAccessMask = 0;
++   imb.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
++   imb.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
++   imb.image = data->images[image_index];
++   imb.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
++   imb.srcQueueFamilyIndex = device_data->graphic_queue->family_index;
++   imb.dstQueueFamilyIndex = present_queue->family_index;
++   if (imb.srcQueueFamilyIndex == imb.dstQueueFamilyIndex)
++      imb.srcQueueFamilyIndex = imb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++   device_data->vtable.CmdPipelineBarrier(draw->command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
++                                          VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &imb);
++   device_data->vtable.EndCommandBuffer(draw->command_buffer);
++
++   VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
++   VkSubmitInfo submit_info = {};
++   submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
++   if (n_wait_semaphores == 0 && device_data->graphic_queue->queue != present_queue->queue) {
++      submit_info.pWaitDstStageMask = &stage;
++      submit_info.signalSemaphoreCount = 1;
++      submit_info.pSignalSemaphores = &draw->cross_engine_semaphore;
++      device_data->vtable.QueueSubmit(present_queue->queue, 1, &submit_info, VK_NULL_HANDLE);
++      submit_info.waitSemaphoreCount = 1;
++      submit_info.pWaitSemaphores = &draw->cross_engine_semaphore;
++   } else {
++      submit_info.waitSemaphoreCount = n_wait_semaphores;
++      submit_info.pWaitSemaphores = wait_semaphores;
++   }
++   std::vector<VkPipelineStageFlags> stages(submit_info.waitSemaphoreCount, stage);
++   submit_info.pWaitDstStageMask = stages.data();
++   submit_info.commandBufferCount = 1;
++   submit_info.pCommandBuffers = &draw->command_buffer;
++   submit_info.signalSemaphoreCount = 1;
++   submit_info.pSignalSemaphores = &draw->semaphore;
++   device_data->vtable.QueueSubmit(device_data->graphic_queue->queue, 1, &submit_info, draw->fence);
++   return draw;
++}
++
+ static struct overlay_draw *render_swapchain_display(struct swapchain_data *data,
+                                                      struct queue_data *present_queue,
+                                                      const VkSemaphore *wait_semaphores,
+@@ -846,7 +1086,9 @@
+    if (!draw_data || draw_data->TotalVtxCount == 0 || (get_params()->no_display && !data->utdeck_menu))
+    {
+       make_imgui_contexts_current(saved_imgui_context);
+-      return nullptr;
++      /* UTDeck: a scaled picture is copied into the window on every present */
++      return data->scaled ? utdeck_scale_only(data, present_queue, wait_semaphores, n_wait_semaphores,
++                                              image_index) : nullptr;
+    }
+ 
+    struct overlay_draw *draw = get_overlay_draw(data, image_index);
+@@ -867,15 +1109,19 @@
+ 
+    ensure_swapchain_fonts(data, draw->command_buffer);
+ 
++   /* UTDeck: the scaled picture first (the window-sized image is then in TRANSFER_DST_OPTIMAL) */
++   if (data->scaled)
++      utdeck_scale_record(data, draw->command_buffer, image_index);
++
+    /* Bounce the image to display back to color attachment layout for
+     * rendering on top of it.
+     */
+    VkImageMemoryBarrier imb;
+    imb.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    imb.pNext = nullptr;
+-   imb.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
++   imb.srcAccessMask = data->scaled ? VK_ACCESS_TRANSFER_WRITE_BIT : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    imb.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+-   imb.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
++   imb.oldLayout = data->scaled ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    imb.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    imb.image = data->images[image_index];
+    imb.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+@@ -886,7 +1132,8 @@
+    imb.srcQueueFamilyIndex = present_queue->family_index;
+    imb.dstQueueFamilyIndex = device_data->graphic_queue->family_index;
+    device_data->vtable.CmdPipelineBarrier(draw->command_buffer,
+-                                          VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,
++                                          data->scaled ? VK_PIPELINE_STAGE_TRANSFER_BIT :
++                                                         VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,
+                                           VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,
+                                           0,          /* dependency flags */
+                                           0, nullptr, /* memory barriers */
+@@ -1085,7 +1332,10 @@
+       device_data->vtable.QueueSubmit(device_data->graphic_queue->queue, 1, &submit_info, draw->fence);
+    } else {
+       // wait in the fragment stage until the swapchain image is ready
+-      std::vector<VkPipelineStageFlags> stages_wait(n_wait_semaphores, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
++      // (UTDeck: in the copy, before everything, for a scaled picture)
++      std::vector<VkPipelineStageFlags> stages_wait(n_wait_semaphores, data->scaled ?
++                                                    VK_PIPELINE_STAGE_ALL_COMMANDS_BIT :
++                                                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+ 
+       VkSubmitInfo submit_info = {};
+       submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+@@ -1565,7 +1815,7 @@
+    swapchain_data->utdeck_menu = utdeck_menu_check() | utdeck_touch_check();
+ 
+    /* UTDeck: with the HUD hidden (no_display) n_frames stays 0, and the menu is drawn all the same */
+-   if (swapchain_data->sw_stats.n_frames > 0 || swapchain_data->utdeck_menu) {
++   if (swapchain_data->sw_stats.n_frames > 0 || swapchain_data->utdeck_menu || swapchain_data->scaled) {
+       compute_swapchain_display(swapchain_data);
+       draw = render_swapchain_display(swapchain_data, present_queue,
+                                       wait_semaphores, n_wait_semaphores,
+@@ -1636,10 +1886,56 @@
+    HUDElements.cur_present_mode = createInfo.presentMode;
+    SPDLOG_DEBUG("Present mode : {}", string_VkPresentModeKHR(HUDElements.cur_present_mode));
+ 
++   /* UTDeck: a picture smaller than its window is scaled here (utdeck_scale_mode): the window's size is
++    * the surface's maxImageExtent while its currentExtent is undefined (UTDeck's Mesa 0013 on Xwayland) */
++   int scale_mode = utdeck_scale_mode();
++   VkFilter scale_filter = VK_FILTER_LINEAR;
++   bool scale = false;
++   if (scale_mode && createInfo.imageArrayLayers == 1) {
++      VkSurfaceCapabilitiesKHR caps;
++      VkFormatProperties fmt;
++      auto& pd = device_data->instance->pd_vtable;
++      if (pd.GetPhysicalDeviceSurfaceCapabilitiesKHR && pd.GetPhysicalDeviceFormatProperties &&
++          pd.GetPhysicalDeviceSurfaceCapabilitiesKHR(device_data->physical_device, createInfo.surface,
++                                                     &caps) == VK_SUCCESS &&
++          caps.currentExtent.width == UINT32_MAX && caps.maxImageExtent.width < 16384 &&
++          caps.maxImageExtent.height < 16384 &&
++          (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) &&
++          createInfo.imageExtent.width <= caps.maxImageExtent.width &&
++          createInfo.imageExtent.height <= caps.maxImageExtent.height &&
++          (createInfo.imageExtent.width != caps.maxImageExtent.width ||
++           createInfo.imageExtent.height != caps.maxImageExtent.height)) {
++         pd.GetPhysicalDeviceFormatProperties(device_data->physical_device, createInfo.imageFormat, &fmt);
++         const VkFormatFeatureFlags need = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
++         if ((fmt.optimalTilingFeatures & need) == need) {
++            if (!(fmt.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT))
++               scale_filter = VK_FILTER_NEAREST;
++            scale = true;
++            createInfo.imageExtent = caps.maxImageExtent;
++            createInfo.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
++         } else {
++            SPDLOG_INFO("UTDeck: the game's picture not scaled by the layer: its format cannot be blitted");
++         }
++      }
++   }
++
+    VkResult result = device_data->vtable.CreateSwapchainKHR(device, &createInfo, pAllocator, pSwapchain);
+    if (result != VK_SUCCESS) return result;
+    struct swapchain_data *swapchain_data = new_swapchain_data(*pSwapchain, device_data);
+-   setup_swapchain_data(swapchain_data, pCreateInfo);
++   /* UTDeck: the overlay set up for the swapchain's real (window) size */
++   setup_swapchain_data(swapchain_data, scale ? &createInfo : pCreateInfo);
++   if (scale && !utdeck_scale_setup(swapchain_data, pCreateInfo, scale_mode, scale_filter)) {
++      /* the game's images could not be made: the swapchain again, at the game's size */
++      shutdown_swapchain_data(swapchain_data);
++      device_data->vtable.DestroySwapchainKHR(device, *pSwapchain, pAllocator);
++      destroy_swapchain_data(swapchain_data);
++      SPDLOG_INFO("UTDeck: the game's picture not scaled by the layer: no memory for its images");
++      createInfo.imageExtent = pCreateInfo->imageExtent;
++      result = device_data->vtable.CreateSwapchainKHR(device, &createInfo, pAllocator, pSwapchain);
++      if (result != VK_SUCCESS) return result;
++      swapchain_data = new_swapchain_data(*pSwapchain, device_data);
++      setup_swapchain_data(swapchain_data, pCreateInfo);
++   }
+ 
+    const VkPhysicalDeviceProperties& prop = device_data->properties;
+    swapchain_data->sw_stats.version_vk.major = VK_VERSION_MAJOR(prop.apiVersion);
+@@ -1696,11 +1992,41 @@
+    struct swapchain_data *swapchain_data =
+       FIND(struct swapchain_data, swapchain);
+ 
++   /* UTDeck: the game's images of a scaled picture, once the copies reading them are done */
++   if (swapchain_data->scaled) {
++      swapchain_data->device->vtable.DeviceWaitIdle(device);
++      utdeck_scale_free(swapchain_data);
++   }
+    shutdown_swapchain_data(swapchain_data);
+    swapchain_data->device->vtable.DestroySwapchainKHR(device, swapchain, pAllocator);
+    destroy_swapchain_data(swapchain_data);
+ }
+ 
++/* UTDeck: a scaled picture's swapchain gives the game its own images, of the size it asked for */
++static VkResult overlay_GetSwapchainImagesKHR(
++    VkDevice                                    device,
++    VkSwapchainKHR                              swapchain,
++    uint32_t*                                   pSwapchainImageCount,
++    VkImage*                                    pSwapchainImages)
++{
++   struct swapchain_data *swapchain_data = FIND(struct swapchain_data, swapchain);
++   if (!swapchain_data || !swapchain_data->scaled) {
++      struct device_data *device_data = FIND(struct device_data, device);
++      return device_data->vtable.GetSwapchainImagesKHR(device, swapchain, pSwapchainImageCount,
++                                                       pSwapchainImages);
++   }
++   const uint32_t n = swapchain_data->app_images.size();
++   if (!pSwapchainImages) {
++      *pSwapchainImageCount = n;
++      return VK_SUCCESS;
++   }
++   const uint32_t give = std::min(*pSwapchainImageCount, n);
++   for (uint32_t i = 0; i < give; i++)
++      pSwapchainImages[i] = swapchain_data->app_images[i];
++   *pSwapchainImageCount = give;
++   return give < n ? VK_INCOMPLETE : VK_SUCCESS;
++}
++
+ static VkResult overlay_QueuePresentKHR(
+     VkQueue                                     queue,
+     const VkPresentInfoKHR*                     pPresentInfo)
+@@ -2223,6 +2549,7 @@
+    ADD_HOOK(DestroySurfaceKHR),
+ #endif
+    ADD_HOOK(CreateSwapchainKHR),
++   ADD_HOOK(GetSwapchainImagesKHR),
+    ADD_HOOK(QueuePresentKHR),
+    ADD_HOOK(DestroySwapchainKHR),
+    ADD_HOOK(CreateSampler),

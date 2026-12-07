@@ -887,3 +887,27 @@ on a control never reach the game), not a UTDeck-only stopgap; the menu for **al
   its touch button and answers taps (log: "menu: closed (a tap outside it, at 0.46, 0.60)"). Open, for later: the
   controls' drawing against their places for a game picture with bars (above), and a pad without a guide button
   (the T6) now has the menu by touch.
+- 2026-12-06: **the controls over the whole screen for a scaled Linux game** (the maintainer: the controls must be
+  drawn where P16 looks them up, bars included, and Linux games' controls were drawn at the picture's resolution,
+  540 lines, while Windows games' are sharp over a low-resolution picture). Why: MangoHud draws into the image the
+  game presents, and the scaling (with the bars) came after it, in the port's Xwayland (P17); in Windows games
+  UTDeck's Wine scales before the layer (its patch 0006 makes the host swapchain window-sized), so MangoHud already
+  drew over the whole screen there. Fix: **MangoHud patch 0013** does the scaling for a picture smaller than its
+  window (the window's size from the surface's `maxImageExtent`, which Mesa 0013 keeps while `currentExtent` is
+  undefined): the swapchain at the window's size, the game's own images at its size, each present copied in
+  (linear, black around it, `fit`), then the overlay over the whole window. `utdeck-linux` sets
+  `UTDECK_LAYER_SCALE=fit` for X11 games with `UTDECK_X11_ANY_EXTENT` (a game's `UTDECK_LAYER_SCALE` or `UTDECK_SCALE`
+  wins; `off` leaves it to Xwayland). Built for both MangoHuds (x86-64 `023806d0...`, ARM64 `a30948ce...`, no
+  warning), app 0.3.98; not yet on the phone. A game that switches the X screen to a 16:9 mode (P15) is not
+  covered: its window itself is 16:9, so the layer has no larger window to draw in.
+- 2026-12-06: **0.3.98 with only the x86-64 MangoHud on the phone: nothing changed** (Desk Job at 1280x720: the
+  controls inside the picture, blurry, off their places; Xwayland still scaled, "presented 1280x720 to 2247x1264 at
+  266,0"; no line from the layer). Desk Job runs with FEX's Vulkan thunk, so its Vulkan calls go to the phone's
+  ARM64 loader and the layer that draws is the runtime's ARM64 MangoHud, not the x86 system's. The ARM64 build of
+  0013 goes into the runtime next.
+- 2026-12-06: **done: the ARM64 MangoHud 0013 in the runtime** (`a30948ce...`), Desk Job at 1280x720 (the maintainer):
+  the controls sharp, drawn where they work, on the bars too, all working. Log: "the game's 1280x720 picture scaled
+  by the layer to 2247x1264 at 266,0 of the 2780x1264 window (fit)", Mesa's swapchain at the window's size
+  (2780x1264), no scaling line from Xwayland, the menu answering taps; no GPU fault. Not measured yet: the power
+  and frame rate against Xwayland's scaling (same work, moved into the game's own GPU queue). Both MangoHud builds
+  go out with the next runtime and x86 system releases.

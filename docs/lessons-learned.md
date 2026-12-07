@@ -2372,3 +2372,13 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   more than one road (the compositor and the raw device); for a sandboxed game, check what its input library makes
   of every node it can open (`/proc/bus/input/devices` against the library's own guessing rules, read in its source
   for the version the game ships).
+- **A Linux game's touch controls were drawn inside its picture and at its resolution (2026-12-06; fixed).** With
+  P16 looking the controls up on the whole screen, a game picture with bars had its controls drawn away from where
+  they work, and Desk Job's controls were blurry (drawn at 540 lines). MangoHud draws into the image the game
+  presents; the port's Xwayland scaled that image afterwards and added the bars, so no image MangoHud could touch
+  had them. Windows games did not have it because UTDeck's Wine scales before the layer. Fix: MangoHud scales the
+  picture itself (its patch 0013, Wine 0006's design), so the overlay is drawn on the window-sized image. Lesson: an
+  overlay must sit after every scaling step, or what it draws and where input lands part ways; ask where the
+  picture gets its final size before deciding where to draw on it. The first try changed nothing: only the x86-64 MangoHud had been
+  pushed, but Desk Job runs with FEX's Vulkan thunk, which hands its Vulkan calls to the phone's ARM64 loader, so
+  the ARM64 MangoHud (the runtime's) is the layer that draws. With a thunk, the host's layers are the ones that run.
