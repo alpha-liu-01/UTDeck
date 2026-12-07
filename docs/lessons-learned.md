@@ -2409,3 +2409,19 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   last launch line was still the 21:41 wait, which Steam never answered in its log (its dialog was cancelled on
   its own screen). Fixed (app 0.3.100): that first read takes a launch's lines only when they are at most 120 s
   old.
+- **A Steam test ran the phone out of memory and took Bluetooth down (stage 8.8, 2026-12-06, open).** While
+  measuring Steam's interface on an Xwayland of UTDeck's own, 20 s after it started (right after a Steam on
+  Lomiri's Xwayland was stopped), systemd logged adbd killed by the OOM killer, Android's Bluetooth service died
+  ("bluebinder: Remote has died"), Bluetooth went off and would not come back ("Failed to set mode: Authentication
+  Failed"), and the connected DualSense disappeared; a restart was needed. The culprit is not known: the kernel's
+  log needs root, and by the time it was looked at memory was back (7.5 GB available). Lessons: a test that starts
+  a second copy of a 2 GB program waits until the first is fully gone (by its processes, not its unit); sample
+  memory every second during such a test, since afterwards the evidence is gone; and an out-of-memory kill on this
+  phone can take Android's services with it (here Bluetooth), not only the program that grew.
+- **Steam's interface fell to about 10 fps after its UI scale was changed (stage 8.8, 2026-12-06).** On the GPU
+  (ANGLE on Vulkan) Steam's interface was smooth; after the UI scale slider was moved it was slow everywhere,
+  Big Picture included. Not a leak: Steam's web log showed the GPU process crashing three times right at the change
+  ("exit_code=8704"), after which Chromium composites on the CPU; one thread (`VizCompositorThread`) was at 100 % and
+  the GPU idle at its lowest clock. A restart of Steam with the saved scale was smooth again. Lessons: when a
+  GPU-drawn program turns slow, look at the GPU's load (`gpu_busy_percentage`) next to the threads: an idle GPU and
+  one busy thread mean a software fallback, and a browser's own log says why (here, its GPU process crashes).

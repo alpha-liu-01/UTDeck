@@ -991,3 +991,59 @@ from `:50` to another display. The ways:
 **Exit test:** the store, a game's page and Big Picture used by touch and by controller at a smooth frame rate; then
 a game started and played, with Steam's memory back down during it; then Steam's interface again after the game.
 
+**Step 1, the measurement (2026-12-06, the Ace 5; the maintainer at the phone; `steam88.sh` in the session's
+scratch folder, nothing kept on the phone).** Hidden Steam as a baseline: 5 % of one core, 722 MB, the phone at
+1.70 W with the screen on.
+- **A: Steam on Lomiri's Xwayland (`:0`), as Valve ships it.** Its web helper draws through ANGLE (Chromium's
+  OpenGL layer, Steam's own `libGLESv2.so`) on the system's GLX: llvmpipe, five threads busy. 379 % of one core,
+  4.44 W, 2.7 GB; about 2 fps (the maintainer). Its windows (main, an ad, chat) each full-screen under Lomiri's top bar.
+- **B1: the same with Steam's own switches `-cef-use-vulkan -cef-force-gpu`** (found in Steam's binaries; editing
+  Valve's `steamwebhelper.sh` does not work: Steam puts its own back when it starts). ANGLE on Vulkan, the GPU
+  process on UTDeck's Turnip (`libvulkan_freedreno.so` from the runtime): **so Steam's interface can be drawn by
+  the GPU with no change to Steam or Mesa.** 155 % of one core, 3.01 W, 2.0 GB; "much smoother, probably more
+  than 60 fps" (the maintainer). Two faults, both from Lomiri's X11 window handling, not the GPU: the left third
+  answered neither touch nor the DualSense's trackpad, and a scroll stopped part-way. Steam's windows were at
+  x -758, y 530 on the (by then landscape) 2780x1264 X screen: placed while it was portrait and never moved, so
+  points left of 758 or below about 730 in the window fell outside the X screen.
+- **C: Steam inside an Xwayland of UTDeck's own** (`Xwayland :51 -geometry 2780x1264 -fullscreen`, the port's
+  binary: rootful, with DRI3). Steam's windows at 0,0; the GPU process on Turnip; 67 % of one core, 1.9 GB. But
+  the maintainer saw only Steam's chat window, and **20 s in, the kernel ran out of memory**: systemd logged adbd
+  killed by the OOM killer, Android's Bluetooth service died with it ("bluebinder: Remote has died", then
+  "Turning bluetooth off"), turning Bluetooth back on failed ("Authentication Failed"), and the DualSense was
+  gone; the phone was restarted. Which process took the memory is not known (the kernel's log needs root;
+  afterwards 7.5 GB were available and GPU memory per process was small). Candidates: round B1's Steam
+  (about 2 GB) still ending while round C's started, or the rootful Xwayland, which also logged "missing
+  viewport support in the compositor, ignoring fullscreen".
+
+- **C again, after a restart of the phone** (the old Steam fully gone first; memory logged every second, with a
+  stop below 1.5 GB available): memory steady at about 7.0 GB available, Steam's web helpers 1.7 GB, the Xwayland
+  65-112 MB; **no spike**, so the out-of-memory kill most likely came from the two Steams overlapping. Touch and the
+  DualSense's trackpad answer over the whole window (no dead area), a scroll follows the finger, Big Picture
+  works and is smooth. Lomiri's top bar stays visible: Xwayland logs "missing viewport support in the compositor,
+  ignoring fullscreen", so its window is a normal one under the bar.
+- **What else C showed:**
+  - **No window manager on the new X screen:** the window Steam opened last is on top (the Friends List hid the
+    main window; Steam opens it again after it is closed). For the tests the main window was raised and the
+    Friends List closed by hand (`WM_DELETE_WINDOW`). UTDeck needs a small window manager there, or to manage
+    Steam's windows itself.
+  - **Size:** Steam ran its interface at its own zoom (`--force-device-scale-factor=1.80`), small on a phone; it
+    ignores the X screen's `Xft.dpi` and `STEAM_FORCE_DESKTOPUI_SCALING`. Steam's own setting works: Settings,
+    Accessibility, "UI scale" (a slider, for the desktop interface; Big Picture shows its own slider at its
+    default).
+  - **Changing that scale crashes the web helper's GPU process** (ANGLE on Vulkan; "GPU process exited
+    unexpectedly: exit_code=8704", three times, then Chromium falls back to compositing on the CPU: one thread at
+    100 %, the GPU idle at 231 MHz, Big Picture at about 10 fps). Not a leak: after a restart of Steam with the
+    saved scale, no crash, the GPU used again, smooth (the maintainer). So the scale is set once and Steam
+    restarted after it; why ANGLE crashes on the change is open.
+  - **A game started from Big Picture (Celeste) showed no window:** the first start ended at once, the second's
+    Wine desktop process failed ("Application tried to create a window, but no driver could be loaded", "The
+    explorer process failed to start"); its log also had "app: none (UTDeck not running)". To look at in step 4.
+  - **Bluetooth took about half a core** (bluebinder, bluetoothd and a binder service) with the DualSense
+    connected; not looked at yet.
+
+**Step 1's answer (2026-12-06):** Steam's interface runs smooth on the GPU with no change to Steam or Mesa: Steam's
+own switches `-cef-use-vulkan -cef-force-gpu` (ANGLE on Vulkan, on UTDeck's Turnip) and an Xwayland of UTDeck's own
+(rootful, the port's binary) for correct window positions and touch. Still to find before choosing A or B: how
+Lomiri treats that Xwayland's window (shown and hidden by UTDeck, kept as UTDeck's, paused or not), what
+manages Steam's windows on it, and where Steam keeps the UI scale (so UTDeck can set it once).
+
