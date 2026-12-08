@@ -78,7 +78,7 @@ values) comes from the phone's Ubuntu Touch port, through interfaces UTDeck defi
 
 | Phone | SoC / GPU | Ubuntu Touch | Status |
 |---|---|---|---|
-| OnePlus Ace 5 (`giuliac`) | Snapdragon 8 Gen 3 / Adreno 750 | 24.04-2.x, the `giuliac-ut` port (not public yet) | main test phone, everything above |
+| OnePlus Ace 5 (`giuliac`) | Snapdragon 8 Gen 3 / Adreno 750 | 24.04-2.x, the `giuliac-ut` port| main test phone, everything above |
 | Nothing Phone (1) (`Spacewar`) | Snapdragon 778G+ / Adreno 642L | 24.04-2.x | tested through stage 5 (the app, Steam, the first games) |
 | Redmi Note 12 5G (`stone`) | Snapdragon 4 Gen 1 / Adreno 619 | 24.04-2.x | the first development phone; low end |
 
