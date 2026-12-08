@@ -55,6 +55,9 @@ them blocks upstream Wine on Lomiri outright.
   on Android (Winlator's Bionic forks, GameNative's Bionic launcher), so "no proot" alone is not
   the pitch. The pitch is: **a real glibc Linux on a phone that is still a phone**, with stock
   upstream Wine, FEX, Box64 and Mesa, and no Android in the way.
+  *Update 2026-12-08:* DroidDeck itself has dropped proot (0.7.11, 2026-11-25: Steam and games "run
+  directly on Android with no proot" by default), so it is no longer a difference from DroidDeck
+  either; see "The three stacks side by side" below.
 
 ## Where UTDeck stands (2026-11-21)
 
@@ -125,34 +128,46 @@ What turned out differently from the plan above:
 
 ## The three stacks side by side
 
+Written 2026-11-17 against DroidDeck 0.7.1. *Updated 2026-12-08* for DroidDeck 0.7.11 and 0.8.0 (its release
+notes and source, read through GitHub): the rows marked "since 0.7.11" changed.
+
 | | DroidDeck | **UTDeck (proposed)** | ARMDeck |
 | --- | --- | --- | --- |
 | Base OS | Android 9+ (stock) | Ubuntu Touch 24.04 on Halium | postmarketOS, mainline kernel |
 | Phone still works as a phone | Yes | **Yes** (calls, SMS, data, as the port supports) | No |
 | Devices | Adreno 730+ or 8xx; 6xx, Mali, Xclipse, PowerVR experimental | Any Halium Ubuntu Touch phone with a Turnip-supported Adreno (first) | Only phones with mainline support |
-| Linux userland | glibc rootfs under **proot** (ptrace) | **Native**: Ubuntu Touch is glibc already | Fedora in distrobox on musl host |
+| Linux userland | glibc rootfs; under **proot** (ptrace) up to 0.7.1, **run directly on Android by default since 0.7.11** | **Native**: Ubuntu Touch is glibc already | Fedora in distrobox on musl host |
 | Wine | Proton ARM64 | Wine ARM64 / Proton ARM64 built for Ubuntu 24.04 | Proton ARM64 |
 | x86 code | FEX | FEX (ARM64EC, x86-64), FEX or Box64 (WoW64, 32-bit) | FEX |
 | GPU driver | Turnip (glibc) | Turnip: native glibc build (route B) or Android build through libhybris (route A) | Turnip on `msm` (mainline) |
-| Compositor | gamescope + KWin, "Desktop compositing is software rendered" (their README) | Lomiri (nested Mir 1.8 on `lomiri-system-compositor`, hardware composer) | gamescope on DRM |
+| Compositor | gamescope + KWin, "Desktop compositing is software rendered" (their README at 0.7.1); since 0.7.11 "Zero-copy presentation" with their Turnip build (DD-Turnip v0.9.0+: "frames reach the display without an extra copy"), and Steam's interface composited on the GPU "where the driver supports it" | Lomiri (nested Mir 1.8 on `lomiri-system-compositor`, hardware composer) | gamescope on DRM |
+| Wine thread synchronization | NTSync emulated in user space: a preloaded library (`tools/linuxfs/preload/ntsync.c`, "droiddeck-ntsync") answers the `/dev/ntsync` interface with futexes; esync as well (`droiddeck-esync`) | The kernel's NTSync driver, where the phone's port adds it (giuliac-ut and stone-ut do) | not checked |
 | UI | Android launcher + Steam Big Picture | QML with Lomiri Components, touch and controller first | Steam Game Mode |
 | Package | APK + ~3 GB runtime download | Click (unconfined) + runtime | Full system image |
 
-What UTDeck removes compared with DroidDeck: proot, the Android framework and its background
-services, Android's child process restrictions ("Disable child process restrictions" in Developer
-options), and the software-composited desktop. What it keeps: the same Wine, the same FEX, the same
+What UTDeck removes compared with DroidDeck: ~~proot~~ (DroidDeck dropped it in 0.7.11), the Android
+framework and its background services, Android's child process restrictions ("Disable child process
+restrictions" in Developer options), and ~~the software-composited desktop~~ (DroidDeck presents games
+without a copy since 0.7.11; how its path compares with Lomiri's is to be read and measured). What it keeps: the same Wine, the same FEX, the same
 Turnip. What it adds: libhybris in the graphics path (route A only), and Lomiri's two compositors.
 
-A note on DroidDeck's layers: its README describes proot ("Firefox sandboxing is reduced under
-proot") and a KWin desktop in which compositing is done in software. I found no virtual machine in
-it; if you saw one in its code, it should be added to this table.
+A note on DroidDeck's layers: its README described proot ("Firefox sandboxing is reduced under
+proot") and a KWin desktop in which compositing is done in software (0.7.1; both changed in 0.7.11, see
+the table). I found no virtual machine in it; if you saw one in its code, it should be added to this
+table.
+
+What still differs (2026-12-08): DroidDeck is an app on Android, with Android's framework, its graphics stack
+(SurfaceFlinger) and its rules around it, and works around what an app cannot change (NTSync emulated in
+user space, for one); UTDeck is part of a Linux phone system whose kernel and compositor its port changes
+for games (NTSync in the kernel, the refresh rate following the frame cap, X11 drawn on the GPU). Whether
+the real and the emulated NTSync differ in speed, and how the two frame paths compare, is not measured.
 
 ## Prior art
 
 | Project | What it is | Platform | State | Overlap with UTDeck |
 | --- | --- | --- | --- | --- |
 | [Winebox (Box64AndWine)](https://github.com/fredldotme/Box64AndWine) | Prebuilt Wine + Box86/Box64 + GL4ES as a click | Ubuntu Touch | v0.3, 2023-02-26, 61 commits, 14 stars. Reviews to 2024-06: "Currently not working", "no kernel support" (binfmt) | Same idea, older generation: all of Wine emulated, OpenGL through GL4ES, X11 through Xwayland, no Vulkan or DXVK, no game UI. **The only direct predecessor.** Its author, Alfred Neumayer (fredldotme), is a UBports core developer: worth contacting |
-| [DroidDeck](https://github.com/Droid-Deck/DroidDeck) | SteamOS experience on Android: Steam, stores, desktop, VR | Android | Active, 0.7.1, GPL-3.0 | The UX model and a source of fixes (Wine on ARM64, FEX, Turnip settings). Its stack runs under proot |
+| [DroidDeck](https://github.com/Droid-Deck/DroidDeck) | SteamOS experience on Android: Steam, stores, desktop, VR | Android | Active, 0.8.0 (2026-12-07), GPL-3.0 | The UX model and a source of fixes (Wine on ARM64, FEX, Turnip settings). Its stack ran under proot until 0.7.11 |
 | [Droid-Deck/Drivers](https://github.com/Droid-Deck/Drivers) | Weekly Turnip builds from Mesa main, **Android and Linux glibc (KGSL + MSM, Wayland/X11 WSI)** | Android, Linux | Active, GPL-3.0 bundle | A ready Linux glibc KGSL Turnip, built against Ubuntu 24.04 arm64. It has its own `linux_kgsl_wsi.py` patch: check what it does on Lomiri |
 | [panxiao81/debian-mesa](https://github.com/panxiao81/debian-mesa/releases/tag/26.2.5-1-git20261019102112.adb4b85.droidian) | Debian Mesa with "vulkan/wsi/wayland: present through android_wlegl gralloc buffers" | Droidian | 2026-10-19 | **The missing piece for route B**: native Turnip presenting on a Halium compositor without linux-dmabuf. Tested on phoc, not Lomiri |
 | [varmd/wine-wayland](https://github.com/varmd/wine-wayland) | An independent, Vulkan-only Wine Wayland driver (Wine 11.8) that needs no `wp_viewporter` | Arch Linux x86-64 | Last push 2026-05-12, 858 stars | Runs with only the protocols Lomiri has. No OpenGL, no GDI apps, no ARM64 build. UTDeck's fallback display driver |
@@ -733,7 +748,7 @@ user services today: how they fit a click is part of this stage.
 2. Epic through legendary (Python, runs natively on ARM64).
 3. Steam, a spike with two candidates:
    - Valve's Steam ARM64 Linux client, natively on Ubuntu Touch's glibc. Its UI goes through
-     Xwayland, so it renders in software (DroidDeck's desktop does too; on giuliac-ut, since
+     Xwayland, so it renders in software (DroidDeck's desktop did too, up to 0.7.1; on giuliac-ut, since
      2026-12-02, Xwayland could give it the GPU: [x11-with-the-gpu.md](x11-with-the-gpu.md), "Steam
      itself"); games then start through
      Proton with `PROTON_ENABLE_WAYLAND=1`. Its game container needs user namespaces (stage 0).
@@ -843,6 +858,9 @@ Our own notes:
 
 Upstream:
 - DroidDeck README: https://github.com/Droid-Deck/DroidDeck
+- DroidDeck release notes (0.7.11: no proot by default, zero-copy presentation; 0.8.0):
+  https://github.com/Droid-Deck/DroidDeck/releases
+- DroidDeck's NTSync emulation: https://github.com/Droid-Deck/DroidDeck/blob/main/tools/linuxfs/preload/ntsync.c
 - Droid-Deck/Drivers: https://github.com/Droid-Deck/Drivers
 - Winebox: https://github.com/fredldotme/Box64AndWine and
   https://open-store.io/app/box64andwine.fredldotme/
