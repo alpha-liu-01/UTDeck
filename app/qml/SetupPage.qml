@@ -258,7 +258,7 @@ Page {
         color: theme.palette.normal.background
 
         Image {
-            id: steamScreen
+            id: steamPicture
 
             anchors {
                 top: parent.top
@@ -276,10 +276,10 @@ Page {
             MouseArea {
                 anchors.fill: parent
                 onClicked: (mouse) => {
-                    const x0 = (steamScreen.width - steamScreen.paintedWidth) / 2
-                    const y0 = (steamScreen.height - steamScreen.paintedHeight) / 2
-                    setup.tap((mouse.x - x0) / steamScreen.paintedWidth,
-                              (mouse.y - y0) / steamScreen.paintedHeight)
+                    const x0 = (steamPicture.width - steamPicture.paintedWidth) / 2
+                    const y0 = (steamPicture.height - steamPicture.paintedHeight) / 2
+                    setup.tap((mouse.x - x0) / steamPicture.paintedWidth,
+                              (mouse.y - y0) / steamPicture.paintedHeight)
                 }
             }
         }

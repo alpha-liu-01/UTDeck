@@ -32,6 +32,13 @@
 // Big Picture is what the button shows. Leaving it with Steam's own "Exit Big Picture" goes back to the library:
 // the desktop window Steam maps instead is minimized and the screen hidden.
 //
+// Steam's dialogs (stage 8.8, B: an install's, an uninstall's, an agreement before a start) are answered on
+// Steam's screen itself, drawn by the GPU and touched directly, instead of DialogPage's captured picture (which
+// stays for Xvfb): showDialog() shows the screen with Steam's desktop window, where Steam draws them (a minimized
+// one restored); dialogEnded() hides it again, unless it was already shown. While Steam is being asked
+// (keepWindows), its windows are left mapped: hiding the screen then only hides it, so SteamLaunch's capture
+// still sees the dialog and notices when it is gone. A game started after such a dialog returns to the library.
+//
 // Steam itself may be gone while its screen runs (the person chose Exit in Steam, or Steam crashed): a shown
 // screen is then hidden, and show() starts hidden Steam again through steam-service.sh ("ready": started on
 // the GPU screen and signed in) before it shows anything. Never Steam's own binary for that: with no Steam
@@ -49,12 +56,15 @@ class SteamScreen : public QObject
   Q_PROPERTY(bool available READ available NOTIFY changed)
   // The screen is on Lomiri now.
   Q_PROPERTY(bool shown READ shown NOTIFY changed)
+  // Steam's GPU screen runs (Steam's dialogs are answered there, not in DialogPage's picture).
+  Q_PROPERTY(bool running READ running NOTIFY changed)
   // show() is starting hidden Steam first (it takes up to a minute or two).
   Q_PROPERTY(bool starting READ starting NOTIFY changed)
   // The phone's Xwayland can be Steam's GPU screen: the port's, with P18 (it knows _XWAYLAND_SHOWN), so the
   // Settings page offers the switch.
   Q_PROPERTY(bool possible READ possible CONSTANT)
-  // Set while SteamLaunch waits on a Steam dialog: Steam's windows are left as they are.
+  // Set while Steam is asked something (SteamGames.asking) or SteamLaunch waits on a Steam dialog: Steam's
+  // windows are left as they are.
   Q_PROPERTY(bool keepWindows MEMBER m_keep_windows)
 
  public:
@@ -63,6 +73,7 @@ class SteamScreen : public QObject
 
   bool available() const { return m_available; }
   bool shown() const { return m_shown; }
+  bool running() const { return m_running; }
   bool starting() const { return m_starting.state() != QProcess::NotRunning; }
   bool possible() const { return m_possible; }
 
@@ -82,6 +93,11 @@ class SteamScreen : public QObject
   Q_INVOKABLE void hideForGame();
   // The game ended: the screen comes back if hideForGame() hid it.
   Q_INVOKABLE void gameEnded();
+  // Steam waits on a dialog (DialogPage opened, or its "Show Steam's screen"): the screen shown with Steam's
+  // desktop window, where Steam draws it.
+  Q_INVOKABLE void showDialog();
+  // The wait is over: the screen hidden again if showDialog() showed it.
+  Q_INVOKABLE void dialogEnded();
 
  signals:
   void changed();
@@ -97,6 +113,8 @@ class SteamScreen : public QObject
   bool m_keep_windows = false;
   bool m_back_after_game = false;
   bool m_big_picture_seen = false;   // Big Picture came up since the last show()
+  bool m_running = false;
+  bool m_for_dialog = false;         // shown by showDialog(), hidden again by dialogEnded()
   bool m_available = false;
   bool m_shown = false;
   qint64 m_shown_at = 0;

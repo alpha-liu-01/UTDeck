@@ -344,7 +344,7 @@ Window {
     Binding {
         target: steamScreen
         property: "keepWindows"
-        value: steamLaunch.waitingForUser
+        value: steamLaunch.waitingForUser || steamGames.asking
     }
 
     Binding {
@@ -430,6 +430,8 @@ Window {
                 } else if (!steamLaunch.waitingForUser && onTop) {
                     pageStack.pop()
                 }
+                if (!steamLaunch.waitingForUser)
+                    steamScreen.dialogEnded()   // stage 8.8: Steam's screen, shown for the dialog, hidden again
             }
             // An agreement answered in Steam's window: the waiting launch never goes on, so the
             // game is started again (Steam then runs past the agreement).

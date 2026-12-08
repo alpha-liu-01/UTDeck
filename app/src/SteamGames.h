@@ -39,6 +39,9 @@ class SteamGames : public QObject
   // A task started from the app and not yet ended: {appId, verb ("install" or "uninstall"), name}, or empty.
   Q_PROPERTY(QVariantMap task READ task NOTIFY taskChanged)
   Q_PROPERTY(QString lastError READ lastError NOTIFY taskChanged)
+  // Stage 8.8: steam-game.sh runs (Steam started if needed, then asked by a steam:// command): Steam may bring a
+  // window up for it on its screen, which SteamScreen then leaves alone.
+  Q_PROPERTY(bool asking READ asking NOTIFY taskChanged)
 
 public:
   explicit SteamGames(SteamLaunch* launch, QObject* parent = nullptr);
@@ -48,6 +51,7 @@ public:
   QVariantList downloads() const { return m_downloads; }
   QVariantList finished() const { return m_finished; }
   QVariantMap task() const { return m_task; }
+  bool asking() const { return m_script.state() != QProcess::NotRunning; }
   QString lastError() const { return m_error; }
 
   Q_INVOKABLE void refresh();

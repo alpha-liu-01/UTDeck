@@ -9,8 +9,14 @@ import Lomiri.Components
 // Tab and Enter cannot be followed: step 1). The left stick moves it smoothly (Controllers' cursorMode),
 // the D-pad or a keyboard's arrows in steps; A (Return) clicks where it points; the right stick
 // scrolls the dialog there; B (Escape) cancels Steam's dialog, as its Cancel does.
+//
+// Stage 8.8: with Steam on UTDeck's GPU screen (SteamScreen.running), no picture: the dialog is answered on
+// Steam's screen itself, which this page brings up when it opens (SteamScreen.showDialog) and again with its
+// button; the page still closes when Steam goes on (Main.qml), and Steam's screen goes away with it.
 Page {
     id: page
+
+    readonly property bool onSteamScreen: steamScreen.running
 
     // Where the pointer is, as a fraction of the picture (the taps' coordinates too).
     property real px: 0.5
@@ -37,8 +43,12 @@ Page {
         pointerKeys.forceActiveFocus()
     }
 
-    onOnTopChanged: controllers.cursorMode = page.onTop
-    Component.onCompleted: controllers.cursorMode = page.onTop
+    onOnTopChanged: controllers.cursorMode = page.onTop && !page.onSteamScreen
+    Component.onCompleted: {
+        controllers.cursorMode = page.onTop && !page.onSteamScreen
+        if (page.onSteamScreen)
+            steamScreen.showDialog()
+    }
     Component.onDestruction: controllers.cursorMode = false
 
     Connections {
@@ -97,14 +107,29 @@ Page {
             margins: units.gu(2)
         }
         wrapMode: Text.Wrap
-        text: page.pointerShown
+        text: page.onSteamScreen
+              ? i18n.tr("Steam waits for your answer (before starting a game, or to install or uninstall one). The question is on Steam's screen: answer it there. This page closes by itself once Steam goes on.")
+              : page.pointerShown
               ? i18n.tr("Steam waits for your answer (before starting a game, or to install or uninstall one). Move the pointer with the left stick or the D-pad, click with A, scroll with the right stick; B cancels. Tapping works too.")
               : i18n.tr("Steam waits for your answer (before starting a game, or to install or uninstall one). Tap the dialog below as you would on a computer; drag up or down to scroll.")
+    }
+
+    Button {
+        anchors {
+            top: intro.bottom
+            horizontalCenter: parent.horizontalCenter
+            topMargin: units.gu(3)
+        }
+        visible: page.onSteamScreen
+        text: i18n.tr("Show Steam's screen")
+        color: theme.palette.normal.positive
+        onClicked: steamScreen.showDialog()
     }
 
     Image {
         id: dialog
 
+        visible: !page.onSteamScreen
         anchors {
             top: intro.bottom
             left: parent.left
@@ -215,7 +240,10 @@ Page {
             case Qt.Key_Return:
             case Qt.Key_Enter:
             case Qt.Key_Space:
-                page.click()
+                if (page.onSteamScreen)
+                    steamScreen.showDialog()
+                else
+                    page.click()
                 break
             default:
                 return

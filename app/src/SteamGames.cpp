@@ -124,6 +124,7 @@ SteamGames::SteamGames(SteamLaunch* launch, QObject* parent) : QObject(parent), 
     // check asks nothing; the script closed the main window Steam brought up.)
     if (m_task.value(QStringLiteral("verb")).toString() != QLatin1String("validate"))
       m_launch->showSteamDialog();
+    emit taskChanged();   // asking() is over (after the dialog's wait has begun)
   });
   m_script.setProcessChannelMode(QProcess::MergedChannels);
   m_poll.setInterval(2000);

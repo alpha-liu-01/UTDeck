@@ -1525,3 +1525,23 @@ Repeated with the switch left off: Steam stopped at 18:58:49, the button started
 18:59:15, back to the library at 18:59:32, and Steam and its screen stopped by themselves at 19:00:21 (the 45 s,
 then Steam's own shutdown).
 
+**B, measured: an install from UTDeck's Steam library page (2026-12-07, 0.3.107).** A window watcher on `:50`
+(`winwatch.py` in the session's scratch folder: every window of Steam's, its size, map state, minimized or not, name,
+and `_XWAYLAND_SHOWN`, every 0.5 s) and Steam's console log (only its `steam://` lines): Steam started on the GPU
+screen at 19:10:47; the maintainer opened Big Picture with the button (19:10:54, `steam://open/bigpicture`) and left
+it (19:11:12), and the rule of A put Steam's desktop window, which Steam brings up in its place, away; the install
+request reached Steam at 19:11:33 (`steam://install/...`). Steam drew its install dialog inside its desktop window
+(no window of its own came), which was minimized, so the dialog page's capture showed black (the maintainer: "the
+usual text but a completely black area"). Capturing the GPU screen itself works (the vkcube grab of 0017's check).
+
+**B, built (app 0.3.108):** on the GPU screen the dialog page shows no picture: it brings up Steam's screen with
+Steam's desktop window (restored; Big Picture when there is no desktop window, as when Steam draws the question
+inside it), where the question is answered by touch, drawn by the GPU; its "Show Steam's screen" button (or A on a
+controller) brings it back after going to the library. While Steam is asked something (`SteamGames.asking`:
+`steam-game.sh` runs, then the dialog's wait), Steam's windows stay mapped and hiding the screen only hides it, so
+SteamLaunch's capture (kept for noticing that the question is gone) still sees it. When the wait ends the page
+closes and Steam's screen goes away again (unless it was shown before). A game started after an agreement answered
+this way returns to the library, not to Steam. On Xvfb the page is as before. (Also: `SetupPage.qml`'s picture of
+Steam's screen had the id `steamScreen`, which hid the app-wide object of that name inside the page; renamed
+`steamPicture`.)
+

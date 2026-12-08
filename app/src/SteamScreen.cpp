@@ -109,10 +109,11 @@ void SteamScreen::poll()
       shown = false;
     }
   }
-  if (available != m_available || shown != m_shown)
+  if (available != m_available || shown != m_shown || (state >= 0) != m_running)
   {
     m_available = available;
     m_shown = shown;
+    m_running = state >= 0;
     m_timer.setInterval(m_shown ? 1000 : 3000);
     emit changed();
   }
@@ -170,7 +171,8 @@ void SteamScreen::started(int exit_code)
 
 void SteamScreen::hide()
 {
-  MinimizeLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight);
+  if (!m_keep_windows)
+    MinimizeLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight);
   SetXScreenShown(kSteamDisplay, false);
   poll();
 }
@@ -189,8 +191,43 @@ void SteamScreen::hideForGame()
 {
   if (!m_shown)
     return;
-  m_back_after_game = true;
+  m_back_after_game = !m_for_dialog;
+  m_for_dialog = false;
   hide();
+}
+
+void SteamScreen::showDialog()
+{
+  if (XScreenShown(kSteamDisplay) < 0)
+    return;
+  if (!m_shown)
+    m_for_dialog = true;
+  SetXScreenShown(kSteamDisplay, true);
+  m_shown_at = QDateTime::currentMSecsSinceEpoch();
+  unsigned long big_picture = 0;
+  bool desktop = false;
+  for (const XLargeWindow& w : ListLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight))
+  {
+    if (!(w.minimized || w.mapped))
+      continue;
+    if (w.big_picture)
+      big_picture = w.id;
+    else
+      desktop = RestoreXWindow(kSteamDisplay, w.id) || desktop;
+  }
+  // No desktop window: Steam draws the question inside Big Picture.
+  if (!desktop && big_picture)
+    RestoreXWindow(kSteamDisplay, big_picture);
+  poll();
+}
+
+void SteamScreen::dialogEnded()
+{
+  if (!m_for_dialog)
+    return;
+  m_for_dialog = false;
+  if (m_shown)
+    hide();
 }
 
 void SteamScreen::gameEnded()
