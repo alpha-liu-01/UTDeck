@@ -24,15 +24,16 @@
 #
 # Stage 8.8 (way A): Steam's screen can instead be UTDeck's GPU screen, a rootful Xwayland (one X screen
 # shown as one window on Lomiri, the port's binary: DRI3, so Steam's interface draws on the GPU through
-# UTDeck's Mesa; steam-run.sh with UTDECK_STEAM_GPU=1). UTDECK_STEAM_SCREEN chooses: "xvfb" (the default,
-# defaults.env) or "gpu" (user.env, or the caller). Either keeps the display number (:50), so the app's
-# dialog capture, Steam focus and xwin.py work unchanged. "gpu" falls back to Xvfb when the phone has no
-# Xwayland, no Lomiri Wayland socket or no panel size. The port's Xwayland (P18, giuliac-ut's xwayland-0008)
+# UTDeck's Mesa; steam-run.sh with UTDECK_STEAM_GPU=1). UTDECK_STEAM_SCREEN chooses: "gpu" (the default since
+# 2026-12-07, defaults.env) or "xvfb" (user.env, or the caller). Either keeps the display number (:50), so the
+# app's dialog capture, Steam focus and xwin.py work unchanged. "gpu" falls back to Xvfb when the
+# phone's Xwayland is not the port's with P18 (it would show its window at once), the runtime has no UTDeck GLX
+# (Steam's web helper would draw with the system's Mesa: Big Picture crashed there, and its placeholder images take
+# 768 MB), or there is no Lomiri Wayland socket or panel size. The port's Xwayland (P18, giuliac-ut's xwayland-0008)
 # starts that window hidden (XWAYLAND_HIDDEN=1: nothing on Lomiri), as UTDeck's (XWAYLAND_APP_ID: in UTDeck's
 # card) and fullscreen when shown; UTDeck shows and hides it with the root window's _XWAYLAND_SHOWN (1 or 0),
 # and a close from Lomiri (the card swiped away) only hides it and sets that to 0. An Xwayland without P18
-# ignores both variables and shows its window at once. Not the default yet: Steam's web helper needs UTDeck's
-# Mesa with patches 0014-0016 and its GLX in the runtime, and the app's Steam button is still to come.
+# ignores both variables and shows its window at once.
 set -u
 W=/home/phablet/utdeck-probe
 X=$W/xvfb/root
@@ -65,7 +66,8 @@ WL=${WAYLAND_DISPLAY:-wayland-0}
 # XDG_RUNTIME_DIR, or none.
 case "$WL" in /*) WLS=$WL ;; *) WLS=$XDG_RUNTIME_DIR/$WL ;; esac
 SCREEN=xvfb
-if [ "$(setting UTDECK_STEAM_SCREEN)" = gpu ] && [ -x /usr/bin/Xwayland ] && [ -S "$WLS" ]; then
+if [ "$(setting UTDECK_STEAM_SCREEN)" = gpu ] && [ -x /usr/bin/Xwayland ] && grep -q _XWAYLAND_SHOWN /usr/bin/Xwayland \
+    && [ -f "$W/wine/runtime/lib/gpu/gl/libGLX_utdeck.so.0" ] && [ -S "$WLS" ]; then
     GSIZE=${UTDECK_STEAM_GPU_XSIZE:-$(panel_size)}
     [ -n "$GSIZE" ] && SCREEN=gpu
 fi

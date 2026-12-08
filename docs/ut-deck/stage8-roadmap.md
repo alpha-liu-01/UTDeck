@@ -1578,3 +1578,11 @@ that window now comes up only for Steam's dialogs (installs, agreements), which 
 desktop window has no other use here). The one place left where it matters is Steam's sign-in window, which the app
 handles with its own sign-in (QR code, typing through X as the fallback): checked with E.
 
+**E, point 1: the GPU screen as the default (app 0.3.111, 2026-12-07, written).** `defaults.env` says
+`UTDECK_STEAM_SCREEN=gpu`. `steam-service.sh` uses the GPU screen only where it works, else Xvfb as before: the
+phone's Xwayland knows `_XWAYLAND_SHOWN` (the port's P18: without it its window would show at once), the runtime has
+`gl/libGLX_utdeck.so.0` (without it Steam's web helper would draw with the system's Mesa 24: the Big Picture crash
+and 768 MB of placeholder images), and Lomiri's Wayland socket and the panel's size are there. The app offers the
+Steam button on the same conditions (a tap where `steam-service.sh` would pick Xvfb restarted Steam there on every
+tap). The Settings switch shows on by default; a user's own "off" goes to `user.env` as `xvfb`.
+

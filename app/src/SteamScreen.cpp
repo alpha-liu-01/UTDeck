@@ -34,11 +34,14 @@ bool SteamRunning()
   }
   return false;
 }
-// The Settings switch: UTDECK_STEAM_SCREEN in user.env, else in defaults.env, is "gpu"; and Steam is installed.
+// The Settings switch: UTDECK_STEAM_SCREEN in user.env, else in defaults.env, is "gpu"; Steam is installed; and
+// the runtime has UTDeck's GLX (without it steam-service.sh keeps Steam on Xvfb, and a tap would restart Steam
+// there again and again).
 bool SteamScreenWanted()
 {
   const QString wine = QDir::homePath() + QStringLiteral("/utdeck-probe/wine/");
-  if (!QFileInfo::exists(QDir::homePath() + QStringLiteral("/.local/share/Steam/steamrtarm64/steam")))
+  if (!QFileInfo::exists(QDir::homePath() + QStringLiteral("/.local/share/Steam/steamrtarm64/steam")) ||
+      !QFileInfo::exists(wine + QStringLiteral("runtime/lib/gpu/gl/libGLX_utdeck.so.0")))
     return false;
   for (const QString& name : {QStringLiteral("user.env"), QStringLiteral("defaults.env")})
   {
