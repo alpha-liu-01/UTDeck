@@ -1589,3 +1589,11 @@ tap). The Settings switch shows on by default; a user's own "off" goes to `user.
 restarted Steam on Xvfb (20:02:43), on again on the GPU screen (20:02:57, started hidden), and `user.env` then had no
 `UTDECK_STEAM_SCREEN` line left: the GPU screen came from the default.
 
+**E, the longer game (2026-12-07, 0.3.111, Steam on the GPU screen by default):** Big Picture opened and used, then
+Celeste started from it and played (its window in front from 20:11:40 to 20:13:28). Its log: Steam told the game is
+in front; "steam cores: 16 of hidden Steam's processes and its X screen on cpu 0,1"; "Steam's group
+(utdeck-steam.service) 1642 MB -> 222 MB in RAM, swap 0 -> 705 MB, in 1 s"; "its screen's group
+(utdeck-xwayland.service) 54 MB -> 19 MB in RAM"; "steam gpu memory: 241 of 241 MB pushed out, in 3 of Steam's
+processes"; at the end "back in", the small cores given back, and back in Big Picture at 20:13:28 (the journal).
+Afterwards all three of Steam's GPU processes in "foreground", nothing left pushed out.
+
