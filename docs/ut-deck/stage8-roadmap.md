@@ -1585,4 +1585,7 @@ phone's Xwayland knows `_XWAYLAND_SHOWN` (the port's P18: without it its window 
 and 768 MB of placeholder images), and Lomiri's Wayland socket and the panel's size are there. The app offers the
 Steam button on the same conditions (a tap where `steam-service.sh` would pick Xvfb restarted Steam there on every
 tap). The Settings switch shows on by default; a user's own "off" goes to `user.env` as `xvfb`.
+0.3.111 on the Ace 5: the app put the new `defaults.env` (`gpu`) and `steam-service.sh` in place; the switch off
+restarted Steam on Xvfb (20:02:43), on again on the GPU screen (20:02:57, started hidden), and `user.env` then had no
+`UTDECK_STEAM_SCREEN` line left: the GPU screen came from the default.
 
