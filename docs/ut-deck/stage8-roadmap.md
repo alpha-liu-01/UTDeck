@@ -1556,4 +1556,6 @@ in Steam's store window, whose page passed for a box, so the wait never ended; a
 on the GPU screen is at least 90 % of the screen's width and 70 % of its height (`SteamMainWindowSize`, in the app
 and in `xwin.py`; Xvfb keeps 1000x500); and once a question came in a window of its own, the wait ends when that
 window is gone, whatever Steam's main window shows.
+0.3.109 on the Ace 5: Steam's screen shown with the Install window at 19:33:13, Cancel at about 19:33:15 (the window
+gone), the page closed and the screen hidden with Steam's window minimized at 19:33:17.5, the library active again.
 
