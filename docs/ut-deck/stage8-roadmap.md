@@ -1517,3 +1517,11 @@ screen shown counts as Steam in use, as a game does (`Setup.steamInUse`): with t
 under it, and is stopped 45 s after it is put away. The switch's text says so ("A Steam game, or the library's
 Steam button, still starts Steam while it is used").
 
+**0.3.107 on the Ace 5 (2026-12-07):** with the background switch turned off, Steam stopped at 18:55:48 and the
+button stayed; a tap started Steam and its GPU screen at 18:56:05 (Steam signed in by itself, so quickly) and
+showed Big Picture at 18:56:12; back to the library at 18:56:30. The stop 45 s later was not seen: the maintainer
+turned the background switch on again within that time, and Steam then rightly stays.
+Repeated with the switch left off: Steam stopped at 18:58:49, the button started it at 18:59:08, Big Picture at
+18:59:15, back to the library at 18:59:32, and Steam and its screen stopped by themselves at 19:00:21 (the 45 s,
+then Steam's own shutdown).
+
