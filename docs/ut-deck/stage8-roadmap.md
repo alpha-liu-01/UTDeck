@@ -938,7 +938,7 @@ problem first (stage 4.9, the Nothing Phone (1): Steam kept its desktop layout a
 layout editor is in its hidden interface, so it would take UTDeck writing Steam's layout files and offering its
 own picker.
 
-## 8.8 Steam's own interface (planned 2026-12-06, in progress: way A chosen 2026-12-07)
+## 8.8 Steam's own interface (planned 2026-12-06, way A chosen 2026-12-07, done 2026-12-08)
 
 **What the maintainer asked (2026-12-06):** a separate Steam toggle on the library's main page, beside Settings,
 usable at any moment, that shows Steam's own interface; worked by UTDeck's touch controls; Big Picture working too
@@ -1611,4 +1611,14 @@ download checked against its SHA-256), and app 0.3.113 as the latest release (`v
 0.3.112 with `runtimes.list` naming the new runtime, so phones see its update). Both tagged at 65d8348. The two GPU
 documents (`x11-with-the-gpu.md`, `graphics-paths.md`) brought up to date, and the port's "64 pixels" row rule
 corrected in UTDeck's copy of its notes (the note for giuliac-ut handed over).
+The phone cleaned up afterwards (the maintainer's OK): the 8.8 test files in `utdeck-probe/input/` (the Mesa test
+builds, the measuring scripts and their logs, the window watcher, the row-length probe, Valve's backed-up
+`steamwebhelper.sh`) and `utdeck-probe/apitrace/`, plus the earlier stages' backups of files hand-installed into the
+removed runtime 20261203.3 (all in runtime 11.16-20261207.2 now); app 0.3.113 installed.
+
+**8.8 done (2026-12-08).** Steam's own interface runs on the GPU by default where the port allows it, and the exit
+test is met: Big Picture and Steam's dialogs by touch and by controller, smooth; a game started from Big Picture with
+Steam's memory (RAM and GPU) out of its way and back after it; Steam again after the game. Left open, for when they
+come up: an agreement before a game's first start, answered on the GPU screen (the install dialog's path, expected
+to work the same); the port correcting its own notes on the row rule.
 
