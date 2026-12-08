@@ -1566,4 +1566,9 @@ watcher), nothing seen (the maintainer). So UTDeck takes Guide in the library, a
 as the header's button does, and the library's button hints name it ("Guide: Steam", "PS: Steam", "Home: Steam")
 while the button is offered. Inside Big Picture, Guide stays Steam's (its own Steam menu, with "Exit Big Picture",
 which returns to the library since A), as on a Steam Deck.
+0.3.110 on the Ace 5, controller only (the maintainer: all three steps passed): Guide in the library opened Big
+Picture at 19:40:44 (`steam://open/bigpicture`); Guide in Big Picture, "Exit Big Picture", back in the library at
+19:41:16; Guide again (19:41:21), Celeste started from Big Picture with the pad, its window in front at 19:41:43
+(the screen hidden), and back in Big Picture at 19:42:00 when it ended. (Too short a game for Steam's memory to be
+pushed out: that waits for 20 s with the game in front.)
 
