@@ -1572,3 +1572,9 @@ Picture at 19:40:44 (`steam://open/bigpicture`); Guide in Big Picture, "Exit Big
 (the screen hidden), and back in Big Picture at 19:42:00 when it ended. (Too short a game for Steam's memory to be
 pushed out: that waits for 20 s with the game in front.)
 
+**D, typing (2026-12-07):** Big Picture's own keyboard works on the GPU screen (the maintainer; no error in the
+journal, no buffer refused, Steam's GPU drawing still on). Lomiri's keyboard in Steam's desktop window was not tried:
+that window now comes up only for Steam's dialogs (installs, agreements), which need no typing (the maintainer: the
+desktop window has no other use here). The one place left where it matters is Steam's sign-in window, which the app
+handles with its own sign-in (QR code, typing through X as the fallback): checked with E.
+
