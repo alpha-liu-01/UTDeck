@@ -1559,3 +1559,11 @@ window is gone, whatever Steam's main window shows.
 0.3.109 on the Ace 5: Steam's screen shown with the Install window at 19:33:13, Cancel at about 19:33:15 (the window
 gone), the page closed and the screen hidden with Steam's window minimized at 19:33:17.5, the library active again.
 
+**C, the controller button (2026-12-07).** Measured first, Steam running on the hidden GPU screen with the library in
+front: each Guide press only switched the pad to Steam's "guide button chord" layout (`chord_ps4.vdf`, app 443510)
+while held and back to the desktop layout (app 413080, an empty one, `empty.vdf`); nothing on Steam's screen (the
+watcher), nothing seen (the maintainer). So UTDeck takes Guide in the library, as F4 (app 0.3.110): it shows Steam
+as the header's button does, and the library's button hints name it ("Guide: Steam", "PS: Steam", "Home: Steam")
+while the button is offered. Inside Big Picture, Guide stays Steam's (its own Steam menu, with "Exit Big Picture",
+which returns to the library since A), as on a Steam Deck.
+

@@ -38,7 +38,9 @@ class Controllers : public QObject
   // Stage 4.8: the app used with a controller. While navigation is on (Main.qml: the app in front, the
   // screen on, no game in front), the controllers' buttons become key presses for the app's focused
   // window: the D-pad and left stick arrow keys (repeating while held), confirm Return, back Escape,
-  // X Menu (a game's page), Y Search, LB/RB Page Up/Down, Start F2 (Settings), Back F3 (Downloads);
+  // X Menu (a game's page), Y Search, LB/RB Page Up/Down, Start F2 (Settings), Back F3 (Downloads),
+  // Guide F4 (stage 8.8: the library's Steam button; Steam itself does nothing with Guide while the library is in
+  // front, measured on the Ace 5: it only switches the pad to its chord layout while the button is held);
   // the right stick scrolls (wheel events). Confirm is the bottom button, except on Nintendo-style pads
   // (vendor 057e), where the buttons follow their labels: A on the right confirms, B at the bottom goes
   // back (the maintainer, 2026-11-23); X and Y follow the labels there too.

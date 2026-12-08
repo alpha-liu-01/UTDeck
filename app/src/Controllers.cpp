@@ -578,7 +578,8 @@ void Controllers::navigate(Pad& pad)
     int key;
   } map[] = {{confirm, Qt::Key_Return}, {back, Qt::Key_Escape}, {settings, Qt::Key_Menu},
              {search, Qt::Key_Search}, {9, Qt::Key_PageUp},  {10, Qt::Key_PageDown},
-             {6, Qt::Key_F2},          {4, Qt::Key_F3}};
+             {6, Qt::Key_F2},          {4, Qt::Key_F3},
+             {5, Qt::Key_F4}};   // stage 8.8: Guide, the library's Steam button
   for (const auto& m : map)
     if (pressed & (1u << m.button))
       sendKey(m.key);

@@ -108,7 +108,8 @@ Page {
 
     // Stage 4.8: the controller's (or a keyboard's) buttons, as keys: arrows move between the cards,
     // Return plays, Menu (X) opens the game's page, Search (Y) "Add a game", F2 (Start) the settings,
-    // F3 (Back/View) the downloads. The frame shows once a key or button has been used.
+    // F3 (Back/View) the downloads, F4 (Guide) Steam's own interface (stage 8.8: Big Picture; back from it with
+    // Big Picture's own menu, Guide there, "Exit Big Picture"). The frame shows once a key or button has been used.
     property bool keyUsed: false
     readonly property bool showFocus: controllers.controllerUsed || page.keyUsed
 
@@ -162,11 +163,17 @@ Page {
     function hint() {
         switch (controllers.buttonStyle) {
         case "playstation":
-            return i18n.tr("Cross: play    Square: game settings    Triangle: add a game    Options: settings    Create: downloads")
+            return steamScreen.available
+                   ? i18n.tr("Cross: play    Square: game settings    Triangle: add a game    Options: settings    Create: downloads    PS: Steam")
+                   : i18n.tr("Cross: play    Square: game settings    Triangle: add a game    Options: settings    Create: downloads")
         case "nintendo":
-            return i18n.tr("A: play    X: game settings    Y: add a game    +: settings    -: downloads")
+            return steamScreen.available
+                   ? i18n.tr("A: play    X: game settings    Y: add a game    +: settings    -: downloads    Home: Steam")
+                   : i18n.tr("A: play    X: game settings    Y: add a game    +: settings    -: downloads")
         }
-        return i18n.tr("A: play    X: game settings    Y: add a game    Menu: settings    View: downloads")
+        return steamScreen.available
+               ? i18n.tr("A: play    X: game settings    Y: add a game    Menu: settings    View: downloads    Guide: Steam")
+               : i18n.tr("A: play    X: game settings    Y: add a game    Menu: settings    View: downloads")
     }
 
     GridView {
@@ -193,6 +200,8 @@ Page {
                 page.pageStack.push(Qt.resolvedUrl("SettingsPage.qml"))
             } else if (event.key === Qt.Key_F3) {
                 page.pageStack.push(Qt.resolvedUrl("DownloadsPage.qml"))
+            } else if (event.key === Qt.Key_F4 && steamScreen.available) {
+                steamScreen.show()
             } else {
                 return
             }
