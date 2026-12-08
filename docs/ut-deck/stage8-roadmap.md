@@ -1606,3 +1606,9 @@ the "signin" step among them) at its start, in Settings and on the starting page
 outside the app before 8.8. App 0.3.112 checks again in the background (about 0.4 s, not waited for) each time the
 library comes back to the front.
 
+**F, releases (2026-12-08):** runtime 11.16-20261207.2 published as a pre-release (`runtime-11.16-20261207.2`, the
+download checked against its SHA-256), and app 0.3.113 as the latest release (`v0.3.113-alpha`, the same code as
+0.3.112 with `runtimes.list` naming the new runtime, so phones see its update). Both tagged at 65d8348. The two GPU
+documents (`x11-with-the-gpu.md`, `graphics-paths.md`) brought up to date, and the port's "64 pixels" row rule
+corrected in UTDeck's copy of its notes (the note for giuliac-ut handed over).
+
