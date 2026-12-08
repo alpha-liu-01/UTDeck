@@ -62,8 +62,11 @@ Page {
     Connections {
         target: Qt.application
         function onStateChanged() {
-            if (Qt.application.state === Qt.ApplicationActive)
+            if (Qt.application.state === Qt.ApplicationActive) {
                 library.refresh()
+                // Steam's sign-in state too (stage 8.8: signed out from Big Picture while the app runs).
+                setup.checkInBackground()
+            }
         }
     }
 

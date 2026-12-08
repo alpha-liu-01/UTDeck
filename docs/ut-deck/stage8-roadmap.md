@@ -1597,3 +1597,12 @@ in front; "steam cores: 16 of hidden Steam's processes and its X screen on cpu 0
 processes"; at the end "back in", the small cores given back, and back in Big Picture at 20:13:28 (the journal).
 Afterwards all three of Steam's GPU processes in "foreground", nothing left pushed out.
 
+**E, signing in on the GPU screen (2026-12-07, 0.3.111):** the maintainer signed out in Big Picture's menu (20:17:56:
+Steam restarted, its screen hid as Steam ended), Steam's "Sign in to Steam" window (1400x880, below the main-window
+size there, so left mapped) came up on the hidden screen at 20:17:59, UTDeck's QR page showed its code, the Steam app
+on another phone signed it in (20:18:32), and Big Picture worked again afterwards. One gap: the library's "Steam is
+signed out" notice came only after the app was restarted. The app read the setup's steps (`utdeck-setup.sh check`,
+the "signin" step among them) at its start, in Settings and on the starting page; a sign-out could only happen
+outside the app before 8.8. App 0.3.112 checks again in the background (about 0.4 s, not waited for) each time the
+library comes back to the front.
+

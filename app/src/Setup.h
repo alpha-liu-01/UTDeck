@@ -6,6 +6,7 @@
 #include <QImage>
 #include <QMutex>
 #include <QObject>
+#include <QProcess>
 #include <QQuickImageProvider>
 #include <QString>
 #include <QTimer>
@@ -97,6 +98,10 @@ public:
 
   // Asks the script which steps are done ("check").
   Q_INVOKABLE void check();
+  // The same without waiting for it (about 0.4 s on the OnePlus Ace 5): the steps are updated when the script
+  // answers. For each return of the library to the front (stage 8.8: Steam can now be signed out from Big
+  // Picture while the app runs, and the library's "Steam is signed out" notice follows the "signin" step).
+  Q_INVOKABLE void checkInBackground();
   // Starts the setup unit: the mandatory part, and Steam's too when with_steam (which also records
   // the choice). A unit already running is left to go on.
   Q_INVOKABLE bool start(bool with_steam);
@@ -135,6 +140,7 @@ private:
   bool stepDone(const char* name) const { return stepState(name) == QLatin1String("done"); }
   bool anyState(const QString& state) const;
   void readSteps();
+  void applyCheck(const QByteArray& output);
   void updateNeeded();
   void steamService(const QString& command);
   void watchSteam();
@@ -153,6 +159,7 @@ private:
   QTimer m_capture_timer;
   QTimer m_steam_watch;
   QTimer m_steam_stop;
+  QProcess m_check;   // checkInBackground()
   QElapsedTimer m_steam_since;
   bool m_steam_starting = false;
   std::atomic<bool> m_looking{false};

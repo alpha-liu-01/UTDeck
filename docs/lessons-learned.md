@@ -2492,3 +2492,10 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   screen's width and 70 % of its height; and a question that came in a window of its own ends when that window
   goes. Lesson: a size rule in pixels is a rule for one zoom; tie it to the screen's size (or to the window's
   kind), and recheck every such rule when the zoom changes.
+- **"Steam is signed out" showed only after UTDeck was restarted (stage 8.8, 2026-12-07; fixed in app 0.3.112).**
+  The maintainer signed out of Steam in Big Picture, inside the app's own Steam screen; the library's notice did not
+  come until the app was started again. The app read Steam's sign-in state (the setup script's "check") at its start,
+  in Settings and on the starting page only: before Steam's interface was part of the app, a sign-out could only
+  happen outside it, before a start. Fix: a background check (0.4 s, not waited for) each time the library returns
+  to the front. Lesson: a new way in to something (here Steam's own interface inside the app) can change state the
+  app only read once; list what the app reads at its start and ask which of it the new way can change.

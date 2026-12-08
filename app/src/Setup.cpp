@@ -67,6 +67,10 @@ Setup::Setup(QObject* parent) : QObject(parent)
   connect(&m_steam_watch, &QTimer::timeout, this, &Setup::watchSteam);
   // The stop of Steam after a game, with Steam's switch off (gameEnded): 45 s later, unless another
   // game started meanwhile (gameStarting).
+  connect(&m_check, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+    if (status == QProcess::NormalExit && code == 0)
+      applyCheck(m_check.readAllStandardOutput());
+  });
   m_steam_stop.setSingleShot(true);
   m_steam_stop.setInterval(45000);
   connect(&m_steam_stop, &QTimer::timeout, this, [this] {
@@ -165,15 +169,27 @@ void Setup::check()
     setLastError(tr("Checking the setup did not finish."));
     return;
   }
+  applyCheck(process.readAllStandardOutput());
+}
+
+void Setup::applyCheck(const QByteArray& output)
+{
   // "STEP done" or "STEP todo", one per line.
   m_checked.clear();
-  for (const QByteArray& line : process.readAllStandardOutput().split('\n'))
+  for (const QByteArray& line : output.split('\n'))
   {
     const QList<QByteArray> parts = line.trimmed().split(' ');
     if (parts.size() >= 2)
       m_checked.insert(QString::fromLatin1(parts[0]), QString::fromLatin1(parts[1]));
   }
   readSteps();
+}
+
+void Setup::checkInBackground()
+{
+  if (m_check.state() != QProcess::NotRunning || !QFileInfo(m_script).isExecutable())
+    return;
+  m_check.start(m_script, {QStringLiteral("check")});
 }
 
 bool Setup::start(bool with_steam)
