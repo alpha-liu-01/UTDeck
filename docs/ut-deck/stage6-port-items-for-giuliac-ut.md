@@ -496,6 +496,11 @@ giuliac-ut's `docs/stage3-display-performance.md`, "Items 19 and 20: the first p
   A 304-pixel pitch gave shifted rows and GPU page faults in the test's own process. The server has to
   refuse any buffer whose pitch is not the width padded to 64 pixels, or that is too small for that.
   Turnip's linear images use the same rule (`fd6_layout.c`) unless their layout is given explicitly.
+  **Corrected in UTDeck (2026-12-07):** the driver's rule is the width padded to 64 pixels, plus 256 more when
+  that is a multiple of 512 (measured for every width from 1 to 3000 through libhybris: widths 449-512, 961-1024,
+  1473-1536, 1985-2048 and 2497-2560 differ; UTDeck's `x11-with-the-gpu.md`, "Mesa patch 0017"). The port's
+  Xwayland was right all along (it asks gralloc for the pitch of each size); only this description was short,
+  and Turnip, which uses 64 alone, now gives X11 swapchain images the driver's row length (Mesa patch 0017).
 - **For UTDeck to check:** that its Turnip gives the X11 swapchain dma-buf export, and what pitch its
   swapchain images get.
 

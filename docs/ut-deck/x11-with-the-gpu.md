@@ -143,7 +143,21 @@ with GLX (Goat Simulator's, from 3.7) becomes a candidate for 7.3's Linux x86-64
 
 ## Steam itself
 
-**Today.** Hidden Steam runs as a systemd user unit on an Xvfb of UTDeck's own (`:50`, a screen in
+**Done in stage 8.8 (2026-12-07; [stage8-roadmap.md](stage8-roadmap.md), "8.8").** Hidden Steam now lives on a
+rootful Xwayland of UTDeck's (display `:50`, the panel's size, landscape: "the GPU screen"), started hidden and
+shown on request through the port's P18 (`XWAYLAND_HIDDEN`, `XWAYLAND_APP_ID`, the root window's
+`_XWAYLAND_SHOWN`). Steam's web helper draws its pages with ANGLE on Vulkan (Turnip; Steam's own switches
+`-cef-use-vulkan -cef-force-gpu`), and Steam's own compositor (Big Picture, the desktop window) with GLX through
+zink, from UTDeck's Mesa (`libGLX_utdeck.so.0`, loaded into the web helper only by a preload library). Mesa patches
+for it: 0014 (a bound pixmap's copy flushed: staging images piled up), 0015 (the refresh-count wait limited to
+17 ms: a rootful Xwayland never answered it), 0016 (drawables read through MIT-SHM on zink too: 100 ms a frame
+through the X socket kept Big Picture black), 0017 (X11 images with the vendor driver's row length, below). The
+library's Steam button (or Guide) opens Big Picture; Steam's dialogs are answered on that screen; during a game
+Steam's GPU memory is pushed out through the port's P19. The default where the port's Xwayland has P18 and the
+runtime has UTDeck's GLX; Xvfb elsewhere, as below. The rest of this section is the plan as it stood on
+2026-12-02, kept for its reasons.
+
+**Before stage 8.8.** Hidden Steam runs as a systemd user unit on an Xvfb of UTDeck's own (`:50`, a screen in
 memory), started with `-silent`, and draws its interface with llvmpipe (software): 1.33 GB and 13 % of
 one core with no window open (stage 3S). Shown once on Lomiri's Xwayland (M11, 2026-11-19), its
 interface ran at 2-5 fps with the web helper at 220 % CPU, touches on the right half landed on the middle
@@ -355,6 +369,33 @@ a real X server keeps upstream's rules):
 
 With it and the switch, Desk Job at 1576x720 made a 1576x720 swapchain, Xwayland scaled it to the whole 2780x1264
 screen, and the phone drew 6.2 W instead of 8-10 W at the same 30 fps (stage 7.5, L12).
+
+## X11 images with the driver's row length (Mesa patch 0017, 2026-12-07)
+
+Found with Steam on the GPU screen (stage 8.8): Chromium's GPU process failed three times at Steam's start
+(`vkCreateSwapchainKHR() failed: -3`) and Steam then drew on the CPU for the session; Xwayland had refused a
+476x466 buffer ("glamor hybris: refusing a 476x466 client buffer: pitch 2048 ..., the driver needs pitch 3072").
+The port's Xwayland takes a client buffer only in the vendor driver's own layout (the vendor's driver takes the
+pitch from its own rule, not from the buffer: P7), and that rule had been written down as "the width padded to 64
+pixels", Turnip's own for linear images. Measured through libhybris for every width from 1 to 3000 (BGRA_8888,
+Xwayland's usage): the driver adds 256 pixels when the padded width is a multiple of 512, so 320 widths differ:
+
+| Widths | 64-pixel rule | Driver |
+| --- | --- | --- |
+| 449-512 | 512 | 768 |
+| 961-1024 | 1024 | 1280 |
+| 1473-1536 | 1536 | 1792 |
+| 1985-2048 | 2048 | 2304 |
+| 2497-2560 | 2560 | 2816 |
+
+Any X11 Vulkan window of such a width failed (a game windowed at 1024x768 too; vkcube at 1024x512 and 500x500 had
+failed the same way in earlier stages, unexplained then). `tools/mesa-build/patches-26.3/0017` (`src/vulkan/wsi/`,
+builds without libdrm, that is KGSL, and Xwayland only): when the X server offers only LINEAR, a 32-bit swapchain
+image gets an explicit layout with that row length (Turnip accepts any multiple of 256 bytes); its size stays
+Turnip's (row length times height, in whole pages), which is what the driver needs. Checked on the Ace 5: vkcube
+at 1024x512, 500x500, 476x466 and 2048x300 with no error and the picture right, and Steam's web helper on the GPU
+for good (runtime 11.16-20261207.2). Mesa's code carries no comment for it (Mesa's rule for AI-written code); the
+reasons are here.
 
 ## Sources
 

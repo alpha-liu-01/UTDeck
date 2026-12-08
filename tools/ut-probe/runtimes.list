@@ -3,5 +3,5 @@
 # KIND VERSION SHA256 URL (KIND default, proton, or x86: the x86 system for Linux games, stage 7.5's L6). The URL is a release asset of this repository; the checksum is the
 # file's from build-runtime.sh, written here when a release is made.
 proton proton11.0-20261203.2 8bbe9a530f8883b7d8630188885989847713e6bb7ec108bde8d3ede04e0dd83b https://github.com/alpha-liu-01/UTDeck/releases/download/runtime-proton11.0-20261203.2/utdeck-runtime-proton11.0-20261203.2.tar.xz
-default 11.16-20261203.3 2c6ace4c1849b7a262389d982157831b0709993595dade77caed54229355f83d https://github.com/alpha-liu-01/UTDeck/releases/download/runtime-11.16-20261203.3/utdeck-runtime-11.16-20261203.3.tar.xz
+default 11.16-20261207.2 56e1344a54b110aff66f9cbd7ace74231ffbb6339f9cd054fbdf1ac3992dc22c https://github.com/alpha-liu-01/UTDeck/releases/download/runtime-11.16-20261207.2/utdeck-runtime-11.16-20261207.2.tar.xz
 x86 20261204 62bedbd473e7c356f7747610b501405ac10f8458f1c8e16dc71fd4e9e71510f1 https://github.com/alpha-liu-01/UTDeck/releases/download/x86-system-20261204/utdeck-x86-system-20261204.tar.zst
