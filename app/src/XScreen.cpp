@@ -414,6 +414,22 @@ bool ForXWindow(const char* display_name, unsigned long window, Act act)
 }
 }  // namespace
 
+void SteamMainWindowSize(const char* display_name, int* width, int* height)
+{
+  *width = 1000;
+  *height = 500;
+  XSetErrorHandler(IgnoreXError);
+  Display* display = XOpenDisplay(display_name);
+  if (!display)
+    return;
+  if (ShownProperty(display) >= 0)
+  {
+    *width = DisplayWidth(display, DefaultScreen(display)) * 9 / 10;
+    *height = DisplayHeight(display, DefaultScreen(display)) * 7 / 10;
+  }
+  XCloseDisplay(display);
+}
+
 std::vector<XLargeWindow> ListLargeXWindows(const char* display_name, int width, int height)
 {
   std::vector<XLargeWindow> list;

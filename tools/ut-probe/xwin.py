@@ -175,6 +175,18 @@ d = X.XOpenDisplay(display_name)
 if not d:
     sys.exit(f"cannot open display {display_name.decode()}")
 root = X.XDefaultRootWindow(d)
+# Steam's main window (and Big Picture), as against its dialogs: at least 1000x500 on Xvfb (1x); on the GPU
+# screen (stage 8.8, it has _XWAYLAND_SHOWN), where Steam draws at 2x and an Install dialog is 1080x960, at least
+# 90 % of the screen's width and 70 % of its height (the app's SteamMainWindowSize).
+main_w, main_h = 1000, 500
+_t, _f, _n, _l, _data = (ctypes.c_ulong(), ctypes.c_int(), ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_void_p())
+_shown_atom = X.XInternAtom(d, b"_XWAYLAND_SHOWN", 1)   # 0 when no client ever named it: no property then
+if _shown_atom and X.XGetWindowProperty(d, root, _shown_atom, 0, 1, 0, 0, ctypes.byref(_t), ctypes.byref(_f),
+                                        ctypes.byref(_n), ctypes.byref(_l), ctypes.byref(_data)) == 0 and _data.value:
+    X.XFree(_data)
+    _ra = Attrs()
+    X.XGetWindowAttributes(d, root, ctypes.byref(_ra))
+    main_w, main_h = _ra.width * 9 // 10, _ra.height * 7 // 10
 if dpi:
     rdb = ("Xft.dpi:\t%d\n" % dpi).encode()
     X.XChangeProperty(d, root, X.XInternAtom(d, b"RESOURCE_MANAGER", 0), X.XInternAtom(d, b"STRING", 0), 8, 0,
@@ -207,10 +219,10 @@ for i in range(n.value):
     # Only Steam's main window (as large as the screen or more), never a dialog: closing a dialog
     # dismisses it without an answer and the launch waits on with nothing shown (stage 4.3, Ys IX's
     # "Controller using Steam Input" notice on the Nothing Phone, closed by steam-service.sh play).
-    if close and a.map_state == 2 and a.width >= 1000 and a.height >= 500:
+    if close and a.map_state == 2 and a.width >= main_w and a.height >= main_h:
         close_window(d, w)
         print(f"  close requested for {w:#010x}")
-    if minimize and a.map_state == 2 and a.width >= 1000 and a.height >= 500:
+    if minimize and a.map_state == 2 and a.width >= main_w and a.height >= main_h:
         set_wm_state(d, w, True)
         X.XUnmapWindow(d, w)
         print(f"  minimized {w:#010x}")

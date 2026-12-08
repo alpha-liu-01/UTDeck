@@ -1545,3 +1545,15 @@ this way returns to the library, not to Steam. On Xvfb the page is as before. (A
 Steam's screen had the id `steamScreen`, which hid the app-wide object of that name inside the page; renamed
 `steamPicture`.)
 
+**B on the Ace 5 (0.3.108), and a fix (0.3.109, 2026-12-07).** The maintainer: the install's dialog came up on
+Steam's screen, and "Show Steam's screen" brought it back after going to the library; choosing Install closed the
+page by itself, Cancel did not. The watcher: Steam's install dialog is a window of its own ("Install"), 1080x960 at
+the GPU screen's 2x. Every size rule in UTDeck that tells Steam's main window from a dialog (at least 1000x500, made
+for Xvfb at 1x) took it for a main window: the capture's check looked for the question's box in it, and after Cancel
+in Steam's store window, whose page passed for a box, so the wait never ended; and in the earlier attempt
+(19:22:41) the app had minimized the Install window itself, as it would any large window on a hidden screen
+(`steam-service.sh`'s minimize after a launch would do the same to a large agreement). Fix: Steam's main window
+on the GPU screen is at least 90 % of the screen's width and 70 % of its height (`SteamMainWindowSize`, in the app
+and in `xwin.py`; Xvfb keeps 1000x500); and once a question came in a window of its own, the wait ends when that
+window is gone, whatever Steam's main window shows.
+

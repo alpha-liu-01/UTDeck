@@ -2483,3 +2483,12 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   (`/run/user/32011/wayland-0`), so started from UTDeck's app the check looked for a doubled path, found nothing,
   and the script fell back to Xvfb without a word. Fix: a full path is taken as it is. Lesson: a script the app
   runs is tested with the app's own environment (read from `/proc/<app pid>/environ`), not only from a shell.
+- **Cancel in Steam's Install dialog left UTDeck's "Steam is asking" page open (stage 8.8, 2026-12-07; fixed in app
+  0.3.109).** On the GPU screen Steam draws at 2x, and its Install dialog is a window of 1080x960. UTDeck told
+  Steam's main window from its dialogs by size, "at least 1000x500", a rule made on Xvfb at 1x: there it took the
+  dialog for a main window, looked for the question's box inside it, and after Cancel found a "box" in Steam's
+  store page, so the wait never ended (with Install, Steam's download ended it another way). The same rule had
+  minimized the dialog itself on the hidden screen. Fix: on the GPU screen a main window is at least 90 % of the
+  screen's width and 70 % of its height; and a question that came in a window of its own ends when that window
+  goes. Lesson: a size rule in pixels is a rule for one zoom; tie it to the screen's size (or to the window's
+  kind), and recheck every such rule when the zoom changes.

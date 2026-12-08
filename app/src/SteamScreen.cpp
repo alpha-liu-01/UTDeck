@@ -13,9 +13,12 @@
 namespace
 {
 const char* const kSteamDisplay = ":50";  // hidden Steam's screen, Xvfb or the GPU screen (steam-service.sh)
-// Steam's main window and Big Picture, never a dialog (as SteamLaunch closes them).
-const int kLargeWidth = 1000;
-const int kLargeHeight = 500;
+// Steam's main window and Big Picture, never a dialog: their least size on Steam's screen (XScreen.h).
+struct Large
+{
+  int w = 0, h = 0;
+  Large() { SteamMainWindowSize(kSteamDisplay, &w, &h); }
+};
 
 // Steam's client runs: a process of this user named "steam".
 bool SteamRunning()
@@ -68,16 +71,18 @@ SteamScreen::SteamScreen(QObject* parent) : QObject(parent)
 
 SteamScreen::~SteamScreen()
 {
+  const Large large;
   // The app ends: Steam's screen must not stay on Lomiri as a window of an app that is gone.
   if (m_shown)
   {
-    MinimizeLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight);
+    MinimizeLargeXWindows(kSteamDisplay, large.w, large.h);
     SetXScreenShown(kSteamDisplay, false);
   }
 }
 
 void SteamScreen::poll()
 {
+  const Large large;
   int state = XScreenShown(kSteamDisplay);
   // Steam ended while its screen was shown: nothing of Steam's to show, so the screen goes away.
   if (state == 1 && !starting() && !SteamRunning())
@@ -91,20 +96,20 @@ void SteamScreen::poll()
   // Nothing of Steam's draws on a hidden screen: hidden from outside (the card swiped away), or a window
   // Steam mapped again by itself.
   if (available && !shown && !m_keep_windows && !starting())
-    MinimizeLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight);
+    MinimizeLargeXWindows(kSteamDisplay, large.w, large.h);
   // Shown: Big Picture left with Steam's own "Exit Big Picture" (once it had come up) means back to the
   // library: Steam's desktop window, which it maps instead, is minimized and the screen hidden.
   if (shown && !m_keep_windows && !starting())
   {
     bool big_picture = false;
-    for (const XLargeWindow& w : ListLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight))
+    for (const XLargeWindow& w : ListLargeXWindows(kSteamDisplay, large.w, large.h))
       big_picture = big_picture || (w.big_picture && w.mapped);
     if (big_picture)
       m_big_picture_seen = true;
     else if (m_big_picture_seen)
     {
       m_big_picture_seen = false;
-      MinimizeLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight);
+      MinimizeLargeXWindows(kSteamDisplay, large.w, large.h);
       SetXScreenShown(kSteamDisplay, false);
       shown = false;
     }
@@ -121,6 +126,7 @@ void SteamScreen::poll()
 
 void SteamScreen::show()
 {
+  const Large large;
   const bool screen = XScreenShown(kSteamDisplay) >= 0;
   if ((!screen && !m_wanted) || starting())
     return;
@@ -146,7 +152,7 @@ void SteamScreen::show()
   // Big Picture: the one minimized brought back, or Steam asked to open it (it maps it itself, and puts its
   // desktop window away). Steam's desktop windows stay minimized under it.
   unsigned long big_picture = 0;
-  for (const XLargeWindow& w : ListLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight))
+  for (const XLargeWindow& w : ListLargeXWindows(kSteamDisplay, large.w, large.h))
   {
     if (w.big_picture && (w.mapped || w.minimized))
       big_picture = w.id;
@@ -171,8 +177,9 @@ void SteamScreen::started(int exit_code)
 
 void SteamScreen::hide()
 {
+  const Large large;
   if (!m_keep_windows)
-    MinimizeLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight);
+    MinimizeLargeXWindows(kSteamDisplay, large.w, large.h);
   SetXScreenShown(kSteamDisplay, false);
   poll();
 }
@@ -198,6 +205,7 @@ void SteamScreen::hideForGame()
 
 void SteamScreen::showDialog()
 {
+  const Large large;
   if (XScreenShown(kSteamDisplay) < 0)
     return;
   if (!m_shown)
@@ -206,7 +214,7 @@ void SteamScreen::showDialog()
   m_shown_at = QDateTime::currentMSecsSinceEpoch();
   unsigned long big_picture = 0;
   bool desktop = false;
-  for (const XLargeWindow& w : ListLargeXWindows(kSteamDisplay, kLargeWidth, kLargeHeight))
+  for (const XLargeWindow& w : ListLargeXWindows(kSteamDisplay, large.w, large.h))
   {
     if (!(w.minimized || w.mapped))
       continue;

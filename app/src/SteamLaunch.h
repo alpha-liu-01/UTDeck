@@ -115,6 +115,7 @@ private:
   bool m_opened_main = false;   // asked Steam to open its main window during this wait
   bool m_manual = false;        // showSteamDialog(): not a launch's wait
   bool m_manual_seen = false;   // its dialog window was there
+  bool m_manual_own = false;    // it came as a window of its own (then only such a window counts)
   int m_manual_misses = 0;      // captures since it was last there
   qint64 m_manual_since = 0;
   QString m_agreements;          // the app's agreement entries when the ShowEula wait began

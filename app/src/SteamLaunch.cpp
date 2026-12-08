@@ -230,6 +230,7 @@ void SteamLaunch::showSteamDialog()
     return;
   m_manual = true;
   m_manual_seen = false;
+  m_manual_own = false;
   m_manual_misses = 0;
   m_manual_since = QDateTime::currentMSecsSinceEpoch();
   setWaitingForUser(true);
@@ -242,7 +243,11 @@ void SteamLaunch::closeSteamWindowLater()
   // moment to map.
   for (int ms : {3000, 10000})
     QTimer::singleShot(ms, this, [] {
-      QThreadPool::globalInstance()->start([] { CloseLargeXWindows(kSteamDisplay, 1000, 500); });
+      QThreadPool::globalInstance()->start([] {
+        int w, h;
+        SteamMainWindowSize(kSteamDisplay, &w, &h);
+        CloseLargeXWindows(kSteamDisplay, w, h);
+      });
     });
 }
 
@@ -313,7 +318,9 @@ void SteamLaunch::setWaitingForUser(bool waiting)
     emit dialogChanged();
     // The dialog brought Steam's main window back (it draws in software): closed again, as
     // steam-service.sh does after a launch. Windows at least as large as hidden Steam's screen.
-    CloseLargeXWindows(kSteamDisplay, 1000, 500);
+    int w, h;
+    SteamMainWindowSize(kSteamDisplay, &w, &h);
+    CloseLargeXWindows(kSteamDisplay, w, h);
   }
   emit changed();
 }
@@ -325,15 +332,18 @@ void SteamLaunch::captureDialog()
   QThreadPool::globalInstance()->start([this] {
     QImage dialog;
     int x = 0, y = 0;
+    bool from_own = false;   // the dialog is a window of its own (not a box in Steam's main window)
     XScreenImage screen;
     const std::vector<XWindowRect> windows = ListXWindows(kSteamDisplay);
+    int main_w, main_h;   // Steam's main window's least size on this screen (2x dialogs on the GPU screen)
+    SteamMainWindowSize(kSteamDisplay, &main_w, &main_h);
     // The dialog: the frontmost window that is neither one of Steam's toasts (283x70, which slide in
     // over it: Ys IX, the Nothing Phone) nor Steam's main window (as large as the screen or more).
     const XWindowRect* own = nullptr;
     const XWindowRect* main_win = nullptr;
     for (auto it = windows.rbegin(); it != windows.rend(); ++it)
     {
-      const bool large = it->width >= 1000 && it->height >= 500;
+      const bool large = it->width >= main_w && it->height >= main_h;
       if (!own && !large && it->width >= 300 && it->height >= 200)
         own = &*it;
       if (!main_win && large)
@@ -361,6 +371,7 @@ void SteamLaunch::captureDialog()
       {
         x = rect.x();
         y = rect.y();
+        from_own = true;
       }
       else if (main_win)
       {
@@ -385,13 +396,17 @@ void SteamLaunch::captureDialog()
         }
       }
     }
-    QMetaObject::invokeMethod(this, [this, dialog, x, y, none] {
+    QMetaObject::invokeMethod(this, [this, dialog, x, y, none, from_own] {
       m_capturing = false;
       if (m_manual && m_waiting_for_user)
       {
         // A dialog on request: over when no dialog has shown for 6 captures (about 3 s: an install's
-        // agreement comes after its Install dialog, stage 7), or when none came within 90 s.
-        if (!dialog.isNull())
+        // agreement comes after its Install dialog, stage 7), or when none came within 90 s. Stage 8.8:
+        // once it came in a window of its own (Steam's Install window), only such a window counts: after
+        // Cancel, Steam's main window stays up on the GPU screen, and its page could pass for a dialog's box.
+        if (from_own)
+          m_manual_own = true;
+        if (!dialog.isNull() && (from_own || !m_manual_own))
         {
           m_manual_seen = true;
           m_manual_misses = 0;

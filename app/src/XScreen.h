@@ -44,7 +44,7 @@ struct XWindowRect
   int height = 0;
 };
 std::vector<XWindowRect> ListXWindows(const char* display);
-// Every mapped top-level window at least WIDTH x HEIGHT asked to close, as its close button would
+// Every mapped top-level window at least WIDTH x HEIGHT (SteamMainWindowSize) asked to close, as its close button would
 // (WM_DELETE_WINDOW): Steam then hides its main window. On UTDeck's GPU screen (stage 8.8, see below),
 // where Steam ignores that request, minimized instead (MinimizeLargeXWindows). The number asked.
 int CloseLargeXWindows(const char* display, int width, int height);
@@ -63,6 +63,12 @@ bool SetXScreenShown(const char* display, bool shown);
 // The number of windows changed.
 int MinimizeLargeXWindows(const char* display, int width, int height);
 int RestoreLargeXWindows(const char* display, int width, int height);
+// Stage 8.8: the least size of Steam's main window and Big Picture, as against its dialogs, on DISPLAY. On the
+// GPU screen (it has _XWAYLAND_SHOWN) Steam draws at 2x and an Install dialog is 1080x960, while its desktop
+// window and Big Picture fill the screen: 90 % of the screen's width and 70 % of its height. On Xvfb (1x),
+// 1000x500, as since stage 4.3.
+void SteamMainWindowSize(const char* display, int* width, int* height);
+
 // Stage 8.8, Big Picture by default: the top-level windows at least WIDTH x HEIGHT, with whether each is
 // mapped, minimized as above, and Steam's Big Picture (named "Big Picture" in its _NET_WM_NAME, or, for a
 // Steam in another language, exactly the screen's size: Steam's desktop window is smaller).
