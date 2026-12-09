@@ -247,6 +247,42 @@ Mesa logs which way each swapchain went ("drawing straight into the compositor's
 "UTDECK_WLEGL_DIRECT=0: ... copying into the compositor's buffers"). Both builds pass, only Turnip
 changed. It reaches games with the next runtime release (the release itself with the maintainer's OK).
 
+**Heights that are not a multiple of 4 (Mesa patch 0018, 2026-12-09).** Both Windows builds of wiliwili
+showed a white screen (with sound) once the direct path was the default: their window is 2780x1265, one row
+taller than the screen. Turnip lays out a linear image with its height rounded up to 4 rows (the GPU's
+copies between its tile memory and the image work in blocks 4 rows high and may touch the rows after the
+last one, the "16x4" alignment above), so a 1265-row image needs 1268 rows, more than Lomiri's 1265-row
+buffer holds. The size check after each image refused the buffer, as it should, but that failed the whole
+swapchain, and DXVK tried again forever.
+
+Two ways were weighed (the maintainer chose, 2026-12-09): copying for such heights (the direct path given
+up for them), or keeping the direct path with a taller buffer. Cutting the image to 1264 rows inside Mesa
+was not possible: DXVK draws all the rows it was promised, so the GPU would write past the buffer. Patch
+0018 keeps the direct path:
+- Before the swapchain is made, Mesa creates a throwaway image of the same format and size with an
+  explicit linear layout and asks Turnip how many rows its plane takes (its size divided by its row
+  length). That is the driver's own answer, not a copy of its rounding rule.
+- Lomiri is asked for gralloc buffers that many rows tall (1268 for a 1265-row window); the game draws its
+  1265 rows into them, and Lomiri shows the whole buffer (it has no `wp_viewporter`, the Wayland feature
+  for cropping a picture, so a surface is as tall as its buffer). For a full-screen game the extra rows
+  fall below the screen's edge, where the 1265th row already was. A windowed game with such a height
+  would show a strip of at most 3 rows of leftover pixels under its picture.
+- The safety net: if the driver's answer is fewer rows than the image or more than 15 extra, or the
+  throwaway image fails, the swapchain copies as before 0012 instead of failing. The size check after each
+  image stays.
+- The log says "drawing straight into the compositor's buffers, 1268 rows tall for the driver's layout"
+  when the buffer is taller, "the driver's layout needs N rows, copying as before" when it falls back.
+
+**Checked on the Ace 5 (2026-12-09):** the runtime's Turnip swapped for one with 0018 (the one before kept as
+`libvulkan_freedreno.so.before-0018`). wiliwili ARM64 and x64 (Direct3D 11 through DXVK) both draw again; each
+log has one swapchain, "2780x1265 ... drawing straight into the compositor's buffers, 1268 rows tall for the
+driver's layout", no layout mismatch, no Vulkan error, 387 lines (510,000 in the failing run). Celeste (from
+Steam) at the screen's own size is unchanged: its swapchains log the plain "2780x1264 ... drawing straight into
+the compositor's buffers", buffers as tall as the image. Reaches users
+with the next runtime release; the x86 system's Mesa (Linux x86 games) needs it too.
+
+See [lessons-learned.md](../lessons-learned.md).
+
 ## C: zero copies for opaque X11 windows (done in the port, 2026-12-02)
 
 giuliac-ut `9b48935` ("opaque windows without copies", image `bada4daa...`): `xwayland-0004` gives each

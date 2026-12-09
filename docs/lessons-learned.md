@@ -2499,3 +2499,18 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   happen outside it, before a start. Fix: a background check (0.4 s, not waited for) each time the library returns
   to the front. Lesson: a new way in to something (here Steam's own interface inside the app) can change state the
   app only read once; list what the app reads at its start and ask which of it the new way can change.
+- **wiliwili for Windows showed a white screen, with sound (2026-12-09; fixed by Mesa patch 0018).** Both Windows
+  builds (ARM64 and x64) drew nothing; the Linux build was fine. The game's log had DXVK failing to create its
+  swapchain (the images a game draws into) 57,000 times in two minutes: "UTDECK_WLEGL_DIRECT: layout mismatch ...
+  size 14282752 (buffer 14249984)". wiliwili's window is 2780x1265, one row taller than the screen. Mesa patch
+  0012 (2026-12-02) makes Turnip draw straight into the buffers the compositor hands out instead of copying into
+  them, but Turnip lays out a linear image with its height rounded up to 4 rows (the GPU's copies to and from
+  memory work in blocks 4 rows high and may touch the rows after the last one), so a 1265-row image needs 1268
+  rows, more than the compositor's 1265-row buffer holds. The patch refused the buffer, as it should (the GPU
+  would have written past it), but the whole swapchain failed with it, and the game retried forever. Games at
+  the screen's own size (1264 rows) and the Linux build (720 rows) never hit it. Fix: patch 0018 asks Turnip, before
+  the swapchain is made, how many rows its layout needs for that size, and asks Lomiri for buffers that tall (1268
+  rows: the extra ones fall below the screen's edge), so the game keeps drawing straight into them; if the driver's
+  answer is unexpected, the swapchain copies as before 0012 instead of failing.
+  Lesson: a fast path is given a way back to the old path for every case it cannot take, instead of failing; and
+  a change to how frames reach the screen is tested at odd sizes, not only at the screen's own.
