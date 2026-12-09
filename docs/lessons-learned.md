@@ -2522,6 +2522,8 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   sign-in was no exception: Steam mapped it again, UTDeck minimized it within 3 s. The sign-in page reads the
   QR code from a capture of that screen, so it found nothing. Fix: while Steam is being signed in, its large windows are restored on the hidden
   screen instead of minimized, and "Steam's own sign-in window" shows Steam's screen itself, where the sign-in
-  is touched directly; both end with the sign-in. Lesson: a rule that removes windows (here "minimize what
+  is touched directly; both end with the sign-in. Checked on the Ace 5 with the stuck Steam itself: after
+  the update the QR code came up, the maintainer signed in (Steam's login reached "Success"), and Big Picture
+  was minimized again on the hidden screen once the sign-in step was done. Lesson: a rule that removes windows (here "minimize what
   draws unseen") lists what must never be removed; and every way a program can come back to a state (here
   the sign-in, from the desktop or from Big Picture) is tested, not only the first one.
