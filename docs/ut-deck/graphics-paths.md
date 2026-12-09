@@ -278,8 +278,9 @@ was not possible: DXVK draws all the rows it was promised, so the GPU would writ
 log has one swapchain, "2780x1265 ... drawing straight into the compositor's buffers, 1268 rows tall for the
 driver's layout", no layout mismatch, no Vulkan error, 387 lines (510,000 in the failing run). Celeste (from
 Steam) at the screen's own size is unchanged: its swapchains log the plain "2780x1264 ... drawing straight into
-the compositor's buffers", buffers as tall as the image. Reaches users
-with the next runtime release; the x86 system's Mesa (Linux x86 games) needs it too.
+the compositor's buffers", buffers as tall as the image. In runtime
+11.16-20261209 (only its GPU part rebuilt), listed by app 0.3.114; the x86 system's Mesa (Linux x86 games) needs
+it too.
 
 See [lessons-learned.md](../lessons-learned.md).
 
