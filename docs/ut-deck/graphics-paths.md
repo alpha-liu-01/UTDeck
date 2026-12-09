@@ -279,8 +279,10 @@ log has one swapchain, "2780x1265 ... drawing straight into the compositor's buf
 driver's layout", no layout mismatch, no Vulkan error, 387 lines (510,000 in the failing run). Celeste (from
 Steam) at the screen's own size is unchanged: its swapchains log the plain "2780x1264 ... drawing straight into
 the compositor's buffers", buffers as tall as the image. In runtime
-11.16-20261209 (only its GPU part rebuilt), listed by app 0.3.114; the x86 system's Mesa (Linux x86 games) needs
-it too.
+11.16-20261209 (only its GPU part rebuilt), listed by app 0.3.114. The x86 system (Linux x86 games) has it from
+`utdeck-x86-system-20261209` (its Mesa rebuilt with 0000-0018, which also brings stage 8.8's X11 fixes 0014-0017,
+and MangoHud with 0001-0013); checked on the Ace 5 with Desk Job (X11 through Xwayland, a 2780x1264 swapchain,
+the overlay and the in-game menu, no Mesa or Vulkan error).
 
 See [lessons-learned.md](../lessons-learned.md).
 
