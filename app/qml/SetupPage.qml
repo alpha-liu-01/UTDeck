@@ -10,6 +10,15 @@ Page {
 
     readonly property bool showSteamSteps: setup.steamChoice === "use"
 
+    // Steam on UTDeck's GPU screen (2026-12-09): "Steam's own sign-in window" is that screen itself, shown on
+    // Lomiri (SteamScreen.showDialog), where the sign-in is drawn and touched directly; it goes away again
+    // when the sign-in step ends. On Xvfb, the captured picture below (fallback B).
+    readonly property bool signingIn: setup.signingIn
+    onSigningInChanged: {
+        if (!page.signingIn)
+            steamScreen.dialogEnded()
+    }
+
     function isSteamStep(name) {
         return name === "xvfb" || name === "steam" || name === "service" || name === "signin" || name === "tool"
     }
@@ -226,7 +235,7 @@ Page {
                     width: parent.width
                     height: fallbackLink.height
                     activeFocusOnTab: true
-                    onClicked: setup.setFallback(true)
+                    onClicked: steamScreen.running ? steamScreen.showDialog() : setup.setFallback(true)
 
                     Label {
                         id: fallbackLink

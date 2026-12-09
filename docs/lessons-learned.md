@@ -2514,3 +2514,14 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   answer is unexpected, the swapchain copies as before 0012 instead of failing.
   Lesson: a fast path is given a way back to the old path for every case it cannot take, instead of failing; and
   a change to how frames reach the screen is tested at odd sizes, not only at the screen's own.
+- **After a sign-out in Big Picture, Steam could not be signed in again (2026-12-09; fixed in app 0.3.115).** The
+  sign-in page showed no QR code, its "Steam's own sign-in window" showed nothing, and Big Picture's sounds
+  answered the controller while nothing of it could be seen. Steam, signed out from Big Picture, restarted
+  itself in Big Picture, so its sign-in was the full-screen "Steam Big Picture Mode" window. Since stage 8.8
+  UTDeck minimizes every large Steam window on the hidden screen (nothing of Steam's may draw unseen), and the
+  sign-in was no exception: Steam mapped it again, UTDeck minimized it within 3 s. The sign-in page reads the
+  QR code from a capture of that screen, so it found nothing. Fix: while Steam is being signed in, its large windows are restored on the hidden
+  screen instead of minimized, and "Steam's own sign-in window" shows Steam's screen itself, where the sign-in
+  is touched directly; both end with the sign-in. Lesson: a rule that removes windows (here "minimize what
+  draws unseen") lists what must never be removed; and every way a program can come back to a state (here
+  the sign-in, from the desktop or from Big Picture) is tested, not only the first one.

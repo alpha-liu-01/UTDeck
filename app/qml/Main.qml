@@ -347,6 +347,13 @@ Window {
         value: steamLaunch.waitingForUser || steamGames.asking
     }
 
+    // Steam's sign-in stays drawn on its hidden screen while the setup page reads its QR code (SteamScreen.h).
+    Binding {
+        target: steamScreen
+        property: "signIn"
+        value: setup.signingIn || (setup.steamStarting && !setup.steamSignedIn)
+    }
+
     Binding {
         target: controllers
         property: "navigation"

@@ -97,12 +97,14 @@ void SteamScreen::poll()
   const bool available = state >= 0 || m_wanted;
   bool shown = state == 1;
   // Nothing of Steam's draws on a hidden screen: hidden from outside (the card swiped away), or a window
-  // Steam mapped again by itself.
-  if (available && !shown && !m_keep_windows && !starting())
+  // Steam mapped again by itself. Except Steam's sign-in, which the setup page reads from the hidden screen.
+  if (available && !shown && m_sign_in && state >= 0)
+    RestoreLargeXWindows(kSteamDisplay, large.w, large.h);
+  else if (available && !shown && !m_keep_windows && !starting())
     MinimizeLargeXWindows(kSteamDisplay, large.w, large.h);
   // Shown: Big Picture left with Steam's own "Exit Big Picture" (once it had come up) means back to the
   // library: Steam's desktop window, which it maps instead, is minimized and the screen hidden.
-  if (shown && !m_keep_windows && !starting())
+  if (shown && !m_keep_windows && !m_sign_in && !starting())
   {
     bool big_picture = false;
     for (const XLargeWindow& w : ListLargeXWindows(kSteamDisplay, large.w, large.h))
@@ -181,7 +183,7 @@ void SteamScreen::started(int exit_code)
 void SteamScreen::hide()
 {
   const Large large;
-  if (!m_keep_windows)
+  if (!m_keep_windows && !m_sign_in)
     MinimizeLargeXWindows(kSteamDisplay, large.w, large.h);
   SetXScreenShown(kSteamDisplay, false);
   poll();

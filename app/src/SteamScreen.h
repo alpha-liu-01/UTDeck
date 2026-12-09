@@ -45,6 +45,12 @@
 // running, "steam -silent steam://..." starts a new client from this app, without steam-run.sh's
 // environment, and it fails ("failed to load steamui.so", 2026-12-07).
 //
+// Signing in (2026-12-09): signed out, Steam shows only its sign-in, and after a sign-out from Big Picture it
+// starts again in Big Picture, so its sign-in is that full-screen window. The setup page reads the QR code from a
+// capture of the hidden screen, so while Steam is being signed in (signIn) its large windows are restored on the
+// hidden screen instead of minimized; the page's "Steam's own sign-in window" shows the screen itself
+// (showDialog). Before this, the sign-in was minimized like any other window: no QR code, and nothing to touch.
+//
 // Read every second (every 3 s while nothing is shown), each time with a new X connection: a connection
 // kept open would end this app (Xlib's default) when Steam's screen is stopped.
 class SteamScreen : public QObject
@@ -66,6 +72,9 @@ class SteamScreen : public QObject
   // Set while Steam is asked something (SteamGames.asking) or SteamLaunch waits on a Steam dialog: Steam's
   // windows are left as they are.
   Q_PROPERTY(bool keepWindows MEMBER m_keep_windows)
+  // Set while Steam is being signed in (the setup's sign-in step, or the app waiting for a signed-out Steam's
+  // QR code): Steam's large windows are kept drawn on the hidden screen, a minimized one restored.
+  Q_PROPERTY(bool signIn MEMBER m_sign_in)
 
  public:
   explicit SteamScreen(QObject* parent = nullptr);
@@ -111,6 +120,7 @@ class SteamScreen : public QObject
   bool m_possible = false;
   bool m_wanted = false;   // the Settings switch is on and Steam is installed (read at each poll)
   bool m_keep_windows = false;
+  bool m_sign_in = false;
   bool m_back_after_game = false;
   bool m_big_picture_seen = false;   // Big Picture came up since the last show()
   bool m_running = false;
