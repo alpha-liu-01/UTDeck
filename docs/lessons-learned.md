@@ -2527,3 +2527,17 @@ Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OneP
   was minimized again on the hidden screen once the sign-in step was done. Lesson: a rule that removes windows (here "minimize what
   draws unseen") lists what must never be removed; and every way a program can come back to a state (here
   the sign-in, from the desktop or from Big Picture) is tested, not only the first one.
+- **The phone's disk ran low, mostly from test leftovers (2026-12-09; cleaned by hand).** 19 GB of 216 GB were
+  free. Steam's installed games took 133 GB; UTDeck's logs were small (153 MB of game logs, kept to the last
+  runs of each game by `game-run.sh`; 31 MB of Steam's). The waste was about 7 GB of Wine folders and old files that
+  no code used any more: three Wine prefixes (a prefix is a Wine folder, the fake Windows C: drive of a game)
+  from stages 3, 6.3 and 6.4 (`wine/prefix-games`, `prefix-utdeck-gfx`, `prefix-proton-sync`, 3.4 GB); a
+  Proton-runtime prefix made for wiliwili while the white screen was investigated (`own/wiliwili-arm64/pfx-proton`,
+  1.4 GB); a prefix Wine had made in `~/utdeck-probe` itself on 2026-11-28 (`drive_c`, `system.reg` and the rest,
+  1 GB; no script points there, so the run that made it is not known, most likely a hand-started Wine with
+  `WINEPREFIX` pointing at that folder); the replaced Proton runtime 20261201.2 (1.1 GB); and seven logs of the
+  white-screen runs (150 MB, one of 97 MB). They were deleted after the maintainer's OK; the space free went to 26 GB.
+  Kept: every Steam game's prefix (each belongs to an installed game), the shader caches (deleting them brings
+  stutter back), the previous default runtime and x86 system (both replaced only today).
+  Lesson: a test that makes a Wine prefix or a runtime copy ends by removing it, or by noting it in the stage's
+  document as something to remove; a phone's disk is checked for such leftovers when a stage closes.
