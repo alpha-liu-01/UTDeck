@@ -4,4 +4,4 @@
 # file's from build-runtime.sh, written here when a release is made.
 proton proton11.0-20261203.2 8bbe9a530f8883b7d8630188885989847713e6bb7ec108bde8d3ede04e0dd83b https://github.com/alpha-liu-01/UTDeck/releases/download/runtime-proton11.0-20261203.2/utdeck-runtime-proton11.0-20261203.2.tar.xz
 default 11.16-20261209 f300e41061f8b3d4f4e28f3a75348a7b5a864e3ed53c9764f52ed41bbd842b77 https://github.com/alpha-liu-01/UTDeck/releases/download/runtime-11.16-20261209/utdeck-runtime-11.16-20261209.tar.xz
-x86 20261204 62bedbd473e7c356f7747610b501405ac10f8458f1c8e16dc71fd4e9e71510f1 https://github.com/alpha-liu-01/UTDeck/releases/download/x86-system-20261204/utdeck-x86-system-20261204.tar.zst
+x86 20261209 2094def8837b05610afdad11a02bc9b48d2e90e6358ec58401f732af79b2da4c https://github.com/alpha-liu-01/UTDeck/releases/download/x86-system-20261209/utdeck-x86-system-20261209.tar.zst
