@@ -99,7 +99,7 @@ if [ "$KIND" = x86 ]; then
     have=$(sha256sum "$FILE" | cut -d' ' -f1)
     [ "$have" = "$want" ] || { echo "checksum mismatch for $(basename "$FILE"): got $have" >&2; exit 1; }
     rm -rf "$X/Ubuntu_24_04.new"; mkdir "$X/Ubuntu_24_04.new"
-    tar -C "$X/Ubuntu_24_04.new" -I zstd -xf "$FILE" \
+    sh "$HERE/unpack-runtime.sh" "$FILE" "$X/Ubuntu_24_04.new" \
         || { rm -rf "$X/Ubuntu_24_04.new"; echo "unpacking failed" >&2; exit 1; }
     [ -f "$X/Ubuntu_24_04.new/Ubuntu_24_04/graphics_provider.json" ] \
         || { rm -rf "$X/Ubuntu_24_04.new"; echo "not an x86 system: $(basename "$FILE")" >&2; exit 1; }
@@ -146,7 +146,8 @@ D=runtime-$VER
 case "$KIND:$VER" in proton:proton*|default:[0-9]*) ;; *) echo "not a $KIND runtime: $VER" >&2; exit 1 ;; esac
 cd "$W"
 rm -rf "$D.new"; mkdir "$D.new"
-tar -C "$D.new" -xJf "$FILE"
+sh "$HERE/unpack-runtime.sh" "$FILE" "$D.new"
+[ -d "$D.new/utdeck-runtime" ] || { rm -rf "$D.new"; echo "not a UTDeck runtime: $(basename "$FILE")" >&2; exit 1; }
 rm -rf "$D"; mv "$D.new/utdeck-runtime" "$D"; rmdir "$D.new"
 PREV=$(readlink "$LINK" 2>/dev/null || true)
 ln -sfn "$D" "$LINK"

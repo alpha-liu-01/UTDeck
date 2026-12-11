@@ -124,6 +124,9 @@ flowchart TB
 ```
 
 The full story, stage by stage, starts at [feasibility-and-roadmap.md](docs/ut-deck/feasibility-and-roadmap.md).
+
+Game setup notes include the verified [Diablo II setup](docs/games/diablo-ii.md), using D2DX and
+d2pad for a Vulkan rendering path and controller support on Ubuntu Touch.
 Every problem met so far and how it was solved is in [lessons-learned.md](docs/lessons-learned.md).
 
 ## How this is built
