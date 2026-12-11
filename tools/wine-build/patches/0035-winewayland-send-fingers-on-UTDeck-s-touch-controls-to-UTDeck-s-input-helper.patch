@@ -182,7 +182,13 @@ diff --git a/dlls/winewayland.drv/wayland_pointer.c b/dlls/winewayland.drv/wayla
 +    if (!utdeck_touch_ready()) return FALSE;
 +    if ((data = wayland_win_data_get(hwnd)))
 +    {
-+        if (data->wayland_surface)
++        if (data->fill_on && data->fill_width > 0 && data->fill_height > 0)
++        {
++            /* UTDeck fill: touch coordinates cover the monitor, including black borders around the game. */
++            w = data->fill_width;
++            h = data->fill_height;
++        }
++        else if (data->wayland_surface)
 +        {
 +            w = data->wayland_surface->content_width;
 +            h = data->wayland_surface->content_height;

@@ -11,6 +11,12 @@ The lessons from ARMDeck (the OnePlus 8 with mainline Linux, the project this re
 
 Started on the Redmi Note 12 5G (stone), then the Nothing Phone (1) and the OnePlus Ace 5.
 
+- **Ubuntu Touch runtime archives need explicit decompression (2026-12).** The phone's tar build
+  does not always expose the same xz or zstd support as a desktop tar, and an `adb shell` command
+  can return success even when its remote extraction failed. Lesson: decompress with `xz` or
+  `zstd` when available, validate the expected directory, and return an explicit success marker
+  from remote install scripts.
+
 - **Lomiri's screen-off state changes Vulkan presentation (open, stage 0).** With the screen off,
   `vkcube` in FIFO settled at exactly 30 fps and MAILBOX stalled for the whole 120 s run; the
   vendor driver through libhybris also stalled. Lesson: measure frame rates with the screen on and

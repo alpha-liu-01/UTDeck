@@ -95,6 +95,7 @@ UI_DEV_SETUP = _ioc(1, "U", 3, UINPUT_SETUP.size)
 UI_ABS_SETUP = _ioc(1, "U", 4, ABS_SETUP.size)
 UI_SET_EVBIT = _ioc(1, "U", 100, 4)
 UI_SET_KEYBIT = _ioc(1, "U", 101, 4)
+UI_SET_RELBIT = _ioc(1, "U", 102, 4)
 UI_SET_ABSBIT = _ioc(1, "U", 103, 4)
 UI_SET_FFBIT = _ioc(1, "U", 107, 4)
 UI_GET_SYSNAME = lambda n: _ioc(2, "U", 44, n)
@@ -114,7 +115,7 @@ EVIOCGBIT = lambda ev, n: _ioc(2, "E", 0x20 + ev, n)
 ABSINFO = struct.Struct("<iiiiii")                 # struct input_absinfo: value, min, max, fuzz, flat, res
 EVIOCGABS = lambda code: _ioc(2, "E", 0x40 + code, ABSINFO.size)
 
-EV_SYN, EV_KEY, EV_ABS, EV_FF, EV_UINPUT = 0x00, 0x01, 0x03, 0x15, 0x0101
+EV_SYN, EV_KEY, EV_REL, EV_ABS, EV_FF, EV_UINPUT = 0x00, 0x01, 0x02, 0x03, 0x15, 0x0101
 UI_FF_UPLOAD, UI_FF_ERASE = 1, 2
 FF_RUMBLE, FF_GAIN = 0x50, 0x60
 BUTTONS = {"south": 0x130, "east": 0x131, "north": 0x133, "west": 0x134, "tl": 0x136, "tr": 0x137,
@@ -818,6 +819,7 @@ KEYCODES.update({c: 30 + i for i, c in enumerate("ASDFGHJKL")})
 KEYCODES.update({c: 44 + i for i, c in enumerate("ZXCVBNM")})
 KEYCODES.update({"F%d" % (i + 1): 59 + i for i in range(10)})                      # F1-F10
 MODIFIERS = ("LEFTSHIFT", "LEFTCTRL", "LEFTALT")
+MOUSECODES = {"LEFTCLICK": 0x110, "RIGHTCLICK": 0x111}  # BTN_LEFT/BTN_RIGHT at the current cursor position
 
 # The on-screen keyboard (the maintainer's choice, 2026-12-06: laptop-like, over the bottom half): rows of
 # (NAME, label, label with Shift, width in key units); every row is 15 units. "HIDE" closes it.
@@ -848,6 +850,8 @@ KEYBOARD_BOX = (0.04, 0.50, 0.96, 0.955)
 # a key button's label in the layout (the keyboard's own label otherwise, a letter in capitals)
 BUTTON_LABELS = {"UP": "Up", "DOWN": "Down", "LEFT": "Left", "RIGHT": "Right", "SPACE": "Space",
                  "LEFTSHIFT": "Shift", "RIGHTSHIFT": "Shift", "LEFTCTRL": "Ctrl", "LEFTALT": "Alt"}
+BUTTON_LABELS["LEFTCLICK"] = "Left"
+BUTTON_LABELS["RIGHTCLICK"] = "Right"
 MAX_KEY_BUTTONS = 16                # Wine's layout holds 48 controls; the default layout has 14
 
 
@@ -881,7 +885,7 @@ class Keyboard:
     the helper makes this one only while the game is in front and a key can be typed (Touch.sync_keyboard)."""
     NAME = b"UTDeck virtual keyboard"
 
-    def __init__(self):
+    def __init__(self, mouse=False):
         self.fd = os.open("/dev/uinput", os.O_RDWR | os.O_NONBLOCK)
         fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_KEY)
         for code in sorted(set(KEYCODES.values())):
@@ -889,14 +893,43 @@ class Keyboard:
         # bus virtual; 1209 is pid.codes, the open-source vendor ID, as the probe used
         fcntl.ioctl(self.fd, UI_DEV_SETUP, UINPUT_SETUP.pack(0x06, 0x1209, 0x5544, 1, self.NAME, 0))
         fcntl.ioctl(self.fd, UI_DEV_CREATE)
+        self.mouse_fd = None
+        if mouse:
+            try:
+                self.mouse_fd = os.open("/dev/uinput", os.O_RDWR | os.O_NONBLOCK)
+                fcntl.ioctl(self.mouse_fd, UI_SET_EVBIT, EV_KEY)
+                for code in MOUSECODES.values():
+                    fcntl.ioctl(self.mouse_fd, UI_SET_KEYBIT, code)
+                fcntl.ioctl(self.mouse_fd, UI_SET_EVBIT, EV_REL)
+                fcntl.ioctl(self.mouse_fd, UI_SET_RELBIT, 0)
+                fcntl.ioctl(self.mouse_fd, UI_SET_RELBIT, 1)
+                name = b"UTDeck virtual mouse"
+                fcntl.ioctl(self.mouse_fd, UI_DEV_SETUP, UINPUT_SETUP.pack(0x06, 0x1209, 0x5545, 1, name, 0))
+                fcntl.ioctl(self.mouse_fd, UI_DEV_CREATE)
+            except OSError:
+                try:
+                    fcntl.ioctl(self.fd, UI_DEV_DESTROY)
+                except OSError:
+                    pass
+                try:
+                    os.close(self.mouse_fd)
+                except OSError:
+                    pass
+                self.mouse_fd = None
+                os.close(self.fd)
+                self.fd = None
+                raise
         self.down = set()
 
     def key(self, name, value):
-        code = KEYCODES.get(name)
-        if code is None or (value and name in self.down) or (not value and name not in self.down):
+        if name in MOUSECODES:
+            fd, code = self.mouse_fd, MOUSECODES[name]
+        else:
+            fd, code = self.fd, KEYCODES.get(name)
+        if fd is None or code is None or (value and name in self.down) or (not value and name not in self.down):
             return
-        os.write(self.fd, EVENT.pack(0, 0, EV_KEY, code, value))
-        os.write(self.fd, EVENT.pack(0, 0, EV_SYN, 0, 0))
+        os.write(fd, EVENT.pack(0, 0, EV_KEY, code, value))
+        os.write(fd, EVENT.pack(0, 0, EV_SYN, 0, 0))
         (self.down.add if value else self.down.discard)(name)
 
     def close(self):
@@ -906,7 +939,14 @@ class Keyboard:
             fcntl.ioctl(self.fd, UI_DEV_DESTROY)
         except OSError:
             pass
-        os.close(self.fd)
+        if self.fd is not None:
+            os.close(self.fd)
+        if self.mouse_fd is not None:
+            try:
+                fcntl.ioctl(self.mouse_fd, UI_DEV_DESTROY)
+            except OSError:
+                pass
+            os.close(self.mouse_fd)
 
 
 def trackpad_speed():
@@ -1065,7 +1105,8 @@ class Touch:
                     conf["pos"][name] = (float(cx), float(cy))
                 elif key == "hide":
                     conf["hide"].add(value.strip())
-                elif key == "key" and value.strip() in KEYCODES and value.strip() not in conf["keys"] and \
+                elif key == "key" and (value.strip() in KEYCODES or value.strip() in MOUSECODES) and \
+                        value.strip() not in conf["keys"] and \
                         len(conf["keys"]) < MAX_KEY_BUTTONS:
                     conf["keys"].append(value.strip())
             except ValueError:
@@ -1263,7 +1304,7 @@ class Touch:
         want = self.in_front and typing
         if want and not self.keyboard and not self.kb_failed:
             try:
-                self.keyboard = Keyboard()
+                self.keyboard = Keyboard(mouse=True)
                 log("keyboard: virtual keyboard up")
             except OSError as e:
                 self.kb_failed = True

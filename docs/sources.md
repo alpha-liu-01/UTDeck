@@ -44,6 +44,8 @@ To add a source, add a row; to stop following one, delete its row.
 | [Proton](https://github.com/ValveSoftware/Proton) | `releases` | Proton 11's Wine is UTDeck's second Wine base (`tools/wine-build/`); the release notes say what changed. |
 | [DXVK](https://github.com/doitsujin/dxvk) | `releases` | Direct3D 8-11 on Vulkan, in UTDeck's runtime. |
 | [VKD3D-Proton](https://github.com/HansKristian-Work/vkd3d-proton) | `releases` | Direct3D 12 on Vulkan. |
+| [d2pad](https://github.com/halogod35/d2pad) | `releases` | Controller support for Diablo II 1.13c, 1.13d and 1.14d; its XInput and game hooks are used by the Diablo II setup guide. |
+| [D2DX](https://github.com/bolrog/d2dx) | `releases` | Glide-to-Direct3D 11 wrapper used to give Diablo II a Vulkan path on Wine. |
 | [Mesa](https://gitlab.freedesktop.org/mesa/mesa) | `tags: ^mesa-[0-9]+\.[0-9]+\.[0-9]+$` | Turnip, the Vulkan driver for our GPU. Our base since stage 6.3 (26.3.1, `tools/mesa-build/patches-26.3/`): a new release means rebasing that set. |
 | [Box64](https://github.com/ptitSeb/box64) | `releases` | The other x86 translator. UTDeck uses it for 32-bit games, with an upstream fix (patches-box64/). |
 | [Proton-GE](https://github.com/GloriousEggroll/proton-ge-custom) | `releases` | Extra game fixes and features (ntsync) that later reach Proton. |
